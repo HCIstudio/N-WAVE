@@ -26,7 +26,8 @@ import type { Edge, Node } from "@xyflow/react";
 import type { NodeData, PortData } from "../../components/nodes/BaseNode";
 import { generateOperatorCode } from "../../generators/core/templateEngine";
 import { parseLayoutComment, type LayoutEntry } from "../../generators/core/layoutComment";
-import { groupOf, isGroupable } from "../../groups/groups";
+import { groupOf, groupsOf, isGroupable } from "../../groups/groups";
+import { groupColorsOf } from "../../groups/groupColors";
 import { inlineGroups, withoutGroupSelectors } from "../../groups/inlineGroups";
 import { expandWorkflows } from "./expandWorkflows";
 import type { WorkflowParameter } from "../../registry/params";
@@ -1851,6 +1852,19 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     // Code given inline as a step's argument goes with the step.
     const group = groupOfStep.get(keyOf(node)) ?? groupOfStep.get(argumentOf.get(node.id) ?? "");
     if (group) node.data = { ...node.data, group };
+  }
+  // Each group in its color (#318): the one its layout line gives, else the next free one, saved.
+  const groupColors = groupColorsOf(
+    groupsOf(
+      nodes.map((node) => {
+        const color = layout.get(keyOf(node))?.color;
+        return groupOf(node) && color !== undefined ? { ...node, data: { ...node.data, groupColor: color } } : node;
+      }),
+    ),
+  );
+  for (const node of nodes) {
+    const group = groupOf(node);
+    if (group) node.data = { ...node.data, groupColor: groupColors.get(group) ?? 0 };
   }
   if (layout.size === 0 || nodes.some((node) => !layout.has(keyOf(node)))) {
     autoLayoutBranches(nodes, edges, new Set(nodes.filter((node) => layout.has(keyOf(node))).map((node) => node.id)));

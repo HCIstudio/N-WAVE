@@ -21,6 +21,7 @@ import { buildMixedChannelExpression } from "./mixChannels";
 import { describeCycle, findCycle } from "../../registry/workflowCycles";
 import { lowerSnake, processNamesFor, uniqueName } from "./naming";
 import { formatLayoutComment } from "./layoutComment";
+import { groupColorsOf } from "../../groups/groupColors";
 import { groupsOf } from "../../groups/groups";
 import {
   type BranchMembership,
@@ -699,9 +700,17 @@ export const generateNextflowScriptWithNames = (
     // In the order of the code (inputs, steps), notes last: the same after an import.
     const placed = [...order.filter((node) => node.type !== "note"), ...nodes.filter((node) => node.type === "note")];
     // Grouped steps carry their group (`@ALIGN`), so an import groups them again.
+    // and its color (`@ALIGN#2`, #318), so it imports in the same color.
     const groupMarks = new Map<string, string>();
-    for (const [group, members] of groups) for (const member of members) groupMarks.set(member.id, groupWorkflowNames.get(group) ?? group);
-    finalScript += `\n${formatLayoutComment(placed, layoutNames, groupMarks)}\n`;
+    const colorMarks = new Map<string, number>();
+    const colors = groupColorsOf(groups);
+    for (const [group, members] of groups) {
+      for (const member of members) {
+        groupMarks.set(member.id, groupWorkflowNames.get(group) ?? group);
+        colorMarks.set(member.id, colors.get(group) ?? 0);
+      }
+    }
+    finalScript += `\n${formatLayoutComment(placed, layoutNames, groupMarks, colorMarks)}\n`;
   }
 
   return { script: finalScript.replace(/\n{3,}/g, "\n\n"), names: layoutNames };

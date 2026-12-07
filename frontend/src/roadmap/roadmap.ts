@@ -219,7 +219,7 @@ export const RELEASES: RoadmapRelease[] = [
       { title: "Hide channel code to see how the tools connect", issue: 315, status: "released" },
       { title: "Find a step on the canvas", issue: 316, status: "released" },
       { title: "Highlight what a step depends on and affects", issue: 317, status: "released" },
-      { title: "Group colors, saved and chosen by the author", issue: 318 },
+      { title: "Group colors, saved and chosen by the author", issue: 318, status: "released" },
       { title: "A tighter layout for imported pipelines", issue: 319 },
       { title: "A channel collected line by line imports as one node", issue: 320 },
       { title: "The workflow check grouped by kind and subworkflow", issue: 321 },

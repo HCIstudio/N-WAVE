@@ -11,6 +11,7 @@ import { armStyle } from "../branches/armStyles";
 import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, paramsRead } from "../branches/branches";
 import { getNodeParameters } from "../registry/params";
 import type { LineOwners } from "../analysis/scriptLines";
+import { groupColorsOf } from "../groups/groupColors";
 import { groupsOf, groupTitle } from "../groups/groups";
 import { maskSource, topLevelItems } from "../workflows/import/nextflowSource";
 
@@ -164,8 +165,10 @@ export const groupFrames = (
   shown?: (group: string) => boolean,
   /** Steps not drawn (hidden channel code): the frame is around the others. */
   skip?: Set<string>,
-): Node<GroupNodeData>[] =>
-  [...groupsOf(nodes)].flatMap(([group, all], index) => {
+): Node<GroupNodeData>[] => {
+  const groups = groupsOf(nodes);
+  const colors = groupColorsOf(groups);
+  return [...groups].flatMap(([group, all]) => {
     if (shown && !shown(group)) return [];
     const members = skip?.size ? all.filter((member) => !skip.has(member.id)) : all;
     if (members.length === 0) return [];
@@ -188,10 +191,11 @@ export const groupFrames = (
       connectable: false,
       deletable: false,
       focusable: false,
-      data: { group, title: groupTitle(group), steps: stepLabels(members), color: index },
+      data: { group, title: groupTitle(group), steps: stepLabels(members), color: colors.get(group) ?? 0 },
     };
     return [frame];
   });
+};
 
 /** What a branch's lane shows: one arm of the branch, around its steps. */
 export interface BranchLaneData extends Record<string, unknown> {

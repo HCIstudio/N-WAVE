@@ -116,8 +116,9 @@ Export and import give each other's results back: importing what N-WAVE exported
 same canvas, and exporting it again gives the same code. This holds for the single script
 (**Download script**) and for the project (**Download project**), where processes and named
 workflows live in `modules/local/` and `subworkflows/local/`. Groups of steps come back as
-groups: the layout line marks their steps (`FASTQC 380,80 "FastQC" @READ_QC`), and their
-steps import as nodes of their own.
+groups: the layout line marks their steps with their group and its color
+(`FASTQC 380,80 "FastQC" @READ_QC#2`), and their steps import as nodes of their own, in the
+group's color.
 
 For scripts written by hand, the first export writes them in N-WAVE's layout (steps called by
 name, outputs read as `STEP.out.x`, code N-WAVE has no node for in its place); from then on

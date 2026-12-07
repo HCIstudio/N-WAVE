@@ -20,11 +20,15 @@ export interface GraphNodeData extends Record<string, unknown> {
   emphasis: Emphasis;
   /** A collapsed cluster: opens it. */
   onExpand?: () => void;
+  /** A cluster that is a group on the canvas: the group's color (#318). */
+  color?: string;
 }
 
 export interface GraphFrameData extends Record<string, unknown> {
   name: string;
   workflow: string;
+  /** A subworkflow that is a group on the canvas: the group's color (#318). */
+  color?: string;
   emphasis: Emphasis;
   onCollapse: () => void;
 }
@@ -48,7 +52,7 @@ const Handles = () => (
 );
 
 export const GraphNode = memo(({ data }: NodeProps) => {
-  const { kind, label, detail, conditional, emphasis, onExpand } = data as GraphNodeData;
+  const { kind, label, detail, conditional, emphasis, onExpand, color } = data as GraphNodeData;
   if (kind === "operation") {
     return (
       <div
@@ -66,8 +70,13 @@ export const GraphNode = memo(({ data }: NodeProps) => {
   if (kind === "cluster") {
     return (
       <div className={clsx("relative h-full w-full transition-opacity", emphasis === "dim" && "opacity-30")}>
-        <div aria-hidden className="absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-md border-2 border-indigo-300 bg-indigo-50" />
         <div
+          aria-hidden
+          style={color ? { borderColor: color, backgroundColor: `${color}26` } : undefined}
+          className="absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-md border-2 border-indigo-300 bg-indigo-50"
+        />
+        <div
+          style={color ? { borderColor: color } : undefined}
           className={clsx(
             "relative flex h-full w-full flex-col justify-center rounded-md border-2 border-indigo-400 bg-white px-3 text-left",
             emphasis !== "dim" && EMPHASIS[emphasis],
@@ -122,10 +131,11 @@ GraphNode.displayName = "GraphNode";
 
 /** An expanded subworkflow: a frame around what it holds; its header collapses it. */
 export const GraphFrame: React.FC<NodeProps> = ({ data }) => {
-  const { name, workflow, emphasis, onCollapse } = data as GraphFrameData;
+  const { name, workflow, color, emphasis, onCollapse } = data as GraphFrameData;
   return (
     <section
       aria-label={`Subworkflow ${name}`}
+      style={color ? { borderColor: color, backgroundColor: `${color}1a` } : undefined}
       className={clsx(
         "pointer-events-none h-full w-full rounded-lg border-2 border-dashed border-indigo-300/80 bg-indigo-300/10 transition-opacity",
         emphasis === "dim" && "opacity-40",

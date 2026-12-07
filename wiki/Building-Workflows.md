@@ -137,12 +137,19 @@ the group changes how the code is written and adds a way to see the workflow:
    **Group into subworkflow…** above the canvas. Or take a suggestion of the
    [analysis](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis#steps-that-belong-together).
 2. Name it. The name is the subworkflow's in the code (`Read QC` → `READ_QC`); it can't be a
-   step's name or another group's.
-3. On the canvas, a frame in a color of its own shows the group's steps. Click its name to
-   zoom to them, and the pencil next to it to edit the group: rename it, or **Ungroup** (the
-   steps on their own again). In the
+   step's name or another group's. Choose its **Color**: a new group starts with the first
+   color no other group has.
+3. On the canvas, a frame in the group's color shows its steps. Click its name to zoom to
+   them, and the pencil next to it to edit the group: rename it, change its color, or
+   **Ungroup** (the steps on their own again). In the
    [graph views](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis#graph-views), the
-   group is a subworkflow that can be collapsed to one box.
+   group is a subworkflow, in the same color, that can be collapsed to one box.
+
+A group's color is saved with the workflow and is the same everywhere the group shows: its
+frame, its [folded node](#folding-a-group-and-stepping-in), the minimap and the graph views.
+There are eight colors, none of them the green and amber of a branch's arms; with more than
+eight groups, colors repeat. An exported script keeps them in its layout line, so it imports
+back in the same colors.
 
 ### Folding a group, and stepping in
 
