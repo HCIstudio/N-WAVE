@@ -144,6 +144,8 @@ const Canvas: FC<CanvasProps> = ({
         connectionLineComponent={ConnectionLine}
         deleteKeyCode={["Backspace", "Delete"]}
         className="bg-background"
+        // Imported pipelines can have hundreds of steps: fit them all.
+        minZoom={0.05}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} />

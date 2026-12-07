@@ -241,9 +241,9 @@ describe("Parameters node in an rnaseq-style workflow", () => {
     expect(script).toContain("def nwaveInputFile(path) {");
     // Plain reference files get a meta map named after the file.
     expect(script).toContain(
-      "ch_star_genomegenerate_fasta = ch_fasta.map { fasta -> [ [id: fasta.simpleName, single_end: true], fasta ] }",
+      "ch_star_genomegenerate_fasta = ch_fasta.map { fasta_ -> [ [id: fasta_.simpleName, single_end: true], fasta_ ] }",
     );
-    expect(script).toContain("ch_star_genomegenerate_gtf = ch_gtf.map { gtf -> [ [id: gtf.simpleName], gtf ] }.first()");
+    expect(script).toContain("ch_star_genomegenerate_gtf = ch_gtf.map { gtf_ -> [ [id: gtf_.simpleName], gtf_ ] }.first()");
     // Samplesheet rows and the index are [meta, files] already: passed on as they are.
     expect(script).toContain(
       "STAR_ALIGN(ch_samplesheet, STAR_GENOMEGENERATE.out.index.first(), ch_star_align_gtf, false)",

@@ -175,10 +175,12 @@ const armTitle = (conditions: string[], arm: string): string => {
  */
 export const branchLanes = (nodes: Node[]): Node<BranchLaneData>[] => {
   const typed = nodes as Array<Node & { data: Record<string, unknown> }>;
+  // Each node's branches, once.
+  const chains = new Map(typed.map((node) => [node.id, branchChain(node, typed)]));
   return [...branchesOf(typed)].flatMap(([id, branch]) =>
     branch.arms.flatMap((arm) => {
       // The arm's nodes, those of its nested branches included.
-      const members = typed.filter((node) => branchChain(node, typed).some((link) => link.id === id && link.arm === arm));
+      const members = typed.filter((node) => chains.get(node.id)?.some((link) => link.id === id && link.arm === arm));
       if (members.length === 0) return [];
       // Tight: two arms one row apart don't overlap.
       const side = 14;

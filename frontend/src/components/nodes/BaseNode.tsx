@@ -8,7 +8,7 @@ import {
   useStore,
   useUpdateNodeInternals,
 } from "@xyflow/react";
-import { memo, type ReactNode, useEffect } from "react";
+import { memo, type ReactNode, useEffect, useRef } from "react";
 import { DynamicIcon } from "../common";
 import clsx from "clsx";
 import { AlertTriangle, ArrowDownToDot, CheckCircle2, GitBranch, Loader2, XCircle } from "lucide-react";
@@ -159,10 +159,14 @@ const BaseNode = ({
   const portKey = [...(data.inputs ?? []), ...(data.outputs ?? [])]
     .map((port) => port.name)
     .join("|");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: portKey and hasBranches are the change signals (handles come and go).
+  // React Flow measures a node when it appears: only later changes need a new
+  // measure (one per node on mount would re-render the canvas once per node).
+  const measured = useRef("");
+  const handleKey = `${id}\n${portKey}\n${hasBranches}`;
   useEffect(() => {
-    updateNodeInternals(id);
-  }, [id, portKey, hasBranches, updateNodeInternals]);
+    if (measured.current && measured.current !== handleKey) updateNodeInternals(id);
+    measured.current = handleKey;
+  }, [id, handleKey, updateNodeInternals]);
 
   // The last run's state for this node wins over a stored status.
   const { summary: run } = useNodeRun(id);

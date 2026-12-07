@@ -83,30 +83,15 @@ export const getGroupItems = (
 const hasMeta = (item: string): string =>
   `${item} instanceof List && ${item}.size() > 1 && ${item}[0] instanceof Map`;
 
-const RESERVED_NAMES = new Set([
-  "meta",
-  "nwaveFilesOf",
-  "nwaveMetaOf",
-  "it",
-  "in",
-  "as",
-  "def",
-  "if",
-  "else",
-  "for",
-  "while",
-  "class",
-  "new",
-  "return",
-  "true",
-  "false",
-  "null",
-]);
+/** The closure's local variable for the meta map. */
+const META_LOCAL = "meta_";
 
-/** A Groovy local variable name for a path field. */
-const localName = (name: string): string =>
-  RESERVED_NAMES.has(name) || /^in\d+$/.test(name) ? `${name}_` : name;
-
+/**
+ * A closure's local variable for a path field: `gtf_`. The `_` keeps it apart
+ * from the workflow's own variables (a `gtf` there), which strict Nextflow
+ * syntax doesn't let a closure declare again, and from Groovy's keywords.
+ */
+const localName = (name: string): string => `${name === "meta" ? "meta_files" : name}_`;
 
 /** The Groovy literal for a value input, from the node's settings. */
 export const valueLiteral = (
@@ -328,7 +313,7 @@ export const buildNfCoreGroupChannels = (
           }]`;
 
     const tupleValues = items.map((item) => {
-      if (item.kind === "meta") return "meta";
+      if (item.kind === "meta") return META_LOCAL;
       if (item.kind === "val") return literalFor(item.name);
       return locals.find((local) => local.item === item)?.local ?? "[]";
     });
@@ -338,7 +323,7 @@ export const buildNfCoreGroupChannels = (
       `        .map { ${closureArgs} ->`,
       ...fileLines,
       group.metaName
-        ? `            def meta = ${[...metaCandidates, builtMeta].join(" ?: ")}`
+        ? `            def ${META_LOCAL} = ${[...metaCandidates, builtMeta].join(" ?: ")}`
         : undefined,
       `            tuple(${tupleValues.join(", ")})`,
       // combine() of value channels emits once; keep the reference reusable.

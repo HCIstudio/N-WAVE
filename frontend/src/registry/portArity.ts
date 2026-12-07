@@ -87,7 +87,17 @@ const armsOf = (edge: Pick<Edge, "source" | "data">, nodes: Node<NodeData>[]): B
 };
 
 /** The most connections into one input that can carry data in one run (those from exclusive arms don't). */
-const connectionsAtOnce = (into: Edge[], nodes: Node<NodeData>[]): number => {
+const connectionsAtOnce = (all: Edge[], nodes: Node<NodeData>[]): number => {
+  // Those through one channel of the script (`ch_versions`, added to in several
+  // `if` blocks) are that channel: one connection, as the script has it.
+  const seen = new Set<string>();
+  const into = all.filter((edge) => {
+    const via = (edge.data as { via?: unknown } | undefined)?.via;
+    if (typeof via !== "string" || !via) return true;
+    if (seen.has(via)) return false;
+    seen.add(via);
+    return true;
+  });
   const arms = into.map((edge) => armsOf(edge, nodes));
   // Each connection with those that can run with it; the largest such set (a few connections at most).
   let most = 0;
