@@ -38,11 +38,15 @@ test.describe("groups of steps", () => {
     await expect(frame).toContainText("Barry Uppercase2 steps");
     await expect(frame.locator("header")).toHaveAttribute("title", "Subworkflow BARRY_UPPERCASE in the code");
 
-    // The group's name opens its editor.
+    // The group's name opens its editor: its color can be changed there (#318).
+    await expect(frame).toHaveAttribute("data-color", "#3b82f6");
     await frame.getByRole("button", { name: "Edit group “Barry Uppercase”" }).click();
     const editor = page.getByRole("dialog", { name: "Edit the group" });
     await expect(editor.getByRole("button", { name: "Ungroup" })).toBeVisible();
-    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor.getByRole("radio", { name: "Blue" })).toBeChecked();
+    await editor.getByRole("radio", { name: "Pink" }).check({ force: true });
+    await editor.getByRole("button", { name: "Save" }).click();
+    await expect(frame).toHaveAttribute("data-color", "#ec4899");
 
     // The script: the group is a workflow the entry workflow calls.
     const downloadPromise = page.waitForEvent("download");
@@ -51,11 +55,15 @@ test.describe("groups of steps", () => {
     expect(script).toContain("workflow BARRY_UPPERCASE {\n    take:\n    ch_files");
     expect(script).toContain("    BARRY_UPPERCASE(ch_files)");
     expect(script).toMatch(/MERGE\(BARRY_UPPERCASE\.out\.map/);
+    // Its color goes with it, so it imports in the same color.
+    expect(script).toMatch(/"Map" @BARRY_UPPERCASE#2/);
 
     // Folded (#313): one node with the group's input and outputs; the code stays the same.
     await frame.getByRole("button", { name: "Fold group “Barry Uppercase”" }).click();
     const folded = page.getByRole("region", { name: "Folded group “Barry Uppercase”" });
     await expect(folded).toContainText("2 steps");
+    // In the group's color.
+    await expect(page.locator('.react-flow__node[data-id="fold:BARRY_UPPERCASE"]')).toHaveAttribute("style", /--group-color: #ec4899/);
     await expect(filter).toBeHidden();
     await expect(map).toBeHidden();
     await expect(frame).toHaveCount(0);
@@ -80,6 +88,11 @@ test.describe("groups of steps", () => {
     await page.getByRole("toolbar", { name: "Canvas" }).getByRole("button", { name: "Unfold all" }).click();
     await expect(folded).toHaveCount(0);
     await expect(filter).toBeVisible();
+
+    // Saved: the same color after a reload.
+    await page.getByRole("button", { name: "Save Workflow" }).click();
+    await page.reload();
+    await expect(frame).toHaveAttribute("data-color", "#ec4899");
 
     // Ungroup, from the group's editor: the steps on their own again.
     await frame.getByRole("button", { name: "Edit group “Barry Uppercase”" }).click();

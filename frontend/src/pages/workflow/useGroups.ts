@@ -17,6 +17,7 @@ import {
   withGroup,
   withoutGroup,
 } from "../../groups/groups";
+import { groupColorsOf, nextGroupColor, withGroupColor } from "../../groups/groupColors";
 
 export interface GroupDialogState {
   mode: "group" | "rename";
@@ -25,6 +26,8 @@ export interface GroupDialogState {
   group?: string;
   from: "selection" | "suggestion";
   initialName: string;
+  /** Its color (#318): the group's own, or for new steps the first one no group has. */
+  initialColor: number;
 }
 
 const labelOf = (node: Node<NodeData>) => String(node.data.label || node.type);
@@ -73,14 +76,28 @@ export const useGroups = ({
   const startGrouping = useCallback(
     (ids: string[], from: GroupDialogState["from"]) => {
       const chosen = nodes.filter((node) => ids.includes(node.id));
-      setDialog({ mode: "group", ids, from, initialName: suggestedName(chosen, takenNames()) });
+      const colors = groupColorsOf(groupsOf(nodes.filter((node) => !ids.includes(node.id))));
+      setDialog({
+        mode: "group",
+        ids,
+        from,
+        initialName: suggestedName(chosen, takenNames()),
+        initialColor: nextGroupColor(colors.values(), colors.size),
+      });
     },
     [nodes, takenNames],
   );
 
   const startRename = useCallback(
     (group: string) => {
-      setDialog({ mode: "rename", ids: (groups.get(group) ?? []).map((node) => node.id), group, from: "selection", initialName: group });
+      setDialog({
+        mode: "rename",
+        ids: (groups.get(group) ?? []).map((node) => node.id),
+        group,
+        from: "selection",
+        initialName: group,
+        initialColor: groupColorsOf(groups).get(group) ?? 0,
+      });
     },
     [groups],
   );
@@ -95,7 +112,7 @@ export const useGroups = ({
   );
 
   const confirm = useCallback(
-    async (name: string) => {
+    async (name: string, color: number) => {
       if (!dialog) return;
       // A read-only workflow (a built-in example) offers a copy instead: group there.
       if (!(await ensureEditable())) {
@@ -103,12 +120,17 @@ export const useGroups = ({
         return;
       }
       if (dialog.mode === "group") {
-        setNodes((current) => withGroup(current, dialog.ids, name));
+        setNodes((current) => withGroup(current, dialog.ids, name, color));
         logActivity("group.created", { steps: dialog.ids.length, from: dialog.from });
-      } else if (dialog.group && name !== dialog.group) {
+      } else if (dialog.group) {
         const from = dialog.group;
-        setNodes((current) => renamedGroup(current, from, name));
-        logActivity("group.renamed");
+        if (name !== from) {
+          setNodes((current) => renamedGroup(current, from, name));
+          logActivity("group.renamed");
+        }
+        // Saved on its steps, also when it was the color it had without one.
+        setNodes((current) => withGroupColor(current, name, color));
+        if (color !== dialog.initialColor) logActivity("group.recolored");
       }
       setIsDirty(true);
       setDialog(null);

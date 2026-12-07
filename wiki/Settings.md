@@ -164,6 +164,7 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `graph.clusterToggled` | A subworkflow was collapsed or expanded in a graph view | `view`, `collapsed` |
 | `group.created` | Steps were grouped into a subworkflow | `steps` (how many), `from` (`selection` or `suggestion`) |
 | `group.renamed` | A group was renamed | – |
+| `group.recolored` | A group's color was changed | – |
 | `group.removed` | A group was ungrouped | `steps` (how many it had) |
 | `group.folded` | Groups were folded, each into one node | `groups` (how many, or `all`) |
 | `group.unfolded` | Groups were unfolded | `groups` (how many, or `all`) |

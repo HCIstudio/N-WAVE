@@ -71,6 +71,8 @@ interface GraphViewProps {
   onBack: () => void;
   /** Leaves the view and shows the canvas node. */
   onShowInEditor: (nodeId: string) => void;
+  /** Each group's color (#318), by its subworkflow's name in the code. */
+  groupColors?: Map<string, string>;
 }
 
 const TitleBlock: React.FC<{ kind: GraphKind; onBack: () => void; status?: React.ReactNode }> = ({ kind, onBack, status }) => (
@@ -141,7 +143,7 @@ const Message: React.FC<{
   </div>
 );
 
-const GraphView: React.FC<GraphViewProps> = ({ kind, analysis, unavailable, onBack, onShowInEditor }) => {
+const GraphView: React.FC<GraphViewProps> = ({ kind, analysis, unavailable, onBack, onShowInEditor, groupColors }) => {
   const { analysis: result, structureCurrent, running, error, analyse } = analysis;
   const progress = useAnalysisProgress(running);
 
@@ -221,6 +223,7 @@ const GraphView: React.FC<GraphViewProps> = ({ kind, analysis, unavailable, onBa
         nodeOfStep={stepNodes}
         onBack={onBack}
         onShowInEditor={onShowInEditor}
+        groupColors={groupColors}
       />
     </ReactFlowProvider>
   );
@@ -246,7 +249,8 @@ const DrawnGraph: React.FC<{
   nodeOfStep: Map<string, string>;
   onBack: () => void;
   onShowInEditor: (nodeId: string) => void;
-}> = ({ kind, model, stale, running, onAnalyse, nodeOfStep, onBack, onShowInEditor }) => {
+  groupColors?: Map<string, string>;
+}> = ({ kind, model, stale, running, onAnalyse, nodeOfStep, onBack, onShowInEditor, groupColors }) => {
   const { fitView, setViewport } = useReactFlow();
   const paneWidth = useStore((store) => store.width);
   const paneHeight = useStore((store) => store.height);
@@ -352,6 +356,7 @@ const DrawnGraph: React.FC<{
         data: {
           name: frame.name,
           workflow: frame.workflow,
+          color: groupColors?.get(frame.workflow),
           emphasis: related || showPath ? "dim" : "none",
           onCollapse: () => toggle(frame.id, true),
         },
@@ -377,6 +382,7 @@ const DrawnGraph: React.FC<{
               ? `${"workflow" in source && source.workflow !== node.label ? `${source.workflow} · ` : ""}${node.holds?.steps ?? 0} processes${kind === "specification" ? `, ${node.holds?.operations ?? 0} operations` : ""}`
               : undefined,
           conditional: "conditions" in source && source.conditions.length > 0,
+          ...(node.kind === "cluster" && "workflow" in source ? { color: groupColors?.get(String(source.workflow)) } : {}),
           emphasis: emphasisOf(node.id),
           ...(node.kind === "cluster" ? { onExpand: () => toggle(node.id.slice(CLUSTER_PREFIX.length), false) } : {}),
         },

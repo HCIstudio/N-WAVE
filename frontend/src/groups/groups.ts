@@ -12,6 +12,7 @@ import type { Edge, Node } from "@xyflow/react";
 import { placementOf } from "../generators/core/placement";
 import { upperSnake } from "../generators/core/naming";
 import { findCycle } from "../registry/workflowCycles";
+import { groupColorsOf, nextGroupColor } from "./groupColors";
 
 type AnyNode = Pick<Node, "id" | "type" | "data" | "position">;
 
@@ -105,15 +106,22 @@ export const groupProblem = (
   return null;
 };
 
-/** The nodes with these steps in the group `name`. */
-export const withGroup = <T extends AnyNode>(nodes: T[], ids: string[], name: string): T[] =>
-  nodes.map((node) => (ids.includes(node.id) ? ({ ...node, data: { ...node.data, group: name } } as T) : node));
+/**
+ * The nodes with these steps in the group `name`, in its color: the group's
+ * own when it has steps already, else the first one no other group has.
+ */
+export const withGroup = <T extends AnyNode>(nodes: T[], ids: string[], name: string, color?: number): T[] => {
+  // The other groups' colors, as they stay: those of steps that leave their group for this one don't count.
+  const colors = groupColorsOf(groupsOf(nodes.filter((node) => !ids.includes(node.id) || groupOf(node) === name)));
+  const groupColor = color ?? colors.get(name) ?? nextGroupColor(colors.values(), colors.size);
+  return nodes.map((node) => (ids.includes(node.id) ? ({ ...node, data: { ...node.data, group: name, groupColor } } as T) : node));
+};
 
 /** The nodes without the group `name`: its steps back on their own. */
 export const withoutGroup = <T extends AnyNode>(nodes: T[], name: string): T[] =>
   nodes.map((node) => {
     if ((node.data as { group?: unknown }).group !== name) return node;
-    const { group: _group, groupFolded: _folded, ...data } = node.data as Record<string, unknown>;
+    const { group: _group, groupFolded: _folded, groupColor: _color, ...data } = node.data as Record<string, unknown>;
     return { ...node, data } as T;
   });
 

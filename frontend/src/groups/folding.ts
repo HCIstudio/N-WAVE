@@ -13,7 +13,7 @@
 // they connect to outside it; everything else is hidden until you step out.
 
 import type { Edge, Node } from "@xyflow/react";
-import { groupColor } from "./groupColors";
+import { groupColor, groupColorsOf } from "./groupColors";
 import { groupOf, groupsOf, groupTitle } from "./groups";
 
 type AnyNode = Pick<Node, "id" | "type" | "data" | "position">;
@@ -26,7 +26,7 @@ export const foldId = (group: string): string => `${FOLD_PREFIX}${group}`;
 export const CONTEXT_CLASS = "group-context";
 
 /** Data the canvas shows, not the workflow: left out of the code's signature. */
-export const VIEW_ONLY_KEYS = ["groupFolded"] as const;
+export const VIEW_ONLY_KEYS = ["groupFolded", "groupColor"] as const;
 
 const isFoldedStep = (node: AnyNode): boolean => (node.data as { groupFolded?: unknown }).groupFolded === true;
 
@@ -234,11 +234,12 @@ export const foldedView = <N extends AnyNode & { hidden?: boolean; className?: s
   const byId = new Map(nodes.map((node) => [node.id, node as AnyNode]));
   const foldOf = new Map<string, string>();
   const folds: Node<GroupFoldData>[] = [];
-  [...groups].forEach(([group, members], color) => {
-    if (!folded.has(group)) return;
+  const colors = groupColorsOf(groups);
+  for (const [group, members] of groups) {
+    if (!folded.has(group)) continue;
     for (const member of members) foldOf.set(member.id, group);
-    folds.push(foldNode(group, members, color, byId, edges));
-  });
+    folds.push(foldNode(group, members, colors.get(group) ?? 0, byId, edges));
+  }
   const shown: Edge[] = [];
   const combined = new Set<string>();
   for (const edge of edges) {

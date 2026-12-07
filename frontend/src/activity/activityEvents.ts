@@ -57,6 +57,7 @@ export const ACTIVITY_TYPES = {
   "group.folded": "Groups were folded, each into one node",
   "group.unfolded": "Groups were unfolded, their steps shown",
   "group.steppedIn": "Stepped into a group, to see only its steps",
+  "group.recolored": "A group's color was changed",
   "group.steppedOut": "Stepped out of a group, back to the whole workflow",
   "canvas.channelCodeHidden": "Channel code hidden: steps connected straight through it",
   "canvas.channelCodeShown": "Channel code shown again",

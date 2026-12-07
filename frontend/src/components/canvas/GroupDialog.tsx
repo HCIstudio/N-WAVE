@@ -1,9 +1,10 @@
 // Naming a group of steps (#221), new or existing: the name its subworkflow
-// has in the code, checked as it is typed. An existing group can also be
-// ungrouped here.
+// has in the code, checked as it is typed, and its color (#318). An existing
+// group can also be ungrouped here.
 
 import type React from "react";
 import { useEffect, useId, useState } from "react";
+import { GROUP_COLOR_NAMES, GROUP_COLORS } from "../../groups/groupColors";
 import { groupName } from "../../groups/groups";
 import Modal from "../common/dialogs/Modal";
 
@@ -12,11 +13,12 @@ interface GroupDialogProps {
   /** "group" for new steps, "rename" to edit a group. */
   mode: "group" | "rename";
   initialName: string;
+  initialColor: number;
   /** The steps it groups (labels). */
   steps: string[];
   /** Why the name (or the steps) can't be used, or null. */
   problemFor: (name: string) => string | null;
-  onConfirm: (name: string) => void;
+  onConfirm: (name: string, color: number) => void;
   /** An existing group: its steps go back on their own. */
   onUngroup?: () => void;
   onClose: () => void;
@@ -26,6 +28,7 @@ const GroupDialog: React.FC<GroupDialogProps> = ({
   isOpen,
   mode,
   initialName,
+  initialColor,
   steps,
   problemFor,
   onConfirm,
@@ -36,10 +39,13 @@ const GroupDialog: React.FC<GroupDialogProps> = ({
   const [text, setText] = useState(initialName);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new dialog starts from its name.
   useEffect(() => setText(initialName), [isOpen, initialName]);
+  const [color, setColor] = useState(initialColor);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new dialog starts from its color.
+  useEffect(() => setColor(initialColor), [isOpen, initialColor]);
   const name = groupName(text);
   const problem = name ? problemFor(name) : "Give the group a name.";
   const confirm = () => {
-    if (!problem) onConfirm(name);
+    if (!problem) onConfirm(name, color);
   };
   return (
     <Modal
@@ -111,6 +117,29 @@ const GroupDialog: React.FC<GroupDialogProps> = ({
             </p>
           )}
         </div>
+        <fieldset>
+          <legend className="mb-1 font-medium">Color</legend>
+          <div className="flex flex-wrap gap-2">
+            {GROUP_COLORS.map((hex, index) => (
+              <label key={hex} title={GROUP_COLOR_NAMES[index]} className="cursor-pointer">
+                <input
+                  type="radio"
+                  name="group-color"
+                  value={index}
+                  checked={color === index}
+                  onChange={() => setColor(index)}
+                  aria-label={GROUP_COLOR_NAMES[index]}
+                  className="peer sr-only"
+                />
+                <span
+                  aria-hidden
+                  className="block h-6 w-6 rounded-full border-2 border-transparent ring-offset-2 ring-offset-panel-background peer-checked:ring-2 peer-checked:ring-text peer-focus-visible:outline-2 peer-focus-visible:outline-nextflow-green"
+                  style={{ backgroundColor: hex }}
+                />
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </form>
     </Modal>
   );

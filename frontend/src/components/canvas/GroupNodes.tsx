@@ -49,6 +49,7 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
     <section
       aria-label={`Group “${title}”`}
       data-group={group}
+      data-color={hue}
       className="pointer-events-none h-full w-full rounded-lg border-2"
       style={{ borderColor: `${hue}b3`, backgroundColor: `${hue}0f` }}
     >
@@ -87,7 +88,7 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
             type="button"
             onClick={() => actions.rename(group)}
             aria-label={`Edit group “${title}”`}
-            title="Rename or ungroup"
+            title="Rename, recolor or ungroup"
             className="group-frame-edit nodrag rounded-sm p-0.5 text-text-light hover:bg-white/10 hover:text-text"
           >
             <Pencil className="h-3 w-3" aria-hidden />

@@ -73,6 +73,7 @@ import FindStep from "../components/canvas/FindStep";
 import type { FoundStep } from "../canvas/findSteps";
 import { ShowChannelCodeContext } from "../components/canvas/DerivedEdge";
 import { isChannelCode } from "../canvas/canvasViews";
+import { groupColor, groupColorsOf } from "../groups/groupColors";
 import { dimEdgeOffPath, dimOffPath, stepPath } from "../canvas/stepPath";
 import { useChannelCodeHidden } from "./workflow/useChannelCodeHidden";
 import { CONTEXT_CLASS, foldedGroups, foldId, withFolded } from "../groups/folding";
@@ -691,6 +692,11 @@ const WorkflowPageContent: React.FC = () => {
       ),
     [canvasView.nodes, panels.highlightedId, isRunning, criticalChain, flashId, path]
   );
+  // Each group's color (#318) in the graph views, by its subworkflow's name.
+  const groupColorsByName = useMemo(
+    () => new Map([...groupColorsOf(grouping.groups)].map(([group, color]) => [group, groupColor(color)])),
+    [grouping.groups],
+  );
   const groupActions = useMemo(
     () => ({
       rename: grouping.startRename,
@@ -760,6 +766,7 @@ const WorkflowPageContent: React.FC = () => {
                 analysis={analysis}
                 unavailable={graphsUnavailable}
                 onBack={() => canvasView.setView("editor")}
+                groupColors={groupColorsByName}
                 onShowInEditor={(nodeId) => {
                   canvasView.setView("editor");
                   window.setTimeout(() => showNode(nodeId), 0);
@@ -840,9 +847,10 @@ const WorkflowPageContent: React.FC = () => {
               isOpen
               mode={grouping.dialog.mode}
               initialName={grouping.dialog.initialName}
+              initialColor={grouping.dialog.initialColor}
               steps={grouping.dialogSteps}
               problemFor={grouping.problemFor}
-              onConfirm={(name) => void grouping.confirm(name)}
+              onConfirm={(name, color) => void grouping.confirm(name, color)}
               onUngroup={
                 grouping.dialog.group
                   ? () => {
