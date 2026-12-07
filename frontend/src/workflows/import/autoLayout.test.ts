@@ -77,6 +77,54 @@ describe("autoLayout", () => {
     }
   });
 
+  it("puts an input just before the step that reads it, not in the first column", () => {
+    // a → b → c → d, and an input read only by d.
+    const nodes = [node("a"), node("b"), node("c"), node("d"), node("input")];
+    autoLayout(nodes, [link("a", "b"), link("b", "c"), link("c", "d"), link("input", "d")]);
+    const [, , c, d, input] = nodes;
+    expect(input.position.x).toBe(c.position.x);
+    expect(input.position.x).toBeLessThan(d.position.x);
+  });
+
+  it("doesn't leave the width of a column's widest node as a gap after the narrow ones", () => {
+    // wide → after, and narrow → next: next sits right after narrow, not after wide's width.
+    const wide = node("wide", "operator", 0, 0, { subtitle: "x".repeat(150) });
+    const nodes = [wide, node("after"), node("narrow"), node("before"), node("next")];
+    autoLayout(nodes, [link("wide", "after"), link("before", "narrow"), link("narrow", "next")]);
+    const narrow = box(nodes[2]);
+    const next = box(nodes[4]);
+    expect(next.x).toBeLessThan(box(wide).x + box(wide).width);
+    expect(next.x).toBeGreaterThanOrEqual(narrow.x + narrow.width);
+  });
+
+  it("sizes a node by its longest line of text, and a branch by its conditions", () => {
+    expect(estimatedSize(node("op", "operator", 0, 0, { subtitle: "channel.from → map → ".repeat(4) })).width).toBeGreaterThan(400);
+    const short = estimatedSize(node("if", "branch", 0, 0, { conditions: ["a"] }));
+    const long = estimatedSize(node("if", "branch", 0, 0, { conditions: ["params.a && params.b ".repeat(6)] }));
+    expect(short.width).toBe(256);
+    expect(long.height).toBeGreaterThan(short.height);
+  });
+
+  it("lays a long pipeline out in bands, about as wide as a screen, without overlaps", () => {
+    // A chain of 40 steps, each with an input of its own.
+    const nodes: Node[] = [];
+    const edges: Edge[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      nodes.push(node(`s${index}`), node(`in${index}`, "operator", 0, 0, { subtitle: "channel.fromPath(params.input)" }));
+      edges.push(link(`in${index}`, `s${index}`));
+      if (index > 0) edges.push(link(`s${index - 1}`, `s${index}`));
+    }
+    autoLayout(nodes, edges);
+    const boxes = nodes.map(box);
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) expect(overlap(boxes[i], boxes[j]), `${nodes[i].id} ${nodes[j].id}`).toBe(false);
+    }
+    const width = Math.max(...boxes.map((entry) => entry.x + entry.width));
+    const height = Math.max(...boxes.map((entry) => entry.y + entry.height));
+    expect(width / height).toBeGreaterThan(0.8);
+    expect(width / height).toBeLessThan(4);
+  });
+
   it("keeps placed nodes and doesn't put others on them", () => {
     const nodes = [node("placed", "process", 0, 0), node("new")];
     autoLayout(nodes, [], new Set(["placed"]));

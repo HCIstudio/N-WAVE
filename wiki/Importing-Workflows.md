@@ -107,8 +107,11 @@ page.
 Scripts N-WAVE wrote end with one comment line, `// N-WAVE layout: …`, with each step's place
 and label. Import puts the steps back there. Without that line, steps are laid out left to
 right in the order they run: each group's steps together in its box, each branch arm's steps
-together in its lane, and next to what feeds them. A long pipeline goes on in rows, one below
-the other, so it fits a screen.
+together in its lane, and next to what feeds them. An input goes just before the step that
+reads it, not at the far left. Each step moves as far left as what feeds it allows, so a wide
+node doesn't leave a gap next to the narrow ones in its column, and a node gets the room its
+longest line of text takes. A long pipeline goes on in rows, one below the other, so it fits
+a screen.
 
 ## Import, export, import
 
