@@ -281,6 +281,28 @@
   border-radius: 6px;
 }
 
+/* What Find a step went to (#316): outlined for a moment. */
+.react-flow__node.find-flash {
+  outline: 3px solid #0dc09d;
+  outline-offset: 5px;
+  border-radius: 6px;
+  animation: find-flash 1.6s ease-out forwards;
+}
+@keyframes find-flash {
+  0%,
+  60% {
+    outline-color: #0dc09d;
+  }
+  100% {
+    outline-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node.find-flash {
+    animation: none;
+  }
+}
+
 /* The stage an analysis is at (AnalysisProgress): a light sweeping across it. */
 .analysis-progress-current {
   background-image: linear-gradient(90deg, transparent 0%, rgba(13, 192, 157, 0.9) 50%, transparent 100%);

@@ -27,6 +27,7 @@ const setup = (initialNodes = [node("a", 0, true), node("b", 200, true), node("c
     onRun: vi.fn(),
     onFitView: vi.fn(),
     onShowShortcuts: vi.fn(),
+    onFind: vi.fn(),
     setIsDirty: vi.fn(),
   };
   const hook = renderHook(
@@ -60,6 +61,18 @@ const press = (key: string, options: KeyboardEventInit = {}, target: EventTarget
 const ids = (nodes: Node[]) => nodes.map((n) => n.id);
 
 describe("useCanvasShortcuts", () => {
+  it("opens Find a step with Ctrl+F or ⌘+F, on a read-only example too, instead of the browser's find", () => {
+    const { onFind, rerender } = setup();
+    rerender({ readOnly: true });
+    const event = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    press("F", { metaKey: true });
+    expect(onFind).toHaveBeenCalledTimes(2);
+  });
+
   beforeEach(() => {
     localStorage.clear();
     clearClipboard();

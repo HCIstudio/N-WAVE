@@ -168,6 +168,7 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `group.unfolded` | Groups were unfolded | `groups` (how many, or `all`) |
 | `group.steppedIn` | Stepped into a group, to see only its steps | — |
 | `group.steppedOut` | Stepped out of a group | — |
+| `canvas.stepFound` | A step or group was chosen in [Find a step](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas) | `kind` (`step` or `group`) |
 | `canvas.channelCodeHidden`, `canvas.channelCodeShown` | [Channel code](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code) was hidden on the canvas, or shown again | — |
 | `nested.opened` | The steps inside a subworkflow or pipeline node were opened | `nodeId` (from the canvas) or `step` (from inside), `depth` |
 | `help.opened`, `glossary.opened`, `code.opened` | Help, a glossary explanation (`term`) or a node's Code tab (`nodeId`) was opened | |
