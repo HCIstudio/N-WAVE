@@ -114,3 +114,73 @@ test.describe("groups of steps", () => {
     await expect(page.getByRole("region", { name: "Group “Group”" })).toContainText("2 steps");
   });
 });
+
+// Group subworkflows (#314): on import, and switched off and on in Global Settings.
+const SUBWORKFLOW_SCRIPT = [
+  ...["TRIM", "CLEAN"].map(
+    (name) =>
+      `process ${name} {\n    input:\n    path x\n    output:\n    path "${name.toLowerCase()}.txt", emit: result\n    script:\n    "touch ${name.toLowerCase()}.txt"\n}\n`,
+  ),
+  "workflow QC {",
+  "    take:",
+  "    reads",
+  "    main:",
+  "    TRIM(reads)",
+  "    CLEAN(TRIM.out.result)",
+  "    emit:",
+  "    result = CLEAN.out.result",
+  "}",
+  "workflow {",
+  "    QC(channel.fromPath(params.input))",
+  "}",
+  "",
+].join("\n");
+
+const importScript = async (page: import("@playwright/test").Page, group: boolean) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: "Import Workflow" }).click();
+  await page.getByLabel("Nextflow File, Project Zip, Folder or DAW Model").setInputFiles({
+    name: "qc.nf",
+    mimeType: "text/plain",
+    buffer: Buffer.from(SUBWORKFLOW_SCRIPT),
+  });
+  const option = page.getByRole("checkbox", { name: "Group subworkflows" });
+  await expect(option).toBeChecked();
+  if (!group) await option.uncheck();
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page).toHaveURL(/\/workflow\//);
+  await expect(page.locator('.react-flow__node[data-id="n-trim"]')).toBeVisible();
+};
+
+test("imports subworkflows as groups, or as one flat workflow", async ({ page }) => {
+  const frame = page.getByRole("region", { name: "Group “Qc”", exact: true });
+  await importScript(page, true);
+  await expect(frame).toBeVisible();
+  await importScript(page, false);
+  await expect(frame).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "Groups" })).toHaveCount(0);
+});
+
+test("switching groups off draws their steps, laid out again, and on brings them back", async ({ page, context }) => {
+  await importScript(page, true);
+  const frame = page.getByRole("region", { name: "Group “Qc”", exact: true });
+  await expect(frame).toBeVisible();
+  const trim = page.locator('.react-flow__node[data-id="n-trim"]');
+  const before = await trim.getAttribute("style");
+
+  // Switched off in another tab: this one follows when it comes back into view.
+  const settings = await context.newPage();
+  await settings.goto("./settings");
+  const box = settings.getByRole("region", { name: "Features" }).getByRole("checkbox", { name: /^Groups and folding/ });
+  await box.uncheck();
+  await expect(box).not.toBeChecked();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(frame).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "Groups" })).toHaveCount(0);
+  await expect(trim).not.toHaveAttribute("style", before ?? "");
+
+  await box.check();
+  await expect(box).toBeChecked();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(frame).toBeVisible();
+});

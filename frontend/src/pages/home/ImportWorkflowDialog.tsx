@@ -10,6 +10,7 @@ import { Modal } from "../../components/common";
 import { looksLikeDawModel } from "../../metamodel/dawModel";
 import { importDawWorkflow } from "../../workflows/importDawWorkflow";
 import { importNextflowWorkflow } from "../../workflows/importNextflowWorkflow";
+import { useFeature } from "../../settings/useFeatures";
 import { type ImportProject, readFolder, readProject, readZip } from "../../workflows/import/readProject";
 
 interface ImportForm {
@@ -20,9 +21,11 @@ interface ImportForm {
   fileName: string;
   /** A whole project (zip or folder): its other files go with the main script. */
   project: ImportProject | null;
+  /** Each subworkflow's steps in a group (#314), or one flat workflow. */
+  groupSubworkflows: boolean;
 }
 
-const EMPTY: ImportForm = { name: "", description: "", source: "", fileName: "", project: null };
+const EMPTY: ImportForm = { name: "", description: "", source: "", fileName: "", project: null, groupSubworkflows: true };
 
 const FIELD =
   "w-full rounded-md border border-gray-600 bg-accent p-2 text-text focus:border-nextflow-green focus:outline-hidden";
@@ -44,6 +47,7 @@ const ImportWorkflowDialog: React.FC<{
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const change = (patch: Partial<ImportForm>) => setForm((current) => ({ ...current, ...patch }));
+  const groupsOn = useFeature("groups");
 
   const close = () => {
     if (isImporting) return;
@@ -117,6 +121,8 @@ const ImportWorkflowDialog: React.FC<{
         : await importNextflowWorkflow({
             ...named,
             rawSource: form.source,
+            // Groups switched off (Global Settings → Features): the canvas shows none either way.
+            groupSubworkflows: groupsOn ? form.groupSubworkflows : true,
             ...(form.project
               ? {
                   files: form.project.files,
@@ -129,6 +135,7 @@ const ImportWorkflowDialog: React.FC<{
       const response = await api.post("/workflows", draft);
       logActivity("workflow.imported", {
         format: isDawModel ? "daw-model" : "nextflow",
+        groupSubworkflows: isDawModel ? undefined : form.groupSubworkflows,
         workflowId: response.data._id,
         nodes: draft.nodes.length,
         edges: draft.edges.length,
@@ -241,6 +248,27 @@ const ImportWorkflowDialog: React.FC<{
             placeholder="Paste a Nextflow workflow (or a DAW model) here, or load a file."
           />
         </div>
+        {groupsOn && (
+          <div className="flex items-start gap-2">
+            <input
+              id={`${fieldId}-group-subworkflows`}
+              type="checkbox"
+              checked={form.groupSubworkflows}
+              onChange={(e) => change({ groupSubworkflows: e.target.checked })}
+              aria-describedby={`${fieldId}-group-subworkflows-hint`}
+              className="mt-1 accent-nextflow-green"
+            />
+            <div>
+              <label htmlFor={`${fieldId}-group-subworkflows`} className="text-sm text-text">
+                Group subworkflows
+              </label>
+              <p id={`${fieldId}-group-subworkflows-hint`} className="text-xs text-text-light">
+                Each subworkflow&apos;s steps in a group. A large pipeline opens with each group folded into
+                one node; Step in shows its steps. Off: every step side by side, as one flat workflow.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
   );

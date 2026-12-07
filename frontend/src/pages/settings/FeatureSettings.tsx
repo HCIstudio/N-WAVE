@@ -29,6 +29,11 @@ export const FEATURE_SWITCHES: FeatureSwitch[] = [
     off: "No minimap of the whole workflow at the bottom left of the canvas.",
   },
   {
+    id: "groups",
+    label: "Groups and folding",
+    off: "Groups are drawn as their steps: no frames, nothing folded, and the workflow is laid out again without them. They stay in the code and come back when switched on.",
+  },
+  {
     id: "failureExplanations",
     label: "Failure explanations",
     off: "A failed run shows its log, without an explanation in plain language.",

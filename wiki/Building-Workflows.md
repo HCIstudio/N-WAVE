@@ -131,6 +131,9 @@ never the code, and it is saved with the workflow.
   Edit them as anywhere else: settings, connections, adding steps (a step added while stepped
   in joins the group) and removing them. **Step out**, or the workflow's name in the
   breadcrumb, goes back to the whole workflow as it was.
+- Groups and folding can be switched off for everyone in
+  [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features): the
+  canvas then shows every step, laid out again as one flat workflow.
 - A step in a folded group is still found: **Zoom to the failing step**, a problem of the
   workflow check or the analysis, or **Show in the editor** from a graph view step into its
   group to show it.

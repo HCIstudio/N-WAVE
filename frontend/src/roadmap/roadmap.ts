@@ -215,7 +215,7 @@ export const RELEASES: RoadmapRelease[] = [
     why: "A large pipeline should be as easy to understand as its metro map, and still be editable.",
     features: [
       { title: "Fold groups into one node, opened with Step in", issue: 313, status: "released" },
-      { title: "Group subworkflows on or off, at import and in Global Settings", issue: 314 },
+      { title: "Group subworkflows on or off, at import and in Global Settings", issue: 314, status: "released" },
       { title: "Hide channel code to see how the tools connect", issue: 315 },
       { title: "Find a step on the canvas", issue: 316 },
       { title: "Highlight what a step depends on and affects", issue: 317 },

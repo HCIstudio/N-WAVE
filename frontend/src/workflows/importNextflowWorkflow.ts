@@ -30,6 +30,8 @@ interface ImportNextflowWorkflowInput {
   config?: string;
   /** For a project: its input files by name. */
   inputs?: Record<string, FileContent>;
+  /** Each subworkflow's steps in a group (default), or one flat workflow. */
+  groupSubworkflows?: boolean;
 }
 
 export interface ImportedWorkflowDraft {
@@ -66,6 +68,7 @@ export const importNextflowWorkflow = async ({
   path,
   config,
   inputs,
+  groupSubworkflows,
 }: ImportNextflowWorkflowInput): Promise<ImportedWorkflowDraft> => {
   const normalizedSource = rawSource.trim();
   if (!normalizedSource) {
@@ -82,7 +85,14 @@ export const importNextflowWorkflow = async ({
     }
   }
 
-  const imported = importNextflowScript(normalizedSource, { catalog: nfCoreCatalog, files, path, config, inputs });
+  const imported = importNextflowScript(normalizedSource, {
+    catalog: nfCoreCatalog,
+    files,
+    path,
+    config,
+    inputs,
+    groupSubworkflows,
+  });
   // The nf-core components the canvas uses, so it can show and generate them
   // (the workflow page asks to install those that aren't).
   registerDynamicNodeDefinitions(imported.definitions);
