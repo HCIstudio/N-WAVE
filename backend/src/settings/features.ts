@@ -23,6 +23,8 @@ export const featuresSchema = z.object({
   minimap: z.boolean().default(true),
   /** Groups of steps on the canvas: their frames, folding and Step in. */
   groups: z.boolean().default(true),
+  /** "Channel code: shown / hidden" on the canvas. */
+  hideChannelCode: z.boolean().default(true),
   /** Before a run: block it on problems, only warn, or don't check. */
   workflowCheck: z.enum(WORKFLOW_CHECK_MODES).default("block"),
   /** Plain-language explanations next to a failed run's log. */

@@ -1,7 +1,7 @@
-// Top left of the canvas, when the workflow has groups (#313): fold or unfold
-// them all, or, stepped into one, the way back out.
+// Top left of the canvas: fold or unfold all groups (#313), or, stepped into
+// one, the way back out; and channel code shown or hidden (#315).
 
-import { ArrowUpFromDot, ChevronRight, FoldVertical, UnfoldVertical } from "lucide-react";
+import { ArrowUpFromDot, ChevronRight, Code, FoldVertical, UnfoldVertical } from "lucide-react";
 import type React from "react";
 import { groupTitle } from "../../groups/groups";
 
@@ -15,13 +15,43 @@ interface GroupBarProps {
   folded: number;
   onFoldAll: (folded: boolean) => void;
   onStepOut: () => void;
+  /** Channel code hidden or not, when it can be (Global Settings → Features). */
+  channelCode?: { hidden: boolean; onToggle: () => void };
 }
 
 const BAR =
   "absolute left-3 top-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-md border border-panel-border bg-panel-background px-2 py-1 text-sm text-text shadow-sm";
 const BUTTON = "flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-text hover:bg-accent";
 
-const GroupBar: React.FC<GroupBarProps> = ({ workflowName, stepIn, steps, groups, folded, onFoldAll, onStepOut }) => {
+/** "Channel code: shown / hidden". */
+const ChannelCodeToggle: React.FC<{ hidden: boolean; onToggle: () => void }> = ({ hidden, onToggle }) => (
+  <button
+    type="button"
+    onClick={onToggle}
+    aria-pressed={hidden}
+    className={BUTTON}
+    title={
+      hidden
+        ? "Show the channel code between the steps"
+        : "Hide the channel code between the steps: steps connect straight, dashed, through it. The code stays the same."
+    }
+  >
+    <Code className="h-4 w-4" aria-hidden />
+    Channel code: {hidden ? "hidden" : "shown"}
+  </button>
+);
+
+const GroupBar: React.FC<GroupBarProps> = ({
+  workflowName,
+  stepIn,
+  steps,
+  groups,
+  folded,
+  onFoldAll,
+  onStepOut,
+  channelCode,
+}) => {
+  const toggle = channelCode && <ChannelCodeToggle {...channelCode} />;
   if (stepIn) {
     return (
       <div className={BAR}>
@@ -47,12 +77,14 @@ const GroupBar: React.FC<GroupBarProps> = ({ workflowName, stepIn, steps, groups
           <ArrowUpFromDot className="h-4 w-4" aria-hidden />
           Step out
         </button>
+        {toggle}
       </div>
     );
   }
-  if (groups === 0) return null;
+  if (groups === 0 && !toggle) return null;
   return (
-    <div role="toolbar" aria-label="Groups" className={BAR}>
+    <div role="toolbar" aria-label="Canvas" className={BAR}>
+      {toggle}
       {folded < groups && (
         <button type="button" onClick={() => onFoldAll(true)} className={BUTTON} title="Show each group as one node">
           <FoldVertical className="h-4 w-4" aria-hidden />

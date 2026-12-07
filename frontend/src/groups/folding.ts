@@ -104,6 +104,8 @@ const foldNode = (
   const takes: FoldPort[] = [];
   const emits: Array<FoldPort & { port: string; step: string }> = [];
   for (const edge of edges) {
+    // Not drawn (through hidden channel code): the connections drawn instead count.
+    if (edge.hidden) continue;
     const inside = ids.has(edge.target);
     const from = ids.has(edge.source);
     if (inside && !from) {
@@ -150,6 +152,10 @@ const foldNode = (
   };
 };
 
+const isConnection = (edge: Edge) => !edge.type || edge.type === "default" || edge.type === "custom";
+/** Steps connected through hidden channel code (#315): combined too, still dashed. */
+const isThrough = (edge: Edge) => (edge.data as { kind?: unknown } | undefined)?.kind === "through";
+
 /** A connection to or from a folded group, combined: one per input or output. */
 const combinedEdge = (
   edge: Edge,
@@ -168,12 +174,12 @@ const combinedEdge = (
     sourceHandle,
     target,
     targetHandle,
-    type: "default",
+    type: isThrough(edge) ? "derived" : "default",
     style: edge.style,
     deletable: false,
     selectable: false,
     focusable: false,
-    data: { combined: true },
+    data: isThrough(edge) ? edge.data : { combined: true },
   };
 };
 
@@ -238,12 +244,12 @@ export const foldedView = <N extends AnyNode & { hidden?: boolean; className?: s
   for (const edge of edges) {
     const sourceFold = foldOf.get(edge.source);
     const targetFold = foldOf.get(edge.target);
-    if (!sourceFold && !targetFold) {
+    if (edge.hidden || (!sourceFold && !targetFold)) {
       shown.push(edge);
       continue;
     }
     // Inside a folded group: not shown. Across it: combined, the original hidden.
-    if (sourceFold !== targetFold && (!edge.type || edge.type === "default" || edge.type === "custom")) {
+    if (sourceFold !== targetFold && (isConnection(edge) || isThrough(edge))) {
       const line = combinedEdge(edge, foldOf);
       if (!combined.has(line.id)) {
         combined.add(line.id);

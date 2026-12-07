@@ -69,6 +69,9 @@ import GraphView, { type GraphUnavailable } from "../components/graphView/GraphV
 import GroupDialog from "../components/canvas/GroupDialog";
 import { GroupActionsContext } from "../components/canvas/GroupNodes";
 import GroupBar from "../components/canvas/GroupBar";
+import { ShowChannelCodeContext } from "../components/canvas/DerivedEdge";
+import { isChannelCode } from "../canvas/canvasViews";
+import { useChannelCodeHidden } from "./workflow/useChannelCodeHidden";
 import { CONTEXT_CLASS, foldedGroups, withFolded } from "../groups/folding";
 import { groupOf, isGroupable } from "../groups/groups";
 import { useGroups } from "./workflow/useGroups";
@@ -225,10 +228,16 @@ const WorkflowPageContent: React.FC = () => {
   const [stepIn, setStepIn] = useState<string | null>(null);
   // Groups and folding switched off (Global Settings → Features): groups are drawn as their steps.
   const groupsOn = useFeature("groups");
+  // Channel code shown or hidden (#315): remembered per workflow; can be switched off for everyone.
+  const channelCodeToggleOn = useFeature("hideChannelCode");
+  const [channelCodeChoice, setChannelCodeHidden] = useChannelCodeHidden(workflowId);
+  const hasChannelCode = useMemo(() => nodes.some(isChannelCode), [nodes]);
+  const channelCodeHidden = channelCodeToggleOn && channelCodeChoice && hasChannelCode;
   const canvasView = useCanvasView(nodes, edges, workflowName, {
     showCodeConnections: useFeature("connectionHints"),
     stepIn: groupsOn ? stepIn : null,
     groups: groupsOn,
+    hideChannelCode: channelCodeHidden,
   });
   // Groups of steps (#221): grouped from a selection or the analysis's suggestions.
   const grouping = useGroups({ nodes, edges, setNodes, setIsDirty, ensureEditable });
@@ -325,14 +334,17 @@ const WorkflowPageContent: React.FC = () => {
       const group = node ? groupOf(node) : null;
       const target = group && groupsOn && (group === stepIn || foldedGroups(nodes).has(group)) ? group : null;
       changeStepIn(target);
+      // Hidden channel code: shown again, to show it.
+      const reveal = channelCodeHidden && node !== undefined && isChannelCode(node);
+      if (reveal) setChannelCodeHidden(false);
       setNodes((current) =>
         current.map((node) => ({ ...node, selected: node.id === nodeId }))
       );
       const show = () => void fitView({ nodes: [{ id: nodeId }], duration: 300, maxZoom: 1.2 });
-      if (target === stepIn) show();
+      if (target === stepIn && !reveal) show();
       else window.setTimeout(show, 50);
     },
-    [nodes, stepIn, groupsOn, changeStepIn, setNodes, fitView]
+    [nodes, stepIn, groupsOn, channelCodeHidden, setChannelCodeHidden, changeStepIn, setNodes, fitView]
   );
   const [showShortcuts, setShowShortcuts] = useState(false);
   // The node whose steps inside are open (a subworkflow or pipeline).
@@ -668,6 +680,7 @@ const WorkflowPageContent: React.FC = () => {
       <CopySubworkflowContext.Provider value={copySubworkflow}>
       <NodeConditionsContext.Provider value={stepConditions}>
       <GroupActionsContext.Provider value={groupActions}>
+      <ShowChannelCodeContext.Provider value={showNode}>
     <NodeProblemsContext.Provider value={check.nodeProblems}>
       <ConnectionHintsContext.Provider value={edgeHints}>
       <div className="flex flex-col h-screen w-screen bg-canvas-background text-text">
@@ -730,12 +743,12 @@ const WorkflowPageContent: React.FC = () => {
             />
             )}
           </ErrorBoundary>
-          {canvasView.view === "editor" && groupsOn && (
+          {canvasView.view === "editor" && (groupsOn || (channelCodeToggleOn && hasChannelCode)) && (
             <GroupBar
               workflowName={workflowName}
               stepIn={stepIn}
               steps={stepIn ? (grouping.groups.get(stepIn)?.length ?? 0) : 0}
-              groups={grouping.groups.size}
+              groups={groupsOn ? grouping.groups.size : 0}
               folded={foldedCount}
               onFoldAll={(folded) => {
                 foldGroups(folded);
@@ -743,6 +756,17 @@ const WorkflowPageContent: React.FC = () => {
                 window.setTimeout(() => void fitView({ duration: 300 }), 50);
               }}
               onStepOut={() => changeStepIn(null)}
+              channelCode={
+                channelCodeToggleOn && hasChannelCode
+                  ? {
+                      hidden: channelCodeHidden,
+                      onToggle: () => {
+                        setChannelCodeHidden(!channelCodeHidden);
+                        logActivity(channelCodeHidden ? "canvas.channelCodeShown" : "canvas.channelCodeHidden");
+                      },
+                    }
+                  : undefined
+              }
             />
           )}
           {canvasView.view === "editor" && groupsOn && grouping.selection.length > 0 && !isRunning && (
@@ -1057,6 +1081,7 @@ const WorkflowPageContent: React.FC = () => {
       </div>
       </ConnectionHintsContext.Provider>
       </NodeProblemsContext.Provider>
+      </ShowChannelCodeContext.Provider>
       </GroupActionsContext.Provider>
     </NodeConditionsContext.Provider>
       </CopySubworkflowContext.Provider>

@@ -69,6 +69,23 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 - **Zoom to the failing step** appears next to them after a run failed and goes to the step
   that failed.
 
+### Hiding channel code
+
+Channel code (the nodes that reshape channels between steps: `map`, `mix`, `join`,
+`Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. **Channel code:
+shown**, at the top left of the canvas, hides it, to see how the tools connect:
+
+- Hidden, the canvas draws the steps only. A step whose data reaches another through channel
+  code is connected to it straight, by a grey dotted line **through channel code**.
+- Click such a line to list the channel code it goes through, in order; **Show channel code**
+  shows it again and goes to the first of it. A problem on hidden channel code, or **Zoom to
+  the failing step**, shows it again too.
+- Hiding changes only what the canvas draws, never the code or what is saved. The choice is
+  kept for each workflow, in this browser.
+- It appears only in workflows with channel code, and can be switched off for everyone in
+  [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features): then
+  channel code is always drawn.
+
 ## Views: the editor and the graphs of the code
 
 The switch in the bottom bar (**Editor** | **Specification** | **Dependencies**) chooses what

@@ -20,11 +20,13 @@ import {
   codeConnections,
   groupFrames,
   keepUnchanged,
+  throughChannelCode,
 } from "./canvasViews";
 import { foldedGroups, foldedView } from "../groups/folding";
 import { groupOf } from "../groups/groups";
 
 const NONE: CodeConnection[] = [];
+const NO_IDS = new Set<string>();
 
 const label = (nodes: Node<NodeData>[], id: string) => {
   const node = nodes.find((entry) => entry.id === id);
@@ -53,7 +55,10 @@ export const useCanvasView = (
     showCodeConnections = true,
     stepIn = null,
     groups = true,
+    hideChannelCode = false,
   }: {
+    /** Channel code hidden (#315): steps connected straight through it, dashed. */
+    hideChannelCode?: boolean;
     showCodeConnections?: boolean;
     /** Groups drawn (frames, folded groups); off: only their steps (Global Settings → Features). */
     groups?: boolean;
@@ -118,14 +123,32 @@ export const useCanvasView = (
       ? keepConditional(edges.map((edge) => conditionalEdge(edge, nodes)))
       : edges;
     const allEdges = drawn.length > 0 ? [...shownEdges, ...drawn] : shownEdges;
+    // Channel code hidden: its nodes and their connections, steps connected through it instead.
+    const through = hideChannelCode ? throughChannelCode(nodes, edges, shown) : null;
+    const code = through?.hidden ?? NO_IDS;
+    const base = code.size > 0 ? nodes.map((node) => (code.has(node.id) ? { ...node, hidden: true } : node)) : nodes;
+    const baseEdges =
+      code.size > 0 && through
+        ? [
+            ...allEdges.map((edge) => (code.has(edge.source) || code.has(edge.target) ? { ...edge, hidden: true } : edge)),
+            ...through.edges,
+          ]
+        : allEdges;
     // Folded groups as one node; stepped into a group, only its steps.
-    const folded = groups ? foldedView(nodes, allEdges, stepIn) : { nodes, folds: [], hidden: new Set<string>(), edges: allEdges };
-    const visible = folded.hidden.size > 0 ? nodes.filter((node) => !folded.hidden.has(node.id)) : nodes;
+    const folded = groups
+      ? foldedView(base, baseEdges, stepIn)
+      : { nodes: base, folds: [], hidden: NO_IDS, edges: baseEdges };
+    const visible =
+      folded.hidden.size + code.size > 0 ? nodes.filter((node) => !folded.hidden.has(node.id) && !code.has(node.id)) : nodes;
     const open = stepIn !== null && nodes.some((node) => groupOf(node) === stepIn);
     const foldedNow = open ? null : foldedGroups(nodes);
     const frames = keepFrames([
       ...(groups
-        ? groupFrames(nodes, open ? (group) => group === stepIn : foldedNow?.size ? (group) => !foldedNow.has(group) : undefined)
+        ? groupFrames(
+            nodes,
+            open ? (group) => group === stepIn : foldedNow?.size ? (group) => !foldedNow.has(group) : undefined,
+            code,
+          )
         : []),
       ...branchLanes(visible),
       ...folded.folds,
@@ -134,7 +157,7 @@ export const useCanvasView = (
       nodes: frames.length > 0 ? [...frames, ...folded.nodes] : folded.nodes,
       edges: folded.edges === allEdges ? allEdges : keepFolded(folded.edges),
     };
-  }, [nodes, edges, shown, stepIn, groups, keepFrames, keepDrawn, keepConditional, keepFolded]);
+  }, [nodes, edges, shown, stepIn, groups, hideChannelCode, keepFrames, keepDrawn, keepConditional, keepFolded]);
 
   // The messages follow the connections (labels from the latest nodes).
   const problems = useMemo(

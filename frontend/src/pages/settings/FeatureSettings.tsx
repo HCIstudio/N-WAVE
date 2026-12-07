@@ -34,6 +34,11 @@ export const FEATURE_SWITCHES: FeatureSwitch[] = [
     off: "Groups are drawn as their steps: no frames, nothing folded, and the workflow is laid out again without them. They stay in the code and come back when switched on.",
   },
   {
+    id: "hideChannelCode",
+    label: "Hiding channel code",
+    off: "Channel code is always drawn: no Channel code: shown / hidden on the canvas.",
+  },
+  {
     id: "failureExplanations",
     label: "Failure explanations",
     off: "A failed run shows its log, without an explanation in plain language.",

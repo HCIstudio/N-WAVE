@@ -77,7 +77,7 @@ test.describe("groups of steps", () => {
     await expect(page.locator('.react-flow__node[data-id="demo-output"]')).toBeVisible();
 
     // Unfold all, from the bar of the groups.
-    await page.getByRole("toolbar", { name: "Groups" }).getByRole("button", { name: "Unfold all" }).click();
+    await page.getByRole("toolbar", { name: "Canvas" }).getByRole("button", { name: "Unfold all" }).click();
     await expect(folded).toHaveCount(0);
     await expect(filter).toBeVisible();
 
@@ -158,7 +158,7 @@ test("imports subworkflows as groups, or as one flat workflow", async ({ page })
   await expect(frame).toBeVisible();
   await importScript(page, false);
   await expect(frame).toHaveCount(0);
-  await expect(page.getByRole("toolbar", { name: "Groups" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Fold all groups" })).toHaveCount(0);
 });
 
 test("switching groups off draws their steps, laid out again, and on brings them back", async ({ page, context }) => {
@@ -176,7 +176,7 @@ test("switching groups off draws their steps, laid out again, and on brings them
   await expect(box).not.toBeChecked();
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(frame).toHaveCount(0);
-  await expect(page.getByRole("toolbar", { name: "Groups" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Fold all groups" })).toHaveCount(0);
   await expect(trim).not.toHaveAttribute("style", before ?? "");
 
   await box.check();
