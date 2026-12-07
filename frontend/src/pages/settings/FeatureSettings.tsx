@@ -39,6 +39,11 @@ export const FEATURE_SWITCHES: FeatureSwitch[] = [
     off: "Channel code is always drawn: no Channel code: shown / hidden on the canvas.",
   },
   {
+    id: "stepPath",
+    label: "Path of a selected step",
+    off: "Selecting a step no longer highlights what it depends on and affects, and nothing is dimmed.",
+  },
+  {
     id: "failureExplanations",
     label: "Failure explanations",
     off: "A failed run shows its log, without an explanation in plain language.",

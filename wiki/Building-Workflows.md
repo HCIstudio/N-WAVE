@@ -49,6 +49,14 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   group first, and [hidden channel code](#hiding-channel-code) is shown again; a group goes to
   its frame or folded node. **Escape** closes it. It works in read-only examples and the
   browser demo too.
+- **A step's path**: select one step and the canvas highlights where its data comes from (the
+  steps and connections it depends on, upstream) and where its results go (what it affects,
+  downstream); everything else is dimmed. A [folded group](#folding-a-group-and-stepping-in)
+  is on the path when any of its steps is, and with
+  [channel code hidden](#hiding-channel-code) the path follows the dotted lines through it.
+  Clear the selection (click the empty canvas) to see everything again. While a run goes,
+  nothing is dimmed, so its colors show. It can be switched off for everyone in
+  [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features).
 - **Fit view** (the first button at the bottom left) zooms to fit the whole workflow; the
   buttons next to it zoom in and out. A workflow opens fitted.
 - **Far out**, as when a large workflow is seen whole, its steps are plain blocks (steps

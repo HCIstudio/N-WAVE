@@ -54,6 +54,8 @@ export interface Features {
   groups: boolean;
   /** Channel code shown or hidden on the canvas (#315). */
   hideChannelCode: boolean;
+  /** A selected step's path highlighted, the rest dimmed (#317). */
+  stepPath: boolean;
   workflowCheck: WorkflowCheckMode;
   failureExplanations: boolean;
   glossary: boolean;
@@ -81,6 +83,7 @@ export const DEFAULT_FEATURES: Features = {
   minimap: true,
   groups: true,
   hideChannelCode: true,
+  stepPath: true,
   workflowCheck: "block",
   failureExplanations: true,
   glossary: true,

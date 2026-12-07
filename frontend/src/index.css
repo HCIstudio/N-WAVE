@@ -281,6 +281,14 @@
   border-radius: 6px;
 }
 
+/* Off a selected step's path (#317): dimmed. */
+.react-flow__node.path-dim {
+  opacity: 0.25;
+}
+.react-flow__edge.path-dim {
+  opacity: 0.12;
+}
+
 /* What Find a step went to (#316): outlined for a moment. */
 .react-flow__node.find-flash {
   outline: 3px solid #0dc09d;
