@@ -214,7 +214,7 @@ export const RELEASES: RoadmapRelease[] = [
     goal: "Pipelines with hundreds of steps stay readable: fold their subworkflows, hide channel code, find a step and follow its path.",
     why: "A large pipeline should be as easy to understand as its metro map, and still be editable.",
     features: [
-      { title: "Fold groups into one node, opened with Step in", issue: 313 },
+      { title: "Fold groups into one node, opened with Step in", issue: 313, status: "released" },
       { title: "Group subworkflows on or off, at import and in Global Settings", issue: 314 },
       { title: "Hide channel code to see how the tools connect", issue: 315 },
       { title: "Find a step on the canvas", issue: 316 },

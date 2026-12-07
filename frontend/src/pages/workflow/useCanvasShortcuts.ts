@@ -41,6 +41,8 @@ interface CanvasShortcutsOptions {
   onRun: () => void;
   onFitView: () => void;
   onShowShortcuts: () => void;
+  /** The nodes Select all selects: those the canvas shows (stepped into a group, its steps). */
+  shown?: (node: Node<NodeData>) => boolean;
 }
 
 export const useCanvasShortcuts = ({
@@ -57,6 +59,7 @@ export const useCanvasShortcuts = ({
   onRun,
   onFitView,
   onShowShortcuts,
+  shown,
 }: CanvasShortcutsOptions) => {
   /** Whether the canvas may change now; says why not when it may not. */
   const canChange = useCallback(() => {
@@ -110,8 +113,8 @@ export const useCanvasShortcuts = ({
   }, [nodes, edges, insert]);
 
   const selectAll = useCallback(
-    () => setNodes((current) => current.map((node) => ({ ...node, selected: true }))),
-    [setNodes],
+    () => setNodes((current) => current.map((node) => ({ ...node, selected: shown ? shown(node) : true }))),
+    [setNodes, shown],
   );
 
   useEffect(() => {

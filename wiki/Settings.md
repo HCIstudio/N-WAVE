@@ -162,6 +162,10 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `group.created` | Steps were grouped into a subworkflow | `steps` (how many), `from` (`selection` or `suggestion`) |
 | `group.renamed` | A group was renamed | – |
 | `group.removed` | A group was ungrouped | `steps` (how many it had) |
+| `group.folded` | Groups were folded, each into one node | `groups` (how many, or `all`) |
+| `group.unfolded` | Groups were unfolded | `groups` (how many, or `all`) |
+| `group.steppedIn` | Stepped into a group, to see only its steps | — |
+| `group.steppedOut` | Stepped out of a group | — |
 | `nested.opened` | The steps inside a subworkflow or pipeline node were opened | `nodeId` (from the canvas) or `step` (from inside), `depth` |
 | `help.opened`, `glossary.opened`, `code.opened` | Help, a glossary explanation (`term`) or a node's Code tab (`nodeId`) was opened | |
 | `undo`, `redo` | Undo or redo | |

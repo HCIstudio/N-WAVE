@@ -113,7 +113,7 @@ export const withGroup = <T extends AnyNode>(nodes: T[], ids: string[], name: st
 export const withoutGroup = <T extends AnyNode>(nodes: T[], name: string): T[] =>
   nodes.map((node) => {
     if ((node.data as { group?: unknown }).group !== name) return node;
-    const { group: _group, ...data } = node.data as Record<string, unknown>;
+    const { group: _group, groupFolded: _folded, ...data } = node.data as Record<string, unknown>;
     return { ...node, data } as T;
   });
 

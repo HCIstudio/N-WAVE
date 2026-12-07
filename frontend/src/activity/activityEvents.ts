@@ -54,6 +54,10 @@ export const ACTIVITY_TYPES = {
   "group.created": "Steps were grouped into a subworkflow",
   /** `steps`: how many it had. */
   "group.removed": "A group was ungrouped (its steps back on their own)",
+  "group.folded": "Groups were folded, each into one node",
+  "group.unfolded": "Groups were unfolded, their steps shown",
+  "group.steppedIn": "Stepped into a group, to see only its steps",
+  "group.steppedOut": "Stepped out of a group, back to the whole workflow",
   "group.renamed": "A group was renamed",
   /** `lint`, `bioflow`: each tool's status (done, unavailable, failed); `errors`, `warnings`: counts; or `failed`. */
   "analysis.run": "The workflow was analysed (Analyse in the bottom bar)",

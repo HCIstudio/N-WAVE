@@ -2,16 +2,27 @@
 // in a color of its own, whose name zooms to it and whose pencil opens the
 // group's editor. It isn't a step of its own. Zoomed far out (a large
 // workflow seen whole), the name stays readable (index.css, .group-frame-title).
+// Folded (#313), the group is one node, a stack of cards like an nf-core
+// subworkflow's, whose Step in shows its steps.
 
-import { type NodeProps, useReactFlow } from "@xyflow/react";
-import { Layers, Pencil } from "lucide-react";
+import { Handle, type NodeProps, Position, useReactFlow } from "@xyflow/react";
+import clsx from "clsx";
+import { ArrowDownToDot, FoldVertical, Layers, Pencil, UnfoldVertical } from "lucide-react";
 import type React from "react";
 import { createContext, useContext } from "react";
 import type { GroupNodeData } from "../../canvas/canvasViews";
+import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
+import { RunTasksContext } from "../../execution/RunTasksContext";
+import type { GroupFoldData } from "../../groups/folding";
+import { groupColor } from "../../groups/groupColors";
 
 export interface GroupActions {
   rename: (group: string) => void;
   ungroup: (group: string) => void;
+  /** Folds or unfolds a group: only what the canvas shows. */
+  fold: (group: string, folded: boolean) => void;
+  /** Shows only the group's steps, to see and edit them. */
+  stepIn: (group: string) => void;
   /** Whether the workflow can be changed (not while it runs). */
   editable: boolean;
 }
@@ -19,16 +30,12 @@ export interface GroupActions {
 export const GroupActionsContext = createContext<GroupActions>({
   rename: () => {},
   ungroup: () => {},
+  fold: () => {},
+  stepIn: () => {},
   editable: false,
 });
 
-/**
- * The groups' colors, one after another: groups side by side differ. Not the
- * green and amber of a branch's if and else (branches/armStyles.ts).
- */
-export const GROUP_COLORS = ["#3b82f6", "#8b5cf6", "#ec4899", "#84cc16", "#06b6d4", "#d946ef", "#eab308", "#f43f5e"];
-
-export const groupColor = (index: number): string => GROUP_COLORS[index % GROUP_COLORS.length];
+export { GROUP_COLORS, groupColor } from "../../groups/groupColors";
 
 const stepCount = (steps: string[]) => `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
 
@@ -66,6 +73,15 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
           {title}
         </button>
         <span className="text-text-light">{stepCount(steps)}</span>
+        <button
+          type="button"
+          onClick={() => actions.fold(group, true)}
+          aria-label={`Fold group “${title}”`}
+          title="Fold: show the group as one node"
+          className="group-frame-fold nodrag rounded-sm p-0.5 text-text-light hover:bg-white/10 hover:text-text"
+        >
+          <FoldVertical className="h-3 w-3" aria-hidden />
+        </button>
         {actions.editable && (
           <button
             type="button"
@@ -78,6 +94,131 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
           </button>
         )}
       </header>
+    </section>
+  );
+};
+
+/** What a folded group's steps did in the last run, summed up. */
+const useFoldRun = (members: string[]) => {
+  const { nodeRuns } = useContext(RunTasksContext);
+  const counts = { running: 0, failed: 0, done: 0, ran: 0 };
+  for (const id of members) {
+    const run = nodeRuns[id];
+    if (!run) continue;
+    counts.ran += 1;
+    if (run.status === "running") counts.running += 1;
+    else if (run.status === "failed") counts.failed += 1;
+    else counts.done += 1;
+  }
+  return counts;
+};
+
+/** A folded group: one node with the group's inputs and outputs, opened with Step in. */
+export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
+  const { group, title, steps, members, color, takes, emits } = data as GroupFoldData;
+  const actions = useContext(GroupActionsContext);
+  const hue = groupColor(color ?? 0);
+  const run = useFoldRun(members);
+  const problems = useContext(NodeProblemsContext);
+  const found = members.flatMap((id) => problems[id] ?? []);
+  const errors = found.filter((problem) => problem.level === "error").length;
+  const warnings = found.length - errors;
+  const status = run.failed
+    ? `${run.failed} failed`
+    : run.running
+      ? `${run.running} running`
+      : run.ran
+        ? `${run.done}/${members.length} done`
+        : "";
+  const rows = Math.max(takes.length, emits.length, 1);
+  return (
+    <section
+      aria-label={`Folded group “${title}”`}
+      data-group={group}
+      data-status={run.failed ? "failed" : run.running ? "running" : run.ran ? "done" : "none"}
+      className="group-fold relative h-full w-full"
+    >
+      {/* Two cards behind it: the group holds several steps. */}
+      {[2, 1].map((depth) => (
+        <div
+          key={depth}
+          aria-hidden="true"
+          className={clsx(
+            "pointer-events-none absolute inset-0 -z-10 rounded-lg border-2 bg-white",
+            depth === 1 ? "translate-x-1.5 translate-y-1.5" : "translate-x-3 translate-y-3 brightness-95",
+          )}
+          style={{ borderColor: hue }}
+        />
+      ))}
+      <div
+        className={clsx(
+          "group-fold-body flex h-full w-full flex-col overflow-hidden rounded-lg border-2 bg-white text-gray-800",
+          selected && "ring-2 ring-blue-500",
+          run.failed > 0 && "bg-red-50",
+        )}
+        style={{ borderColor: hue }}
+      >
+        <header className="group-fold-title flex w-max max-w-full items-center gap-1 rounded-md px-2 pt-1.5">
+          <Layers className="h-3.5 w-3.5 shrink-0" style={{ color: hue }} aria-hidden />
+          <span className="truncate text-xs font-semibold" title={`Subworkflow ${group} in the code`}>
+            {title}
+          </span>
+          <button
+            type="button"
+            onClick={() => actions.fold(group, false)}
+            aria-label={`Unfold group “${title}”`}
+            title="Unfold: show its steps here"
+            className="nodrag ml-auto shrink-0 rounded-sm p-0.5 text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+          >
+            <UnfoldVertical className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </header>
+        <p className="flex flex-wrap gap-x-1.5 px-2 text-[10px] text-gray-600">
+          <span title={steps.join(", ")}>{stepCount(steps)}</span>
+          {status && <span className={clsx("font-medium", run.failed > 0 && "text-red-700")}>· {status}</span>}
+          {errors > 0 && <span className="font-medium text-red-700">· {errors} {errors === 1 ? "error" : "errors"}</span>}
+          {warnings > 0 && (
+            <span className="font-medium text-yellow-700">· {warnings} {warnings === 1 ? "warning" : "warnings"}</span>
+          )}
+        </p>
+        <div className="relative mt-1 grow" style={{ minHeight: rows * 22 }}>
+          {takes.map((take, index) => (
+            <div key={take.id} className="absolute left-0 flex h-[22px] max-w-[50%] items-center pl-2 text-[10px] text-gray-700" style={{ top: index * 22 }}>
+              <Handle
+                type="target"
+                id={take.id}
+                position={Position.Left}
+                isConnectable={false}
+                className="!h-2.5 !w-2.5 !border-gray-500 !bg-white"
+                style={{ top: 11 }}
+              />
+              <span className="truncate" title={take.label}>{take.label}</span>
+            </div>
+          ))}
+          {emits.map((emit, index) => (
+            <div key={emit.id} className="absolute right-0 flex h-[22px] max-w-[50%] items-center justify-end pr-2 text-[10px] text-gray-700" style={{ top: index * 22 }}>
+              <span className="truncate" title={emit.label}>{emit.label}</span>
+              <Handle
+                type="source"
+                id={emit.id}
+                position={Position.Right}
+                isConnectable={false}
+                className="!h-2.5 !w-2.5 !border-gray-500 !bg-white"
+                style={{ top: 11 }}
+              />
+            </div>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => actions.stepIn(group)}
+          title={`Step in: show and edit the steps of ${title}`}
+          className="nodrag flex h-[30px] shrink-0 items-center justify-center gap-1 border-t border-gray-200 bg-gray-50 text-[11px] font-medium text-gray-700 hover:bg-gray-100"
+        >
+          <ArrowDownToDot className="h-3.5 w-3.5" aria-hidden />
+          Step in
+        </button>
+      </div>
     </section>
   );
 };
