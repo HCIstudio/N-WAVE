@@ -34,7 +34,7 @@ test.describe("groups of steps", () => {
     await expect(dialog).toBeHidden();
 
     // All: a frame around the two steps.
-    const frame = page.getByRole("region", { name: "Group “Barry Uppercase”" });
+    const frame = page.getByRole("region", { name: "Group “Barry Uppercase”", exact: true });
     await expect(frame).toContainText("Barry Uppercase2 steps");
     await expect(frame.locator("header")).toHaveAttribute("title", "Subworkflow BARRY_UPPERCASE in the code");
 
@@ -51,6 +51,35 @@ test.describe("groups of steps", () => {
     expect(script).toContain("workflow BARRY_UPPERCASE {\n    take:\n    ch_files");
     expect(script).toContain("    BARRY_UPPERCASE(ch_files)");
     expect(script).toMatch(/MERGE\(BARRY_UPPERCASE\.out\.map/);
+
+    // Folded (#313): one node with the group's input and outputs; the code stays the same.
+    await frame.getByRole("button", { name: "Fold group “Barry Uppercase”" }).click();
+    const folded = page.getByRole("region", { name: "Folded group “Barry Uppercase”" });
+    await expect(folded).toContainText("2 steps");
+    await expect(filter).toBeHidden();
+    await expect(map).toBeHidden();
+    await expect(frame).toHaveCount(0);
+    const foldedDownload = page.waitForEvent("download");
+    await exportAs(page, "Download script");
+    expect(await readFile(await (await foldedDownload).path(), "utf8")).toBe(script);
+
+    // Step in: only its steps, and faded what they connect to; Step out: everything again.
+    await folded.getByRole("button", { name: "Step in" }).click();
+    const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(breadcrumb).toContainText("Barry Uppercase");
+    await expect(filter).toBeVisible();
+    await expect(map).toBeVisible();
+    await expect(page.locator('.react-flow__node[data-id="demo-file-input"]')).toHaveClass(/group-context/);
+    await expect(page.locator('.react-flow__node[data-id="demo-output"]')).toBeHidden();
+    await page.getByRole("button", { name: "Step out" }).click();
+    await expect(breadcrumb).toHaveCount(0);
+    await expect(folded).toBeVisible();
+    await expect(page.locator('.react-flow__node[data-id="demo-output"]')).toBeVisible();
+
+    // Unfold all, from the bar of the groups.
+    await page.getByRole("toolbar", { name: "Groups" }).getByRole("button", { name: "Unfold all" }).click();
+    await expect(folded).toHaveCount(0);
+    await expect(filter).toBeVisible();
 
     // Ungroup, from the group's editor: the steps on their own again.
     await frame.getByRole("button", { name: "Edit group “Barry Uppercase”" }).click();

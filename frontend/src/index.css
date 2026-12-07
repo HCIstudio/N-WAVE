@@ -230,6 +230,24 @@
 .canvas-zoom[data-zoom="far"] .react-flow__node-note::after {
   background: #fde68a;
 }
+/* A folded group: a block in its color, its name readable on it. */
+.canvas-zoom[data-zoom="far"] .react-flow__node-groupFold::after {
+  background: var(--group-color);
+  opacity: 0.45;
+}
+.canvas-zoom[data-zoom="far"] .group-fold-body {
+  overflow: visible;
+}
+.canvas-zoom[data-zoom="far"] .group-fold-title {
+  visibility: visible;
+  position: relative;
+  z-index: 1;
+  transform: scale(calc(0.9 / var(--canvas-zoom)));
+  transform-origin: top left;
+  background: rgba(17, 24, 39, 0.85);
+  color: #fff;
+  font-size: 14px;
+}
 .canvas-zoom[data-zoom="far"] .react-flow__edge path {
   stroke-opacity: 0.35;
 }
@@ -307,4 +325,9 @@
   .tutorial-target {
     animation: none;
   }
+}
+
+/* Stepped into a group (#313): the nodes outside it that its steps connect to, faded. */
+.react-flow__node.group-context {
+  opacity: 0.45;
 }

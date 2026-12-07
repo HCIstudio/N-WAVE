@@ -58,6 +58,9 @@ call as a node, in a few seconds for sarek's 340 steps.
 Such a pipeline opens fitted: far out, each group is a frame in its color with its name readable,
 its steps plain blocks. Click a group's name to zoom to its steps (see
 [Finding your way on a large canvas](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas)).
+**Fold all groups**, at the top left, shows each subworkflow as one node; **Step in** on one
+shows and edits its steps (see
+[Folding a group, and stepping in](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in)).
 
 ## Branches and loops
 

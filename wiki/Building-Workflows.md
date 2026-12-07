@@ -46,7 +46,8 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   buttons next to it zoom in and out. A workflow opens fitted.
 - **Far out**, as when a large workflow is seen whole, its steps are plain blocks (steps
   bright, channel code dim) and each group's name stays readable: click a name to zoom to the
-  group.
+  group. A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name
+  on it.
 - **Minimap**: a small map of the whole canvas sits at the bottom left, above the zoom
   buttons, colored like the legend, each group in its color. During and after a run
   it colors the steps by what they did: running, done, failed, reused from the cache, or not run
@@ -110,6 +111,29 @@ the group changes how the code is written and adds a way to see the workflow:
    steps on their own again). In the
    [graph views](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis#graph-views), the
    group is a subworkflow that can be collapsed to one box.
+
+### Folding a group, and stepping in
+
+A group can be **folded** into one node, drawn like an nf-core subworkflow: a stack of cards in
+the group's color, with **Step in** at the bottom. Folding changes only what the canvas shows,
+never the code, and it is saved with the workflow.
+
+- **Fold** with the button next to a group's name, **Unfold** with the one on the folded node.
+  **Fold all groups** and **Unfold all**, at the top left of the canvas, do it for every group
+  at once (and fit the view).
+- The folded node's inputs are what the group takes from the steps outside it, its outputs what
+  the steps outside read from it. Its connections are combined: one per input or output, however
+  many steps inside use it. Drag the folded node to move all its steps.
+- It sums up its steps: how many, what the last run did in them (running, failed, done), and
+  how many errors and warnings the workflow check found on them.
+- **Step in** (or a double-click on the folded node) shows only the group's steps, with a
+  breadcrumb at the top left and, faded, the nodes outside the group that they connect to.
+  Edit them as anywhere else: settings, connections, adding steps (a step added while stepped
+  in joins the group) and removing them. **Step out**, or the workflow's name in the
+  breadcrumb, goes back to the whole workflow as it was.
+- A step in a folded group is still found: **Zoom to the failing step**, a problem of the
+  workflow check or the analysis, or **Show in the editor** from a graph view step into its
+  group to show it.
 
 In the code, the group is a named workflow the workflow calls: what its steps read from the
 other steps becomes its inputs (`take:`), what the other steps read from it its outputs

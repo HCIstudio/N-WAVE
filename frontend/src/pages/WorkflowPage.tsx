@@ -1,7 +1,7 @@
 import type { SaveNodeData } from "../components/panels/base/saveNodeData";
 import { Loader } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { type Node, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import api, { isDemoMode } from "../api";
@@ -68,6 +68,9 @@ import NeedsInstall, { demoUnavailable, NEEDS_INSTALL } from "../components/comm
 import GraphView, { type GraphUnavailable } from "../components/graphView/GraphView";
 import GroupDialog from "../components/canvas/GroupDialog";
 import { GroupActionsContext } from "../components/canvas/GroupNodes";
+import GroupBar from "../components/canvas/GroupBar";
+import { CONTEXT_CLASS, foldedGroups, withFolded } from "../groups/folding";
+import { groupOf, isGroupable } from "../groups/groups";
 import { useGroups } from "./workflow/useGroups";
 import { buildSubworkflowCopy, CopySubworkflowContext } from "../workflows/copySubworkflowWorkflow";
 import { nestedEntryOf } from "../workflows/nested/nestedEntry";
@@ -112,7 +115,7 @@ const WorkflowPageContent: React.FC = () => {
     [showToast]
   );
   const { id: workflowId } = useParams<{ id: string }>();
-  const { screenToFlowPosition, getNodes, fitView, getZoom } = useReactFlow();
+  const { screenToFlowPosition, getNodes, fitView, getZoom, getViewport, setViewport } = useReactFlow();
 
   const workflow = useWorkflowDocument({
     workflowId,
@@ -217,11 +220,28 @@ const WorkflowPageContent: React.FC = () => {
   // When steps run: the analysis's conditions with the Parameters node's values.
   const stepConditions = useStepConditions(analysis, nodes, useFeature("conditions") && analysisOn, useFeature("conditions"));
   // The editor or a graph of the code, and the connections the code makes that the canvas doesn't show.
+  // The group stepped into (#313): the canvas shows only its steps.
+  const [stepIn, setStepIn] = useState<string | null>(null);
   const canvasView = useCanvasView(nodes, edges, workflowName, {
     showCodeConnections: useFeature("connectionHints"),
+    stepIn,
   });
   // Groups of steps (#221): grouped from a selection or the analysis's suggestions.
   const grouping = useGroups({ nodes, edges, setNodes, setIsDirty, ensureEditable });
+  // A group that is gone (ungrouped, renamed) can't stay stepped into.
+  useEffect(() => {
+    if (stepIn && !grouping.groups.has(stepIn)) setStepIn(null);
+  }, [stepIn, grouping.groups]);
+  // Folding (#313) changes only what the canvas shows: saved, but no edit of the code.
+  const foldGroups = useCallback(
+    (folded: boolean, groups?: string[]) => {
+      setNodes((current) => withFolded(current, folded, groups));
+      if (!readOnly) setIsDirty(true);
+      logActivity(folded ? "group.folded" : "group.unfolded", { groups: groups?.length ?? "all" });
+    },
+    [setNodes, setIsDirty, readOnly],
+  );
+  const foldedCount = useMemo(() => foldedGroups(nodes).size, [nodes]);
   const extraProblems = useMemo(
     () => [...canvasView.problems, ...(analysisOn ? analysis.problems : [])],
     [canvasView.problems, analysisOn, analysis.problems],
@@ -247,14 +267,52 @@ const WorkflowPageContent: React.FC = () => {
       ),
     [nodes]
   );
+  // Stepping into a group shows its steps; stepping out, the view as it was.
+  const viewBeforeStepIn = useRef<ReturnType<typeof getViewport> | null>(null);
+  const changeStepIn = useCallback(
+    (group: string | null) => {
+      if (group === stepIn) return;
+      if (!stepIn) viewBeforeStepIn.current = getViewport();
+      setStepIn(group);
+      logActivity(group ? "group.steppedIn" : "group.steppedOut");
+      // What can't be seen isn't selected (and so not deleted).
+      setNodes((current) =>
+        current.some((node) => node.selected && group && groupOf(node) !== group)
+          ? current.map((node) => (node.selected && groupOf(node) !== group ? { ...node, selected: false } : node))
+          : current,
+      );
+      if (!group && viewBeforeStepIn.current) {
+        const before = viewBeforeStepIn.current;
+        viewBeforeStepIn.current = null;
+        void setViewport(before, { duration: 300 });
+      }
+    },
+    [stepIn, getViewport, setViewport, setNodes],
+  );
+  const stepIntoGroup = useCallback(
+    (group: string) => {
+      changeStepIn(group);
+      const ids = nodes.filter((node) => groupOf(node) === group).map((node) => ({ id: node.id }));
+      // Once its steps show (they were hidden while folded).
+      window.setTimeout(() => void fitView({ nodes: ids, duration: 300, maxZoom: 1.2 }), 50);
+    },
+    [changeStepIn, nodes, fitView],
+  );
   const showNode = useCallback(
     (nodeId: string) => {
+      // A step in a folded group: step into it. Stepped into a group, a node outside it: step out.
+      const node = nodes.find((entry) => entry.id === nodeId);
+      const group = node ? groupOf(node) : null;
+      const target = group && (group === stepIn || foldedGroups(nodes).has(group)) ? group : null;
+      changeStepIn(target);
       setNodes((current) =>
         current.map((node) => ({ ...node, selected: node.id === nodeId }))
       );
-      void fitView({ nodes: [{ id: nodeId }], duration: 300, maxZoom: 1.2 });
+      const show = () => void fitView({ nodes: [{ id: nodeId }], duration: 300, maxZoom: 1.2 });
+      if (target === stepIn) show();
+      else window.setTimeout(show, 50);
     },
-    [setNodes, fitView]
+    [nodes, stepIn, changeStepIn, setNodes, fitView]
   );
   const [showShortcuts, setShowShortcuts] = useState(false);
   // The node whose steps inside are open (a subworkflow or pipeline).
@@ -291,6 +349,11 @@ const WorkflowPageContent: React.FC = () => {
     if (workflow.conflict) setConflictDismissed(false);
     else void workflow.save();
   }, [workflow]);
+  // Stepped into a group, Select all selects its steps (not those hidden).
+  const selectShown = useMemo(
+    () => (stepIn ? (node: Node<NodeData>) => groupOf(node) === stepIn : undefined),
+    [stepIn],
+  );
   useCanvasShortcuts({
     nodes,
     edges,
@@ -312,6 +375,7 @@ const WorkflowPageContent: React.FC = () => {
     },
     onFitView: () => void fitView({ duration: 200 }),
     onShowShortcuts: () => setShowShortcuts(true),
+    shown: selectShown,
   });
   const panels = useNodePanels();
   const deletion = useNodeDeletion({
@@ -433,6 +497,8 @@ const WorkflowPageContent: React.FC = () => {
           ...process.initialData,
         },
       };
+      // Stepped into a group: a new step is one of its steps.
+      if (stepIn && isGroupable(newNode)) newNode.data = { ...newNode.data, group: stepIn };
       setNodes((current) => current.concat(newNode));
       setIsDirty(true);
       // It goes where there is room, which can be off screen (right of
@@ -458,6 +524,7 @@ const WorkflowPageContent: React.FC = () => {
       getNodes,
       setNodes,
       setIsDirty,
+      stepIn,
     ]
   );
 
@@ -526,21 +593,32 @@ const WorkflowPageContent: React.FC = () => {
       canvasView.nodes.map((node) =>
         node.type === "groupFrame"
           ? node
-          : {
-              ...node,
-              data: { ...node.data, isHighlight: node.id === panels.highlightedId },
-              className: criticalChain.includes(node.id) ? "critical-chain" : node.className,
-              selectable: true,
-              draggable: !isRunning,
-              connectable: !isRunning,
-              deletable: !isRunning,
-            },
+          : node.type === "groupFold"
+            ? { ...node, draggable: !isRunning }
+            : node.className?.includes(CONTEXT_CLASS)
+              ? // Stepped into a group: the nodes outside it that it connects to, faded.
+                { ...node, selectable: false, draggable: false, deletable: false, connectable: !isRunning }
+              : {
+                  ...node,
+                  data: { ...node.data, isHighlight: node.id === panels.highlightedId },
+                  className: criticalChain.includes(node.id) ? "critical-chain" : node.className,
+                  selectable: true,
+                  draggable: !isRunning,
+                  connectable: !isRunning,
+                  deletable: !isRunning,
+                },
       ),
     [canvasView.nodes, panels.highlightedId, isRunning, criticalChain]
   );
   const groupActions = useMemo(
-    () => ({ rename: grouping.startRename, ungroup: (group: string) => void grouping.ungroup(group), editable: !isRunning }),
-    [grouping.startRename, grouping.ungroup, isRunning],
+    () => ({
+      rename: grouping.startRename,
+      ungroup: (group: string) => void grouping.ungroup(group),
+      fold: (group: string, folded: boolean) => foldGroups(folded, [group]),
+      stepIn: stepIntoGroup,
+      editable: !isRunning,
+    }),
+    [grouping.startRename, grouping.ungroup, foldGroups, stepIntoGroup, isRunning],
   );
   // The graph views draw BioFlow-Insight's analysis, which needs an installation's server.
   const graphsUnavailable: GraphUnavailable | null = isDemoMode
@@ -616,7 +694,11 @@ const WorkflowPageContent: React.FC = () => {
               onNodeDrag={deletion.onNodeDrag}
               onNodeDragStop={deletion.onNodeDragStop}
               onNodeDoubleClick={(_, node) => {
-                if (node.type === "groupFrame") return;
+                if (node.type === "groupFrame" || node.className?.includes(CONTEXT_CLASS)) return;
+                if (node.type === "groupFold") {
+                  stepIntoGroup((node.data as { group: string }).group);
+                  return;
+                }
                 panels.open(node.id);
               }}
               isValidConnection={isValidConnection}
@@ -628,6 +710,21 @@ const WorkflowPageContent: React.FC = () => {
             />
             )}
           </ErrorBoundary>
+          {canvasView.view === "editor" && (
+            <GroupBar
+              workflowName={workflowName}
+              stepIn={stepIn}
+              steps={stepIn ? (grouping.groups.get(stepIn)?.length ?? 0) : 0}
+              groups={grouping.groups.size}
+              folded={foldedCount}
+              onFoldAll={(folded) => {
+                foldGroups(folded);
+                // The workflow takes another size: fit it.
+                window.setTimeout(() => void fitView({ duration: 300 }), 50);
+              }}
+              onStepOut={() => changeStepIn(null)}
+            />
+          )}
           {canvasView.view === "editor" && grouping.selection.length > 0 && !isRunning && (
             <div
               role="toolbar"

@@ -21,12 +21,15 @@ import {
   type Connection,
   type FinalConnectionState,
   type IsValidConnection,
+  type NodeChange,
+  type XYPosition,
   useEdgesState,
   useReactFlow,
 } from "@xyflow/react";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { isNodeDataPatchNoop } from "../utils/nodeData";
 import { isDrawnNode } from "../canvas/canvasViews";
+import { FOLD_PREFIX, foldMoveTargets } from "../groups/folding";
 import type { ToastType } from "../components/common";
 import { validateConnectionWithNodeDefinitions } from "../registry";
 import { connectionLimitMessage } from "../registry/portArity";
@@ -138,8 +141,20 @@ export const WorkflowProvider: FC<PropsWithChildren> = ({ children }) => {
       // Frames and lanes are drawn from the nodes, not kept: their sizes
       // (measured as they show) change nothing, and would only redraw them.
       const own = changes.filter((change) => change.type === "add" || !isDrawnNode(change.id));
-      if (own.length === 0) return;
-      setNodes((nds) => applyNodeChanges(own, nds));
+      // A folded group's node moves its steps (it sits at their top left).
+      const folds = changes.filter(
+        (change): change is NodeChange & { type: "position"; id: string } =>
+          change.type === "position" && change.id.startsWith(FOLD_PREFIX) && Boolean(change.position),
+      );
+      if (own.length === 0 && folds.length === 0) return;
+      setNodes((nds) => {
+        const moved = folds.flatMap((change) =>
+          foldMoveTargets(nds, change.id.slice(FOLD_PREFIX.length), change.position as XYPosition).map(
+            ({ id, position }): NodeChange => ({ type: "position", id, position, dragging: change.dragging }),
+          ),
+        );
+        return applyNodeChanges([...own, ...moved], nds);
+      });
       setIsDirty(true);
     },
     []

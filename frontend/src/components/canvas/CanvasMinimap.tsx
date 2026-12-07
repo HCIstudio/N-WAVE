@@ -24,6 +24,7 @@ export const minimapColor = (
   // A group's frame in its color (faint, its steps show on it); a branch arm's lane not at all.
   if (node.type === "groupFrame") return `${groupColor(Number((node.data as { color?: unknown }).color) || 0)}40`;
   if (node.type === "branchLane") return "transparent";
+  if (node.type === "groupFold") return groupColor(Number((node.data as { color?: unknown }).color) || 0);
   const kind = nodeKindOf(node);
   if (!kind) return NOTE;
   if (showRun && kind !== "input") {

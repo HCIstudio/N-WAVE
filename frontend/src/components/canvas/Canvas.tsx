@@ -32,7 +32,7 @@ import FileInputNode from "../nodes/input/FileInputNode";
 import OutputDisplayNode from "../nodes/output/OutputDisplayNode";
 import OperatorNode from "../nodes/OperatorNode";
 import ProcessNode from "../nodes/process/ProcessNode";
-import { GroupFrameNode } from "./GroupNodes";
+import { GroupFoldNode, GroupFrameNode } from "./GroupNodes";
 import BranchNode from "../nodes/BranchNode";
 import { BranchLaneNode } from "./BranchLane";
 
@@ -50,6 +50,8 @@ const nodeTypes = {
   process: ProcessNode,
   // Groups of steps (#221): a frame around their steps.
   groupFrame: GroupFrameNode,
+  // A folded group (#313): one node, opened with Step in.
+  groupFold: GroupFoldNode,
   // Branches (if/else): the branch, and a lane around each arm's steps.
   branch: BranchNode,
   branchLane: BranchLaneNode,

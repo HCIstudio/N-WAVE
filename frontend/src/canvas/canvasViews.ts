@@ -118,7 +118,8 @@ export const codeConnectionEdge = (connection: CodeConnection): Edge => ({
  * Whether a node is one the canvas draws around the workflow's steps (a
  * group's frame, a branch arm's lane), not one of the workflow's nodes.
  */
-export const isDrawnNode = (id: string): boolean => id.startsWith("frame:") || id.startsWith("lane:");
+export const isDrawnNode = (id: string): boolean =>
+  id.startsWith("frame:") || id.startsWith("lane:") || id.startsWith("fold:");
 
 /**
  * Gives back each drawn node or edge as the object it was last time when
@@ -157,16 +158,17 @@ const sizeOf = (node: Node) => ({
 });
 const stepLabels = (members: Node[]) => members.map((member) => String((member.data as { label?: unknown }).label || member.type));
 
-/** A frame behind each group's steps, with its name (All view). */
-export const groupFrames = (nodes: Node[]): Node<GroupNodeData>[] =>
-  [...groupsOf(nodes)].map(([group, members], index) => {
+/** A frame behind each group's steps, with its name; only of the groups in `shown`, when given. */
+export const groupFrames = (nodes: Node[], shown?: (group: string) => boolean): Node<GroupNodeData>[] =>
+  [...groupsOf(nodes)].flatMap(([group, members], index) => {
+    if (shown && !shown(group)) return [];
     const padding = 20;
     const header = 30;
     const left = Math.min(...members.map((member) => member.position.x)) - padding;
     const top = Math.min(...members.map((member) => member.position.y)) - padding - header;
     const right = Math.max(...members.map((member) => member.position.x + sizeOf(member).width)) + padding;
     const bottom = Math.max(...members.map((member) => member.position.y + sizeOf(member).height)) + padding;
-    return {
+    const frame: Node<GroupNodeData> = {
       id: `frame:${group}`,
       type: "groupFrame",
       position: { x: left, y: top },
@@ -181,6 +183,7 @@ export const groupFrames = (nodes: Node[]): Node<GroupNodeData>[] =>
       focusable: false,
       data: { group, title: groupTitle(group), steps: stepLabels(members), color: index },
     };
+    return [frame];
   });
 
 /** What a branch's lane shows: one arm of the branch, around its steps. */

@@ -16,6 +16,7 @@ const CustomEdge: React.FC<EdgeProps> = ({
   targetPosition,
   style = {},
   markerEnd,
+  deletable,
 }) => {
   const [isHovered, setIsHovered] = useState(false);
   // Ports that don't fit: the connection stays, with a warning on it.
@@ -99,7 +100,8 @@ const CustomEdge: React.FC<EdgeProps> = ({
         </EdgeLabelRenderer>
       )}
 
-      {isHovered && (
+      {/* A folded group's connections stand for several: removed inside it. */}
+      {isHovered && deletable !== false && (
         <EdgeLabelRenderer>
           <div
             style={{

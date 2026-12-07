@@ -9,6 +9,7 @@ import type { NodeData } from "../components/nodes/BaseNode";
 import { generateNextflowScriptWithNames } from "../generators/core/generateNextflowScript";
 import type { WorkflowProblem } from "../pages/workflow/workflowCheck";
 import { getApiErrorMessage } from "../utils/errors";
+import { VIEW_ONLY_KEYS } from "../groups/folding";
 import type { BioflowResult } from "./bioflow";
 import { analysisKeyText, DEMO_NOT_RECORDED, sha256Hex } from "./demoAnalysis";
 import { type LineOwners, lineOwners } from "./scriptLines";
@@ -147,10 +148,18 @@ export const analysisProblems = (
   return problems;
 };
 
+/** A node's data without what only the canvas shows (a folded group). */
+const codeData = (data: NodeData): NodeData => {
+  if (!VIEW_ONLY_KEYS.some((key) => key in data)) return data;
+  const copy: Record<string, unknown> = { ...data };
+  for (const key of VIEW_ONLY_KEYS) delete copy[key];
+  return copy as NodeData;
+};
+
 /** What changes the generated code: nodes' types and settings, and the connections (not positions). */
 export const codeSignature = (nodes: Node<NodeData>[], edges: Edge[]): string =>
   JSON.stringify([
-    nodes.map((node) => [node.id, node.type, node.data]),
+    nodes.map((node) => [node.id, node.type, codeData(node.data)]),
     edges.map((edge) => [
       edge.source,
       edge.sourceHandle,
