@@ -58,10 +58,23 @@ export const armCondition = (conditions: string[], arm: BranchArm): string => {
 };
 
 /** The branch and arm a node is in, if its Branch node is on the canvas (and has that arm). */
+/** The nodes by id (each list once: canvases with hundreds of nodes ask for every node's branch). */
+const indexes = new WeakMap<AnyNode[], Map<string, AnyNode>>();
+const byId = (nodes: AnyNode[], id: string): AnyNode | undefined => {
+  let index = indexes.get(nodes);
+  if (!index) {
+    index = new Map();
+    for (const node of nodes) if (!index.has(node.id)) index.set(node.id, node);
+    indexes.set(nodes, index);
+  }
+  return index.get(id);
+};
+
 export const branchOf = (node: AnyNode, nodes: AnyNode[]): BranchMembership | null => {
   const membership = node.data.branch as Partial<BranchMembership> | undefined;
   if (!membership || typeof membership.id !== "string" || typeof membership.arm !== "string") return null;
-  const branch = nodes.find((candidate) => candidate.id === membership.id && isBranchNode(candidate));
+  const found = byId(nodes, membership.id);
+  const branch = found && isBranchNode(found) ? found : undefined;
   if (!branch || branch.id === node.id || !branchArms(branch).includes(membership.arm)) return null;
   return { id: membership.id, arm: membership.arm };
 };
@@ -70,7 +83,8 @@ export const branchOf = (node: AnyNode, nodes: AnyNode[]): BranchMembership | nu
 export const edgeWhen = (edge: Pick<Edge, "data">, nodes: AnyNode[]): BranchMembership | null => {
   const when = (edge.data as { when?: Partial<BranchMembership> } | undefined)?.when;
   if (!when || typeof when.id !== "string" || typeof when.arm !== "string") return null;
-  const branch = nodes.find((candidate) => candidate.id === when.id && isBranchNode(candidate));
+  const found = byId(nodes, when.id);
+  const branch = found && isBranchNode(found) ? found : undefined;
   return branch && branchArms(branch).includes(when.arm) ? { id: when.id, arm: when.arm } : null;
 };
 
@@ -84,7 +98,7 @@ export const branchChain = (node: AnyNode, nodes: AnyNode[]): BranchMembership[]
     if (!membership || seen.has(membership.id)) break;
     seen.add(membership.id);
     chain.push(membership);
-    current = nodes.find((candidate) => candidate.id === membership.id);
+    current = byId(nodes, membership.id);
   }
   return chain;
 };
@@ -134,7 +148,7 @@ export const branchConditionsByNode = (nodes: AnyNode[]): Map<string, string[]> 
       .slice()
       .reverse()
       .map(({ id, arm }) => {
-        const branch = nodes.find((candidate) => candidate.id === id);
+        const branch = byId(nodes, id);
         return branch ? armCondition(branchConditions(branch), arm) : "true";
       });
     byNode.set(node.id, conditions);

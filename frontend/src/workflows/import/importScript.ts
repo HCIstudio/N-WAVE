@@ -27,6 +27,7 @@ import type { NodeData, PortData } from "../../components/nodes/BaseNode";
 import { generateOperatorCode } from "../../generators/core/templateEngine";
 import { parseLayoutComment, type LayoutEntry } from "../../generators/core/layoutComment";
 import { inlineGroups, withoutGroupSelectors } from "../../groups/inlineGroups";
+import { expandWorkflows } from "./expandWorkflows";
 import type { WorkflowParameter } from "../../registry/params";
 import { nodeDefinitions, type NodeDefinition } from "../../registry/nodeDefinitions";
 import {
@@ -49,6 +50,7 @@ import {
 import { getGroupItems, type NfCoreModuleInputGroup } from "../../registry/nfcore/inputChannels";
 import {
   blockBody,
+  closureParameterAt,
   definedNames,
   embeddedConfig,
   maskSource,
@@ -57,6 +59,8 @@ import {
   type ConditionalChain,
   splitWorkflowStatements,
   expandPipe,
+  hoistStepCalls,
+  joinOutputReferences,
   topLevelItems,
   usedNames,
   workflowSections,
@@ -103,6 +107,30 @@ export interface NfCoreCatalogForImport {
 let modules: NfCoreCatalogEntryForManifest[] = [];
 let subworkflows: NfCoreSubworkflowCatalogEntry[] = [];
 
+/** A `// comment`'s text. */
+const commentText = (comment: string): string | null => comment.match(/^\/\/\s*(.*)$/)?.[1]?.trim() ?? null;
+
+/** Which comment names the code after it: the first, unless it says nothing (`//`, `// -----`). */
+const labelCommentIndex = (comments: string[]): number => (/[\p{L}\p{N}]/u.test(commentText(comments[0] ?? "") ?? "") ? 0 : -1);
+
+/** The label comments give code: null without one; "" for a bare `//` or a rule (names nothing). */
+const commentLabel = (comments: string[]): string | null => {
+  const text = commentText(comments[0] ?? "");
+  return text === null ? null : labelCommentIndex(comments) === 0 ? text : "";
+};
+
+/** A channel operator applied to something: `x.map { … }`, `x.first()`, `x.out.bam.collect()`. */
+const CHANNEL_OPERATOR_CALL =
+  /^\s*[A-Za-z_][\w.]*\s*\.\s*(?:map|filter|flatMap|collect|combine|join|mix|first|last|groupTuple|toList|toSortedList|branch|multiMap|flatten|unique|distinct|ifEmpty|concat|cross|transpose|splitCsv|splitText|splitFasta|splitFastq|collectFile|buffer|count|take|reduce|merge|dump)\s*[({]/;
+
+/** A value written out (`[ [id: 'none'], [] ]`, `'compress'`, `true`), not code that makes a channel. */
+const isWrittenValue = (argument: string): boolean => {
+  const text = argument.trim();
+  if (/^(true|false|null|-?\d+(\.\d+)?)$/.test(text) || /^'(?:[^'\\]|\\.)*'$/.test(text) || /^"[^"$]*"$/.test(text)) return true;
+  // A list of lists, maps and plain values only.
+  return /^\[/.test(text) && /^[\s[\]:,]*$/.test(maskSource(text).replace(/(['"])\s*\1/g, "").replace(/[A-Za-z_]\w*\s*:/g, "").replace(/\b(true|false|null|-?\d+(\.\d+)?)\b/g, ""));
+};
+
 /** Remove the indentation the lines share. */
 const dedent = (text: string): string => {
   const lines = text.split("\n");
@@ -119,8 +147,14 @@ const outdent = (text: string, column: number): string =>
     .join("\n");
 
 /** Split call arguments at top-level commas. */
-export const splitArguments = (args: string): string[] => {
-  const masked = maskSource(args);
+export const splitArguments = (given: string): string[] => {
+  const masked = maskSource(given);
+  // Comments (`x, // what x is`) aren't part of any argument.
+  let args = given;
+  for (const comment of masked.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g)) {
+    const at = comment.index ?? 0;
+    args = args.slice(0, at) + " ".repeat(comment[0].length) + args.slice(at + comment[0].length);
+  }
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
@@ -358,6 +392,8 @@ const stepForProcess = (
   channelArguments: Set<number> = new Set(),
   /** Positions of tuple inputs given a whole channel: one port, not one per file. */
   wholeTuples: Set<number> = new Set(),
+  /** Positions of file or tuple inputs given a value as written (`[ [id: 'none'], [] ]`): settings. */
+  givenValues: Map<number, string> = new Map(),
 ): { type: string; data: Partial<NodeData>; ports?: { inputs: PortData[]; outputs: PortData[] } } => {
   const operator = recognizeOperator(name, processText);
   if (operator) {
@@ -371,7 +407,7 @@ const stepForProcess = (
     return { type: "process", data: JSON.parse(JSON.stringify(createNodeDefinitionFromCustomNode(library).defaults)) };
   }
   // A process only this workflow has: it keeps the script's code.
-  const parsed = channelInputs(parseCustomNodeSource(processText), channelArguments, wholeTuples);
+  const parsed = valueInputs(channelInputs(parseCustomNodeSource(processText), channelArguments, wholeTuples), givenValues);
   const stored = createStoredCustomNode(
     { label: name, description: "Imported from a Nextflow script.", icon: "Code", source: processText },
     parsed,
@@ -379,6 +415,28 @@ const stepForProcess = (
   );
   const local: StoredCustomNode = { ...stored, id: `local-${name.toLowerCase()}`, processType: `local_${name.toLowerCase()}`, ...EMBEDDED_DATES };
   return { type: "process", data: JSON.parse(JSON.stringify(createNodeDefinitionFromCustomNode(local).defaults)) };
+};
+
+/** File and tuple inputs the call gives a value as written: settings holding it, not ports. */
+const valueInputs = (parsed: ReturnType<typeof parseCustomNodeSource>, given: Map<number, string>) => {
+  if (given.size === 0) return parsed;
+  const flipped = parsed.arguments.filter((argument, index) => given.has(index) && argument.kind !== "val");
+  if (flipped.length === 0) return parsed;
+  const portNames = new Set(flipped.flatMap((argument) => [argument.name, ...argument.fields.map((field) => field.name)]));
+  const settings = flipped.map((argument) => ({
+    name: argument.name,
+    kind: "val" as const,
+    label: argument.name,
+    settingType: "expression" as const,
+    defaultValue: given.get(parsed.arguments.indexOf(argument)) ?? "[]",
+  }));
+  return {
+    ...parsed,
+    arguments: parsed.arguments.map((argument) =>
+      flipped.includes(argument) ? { kind: "val" as const, name: argument.name, fields: [{ kind: "val" as const, name: argument.name }] } : argument,
+    ),
+    inputs: [...parsed.inputs.filter((input) => !portNames.has(input.name)), ...settings],
+  };
 };
 
 /** `val` inputs that receive channels in the script become ports (they take a channel like any other). */
@@ -465,7 +523,16 @@ const isNwaveComment = (comment: string): boolean =>
 /** An nf-core include's path to its main.nf, as the project export reads it (`…/fastqc/main`). */
 const nfCoreMain = (path: string): string => path.replace(/\.nf$/, "").replace(/(?<!\/main)$/, "/main");
 
-const isNfCorePath = (path: string): boolean => /\b(modules|subworkflows)\/nf-core\//.test(path);
+
+/**
+ * Whether an include is the nf-core module or subworkflow at its path itself
+ * (`SAMTOOLS_SORT` from `…/samtools/sort/main`), not something else its file
+ * has (a function such as `nfCoreLogo`).
+ */
+const isNfCoreComponent = (path: string, name: string): boolean => {
+  const component = path.match(/(?:^|\/)(?:modules|subworkflows)\/nf-core\/(.+?)(?:\/main(?:\.nf)?)?\/?$/)?.[1];
+  return Boolean(component) && component?.replace(/\//g, "_").toUpperCase() === name.toUpperCase();
+};
 
 /**
  * The channels an argument reads once N-WAVE's own adapting code is taken
@@ -603,9 +670,21 @@ export interface ImportOptions {
 
 export const importNextflowScript = (original: string, options: ImportOptions = {}): ImportedCanvas => {
   // Groups N-WAVE wrote (#221): their steps back in the workflow, as nodes of their own.
-  const { source, groups: groupOfStep } = inlineGroups(original, { files: options.files, path: options.path });
+  const inlined = inlineGroups(original, { files: options.files, path: options.path });
   modules = options.catalog?.modules ?? [];
   subworkflows = options.catalog?.subworkflows ?? [];
+  // The project's own subworkflows: written out as their steps, each in its group.
+  const placed = parseLayoutComment(inlined.source);
+  const written = expandWorkflows(inlined.source, {
+    files: options.files,
+    path: options.path,
+    keepsWhole: (name, item, path) =>
+      placed.has(name) ||
+      Boolean(path && isNfCoreComponent(path, item.name || name) && nfCoreDefinitionFor(path)) ||
+      libraryWorkflowFor(name, item.text) !== null,
+  });
+  const source = written.source;
+  const groupOfStep = new Map([...written.groups, ...inlined.groups]);
   const warnings: string[] = [];
   const items = topLevelItems(source);
   const layout = parseLayoutComment(source);
@@ -623,6 +702,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   const includes = new Map<string, { name: string; path: string }>();
   const processes = new Map<string, string>();
   const namedWorkflows = new Map<string, TopLevelItem>();
+  /** Includes from files that weren't imported: the names, by path. */
+  const missingFiles = new Map<string, string[]>();
   let entry: TopLevelItem | null = null;
   const notes = readNotes(source);
   /** Code kept as written, with where it goes and where it was. */
@@ -635,6 +716,10 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     carried = [];
     kept.push({ placement, start: item.start, text: [...comments, text].join("\n") });
   };
+  /** Functions included from the project's files, by name. */
+  const keptFunctions = new Set(items.filter((item) => item.kind === "function").map((item) => item.name));
+  /** Includes kept as they are (plugins, files not imported), by name and path. */
+  const keptIncludes = new Set<string>();
   for (const item of items) {
     if (item.kind === "params") {
       params.set(item.name, item.text.replace(/^params\.[\w.]+\s*=\s*/, "").trim());
@@ -644,27 +729,34 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       const included = readIncludeItem(item.text);
       for (const include of included) {
         // nf-core modules and subworkflows the catalog knows are nf-core nodes, even with their files in the project.
-        if (isNfCorePath(include.path) && nfCoreDefinitionFor(rootPath(scriptPath, include.path))) {
+        const component = isNfCoreComponent(include.path, include.name);
+        if (component && nfCoreDefinitionFor(rootPath(scriptPath, include.path))) {
           includes.set(include.alias, { name: include.name, path: nfCoreMain(rootPath(scriptPath, include.path)) });
           continue;
         }
         const local = readLocalInclude(scriptPath, include.path, include.name);
         if (local?.kind === "process") processes.set(include.alias, local.text);
-        else if (local?.kind === "function") kept.push({ placement: "script", start: item.start, text: local.text });
+        else if (local?.kind === "function") {
+          // With the functions it calls: each once, however many includes need it.
+          const fresh = topLevelItems(local.text).filter((fn) => fn.kind === "function" && !keptFunctions.has(fn.name));
+          for (const fn of fresh) keptFunctions.add(fn.name);
+          if (fresh.length > 0) kept.push({ placement: "script", start: item.start, text: fresh.map((fn) => [...fn.comments, fn.text].join("\n")).join("\n\n") });
+        }
         else if (local?.kind === "workflow") {
           namedWorkflows.set(include.alias, local.item);
           workflowFiles.set(include.alias, local.file);
-        } else if (isNfCorePath(include.path)) includes.set(include.alias, { name: include.name, path: nfCoreMain(rootPath(scriptPath, include.path)) });
+        } else if (component) includes.set(include.alias, { name: include.name, path: nfCoreMain(rootPath(scriptPath, include.path)) });
         else unread.push(include);
       }
       // Plugins and files that weren't imported with the script: the include stays, calls stay code.
-      if (unread.length > 0) {
+      // Each once: several of the project's files include the same plugin functions.
+      const unseen = unread.filter((include) => !keptIncludes.has(`${include.alias}\n${included[0].path}`));
+      for (const include of unread) keptIncludes.add(`${include.alias}\n${included[0].path}`);
+      if (unseen.length > 0) {
         const path = included[0].path;
-        const names = unread.map((include) => (include.alias === include.name ? include.name : `${include.name} as ${include.alias}`));
-        keep(item, unread.length === included.length ? item.text : `include { ${names.join("; ")} } from '${path}'`, "script");
-        if (!path.startsWith("plugin/")) {
-          warnings.push(`${names.join(", ")} ${unread.length === 1 ? "is" : "are"} included from ${path}, which wasn't imported with the script; ${unread.length === 1 ? "its call stays" : "their calls stay"} as code.`);
-        }
+        const names = unseen.map((include) => (include.alias === include.name ? include.name : `${include.name} as ${include.alias}`));
+        keep(item, unseen.length === included.length ? item.text : `include { ${names.join("; ")} } from '${path}'`, "script");
+        if (!path.startsWith("plugin/")) missingFiles.set(path, [...(missingFiles.get(path) ?? []), ...names]);
       }
     } else if (item.kind === "process") processes.set(item.name, item.text);
     else if (item.kind === "workflow") {
@@ -677,6 +769,15 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     } else if (item.kind === "function" && /^nwave[A-Z]/.test(item.name)) {
       // N-WAVE's helper functions: the export writes them when the code calls them.
     } else keep(item, item.text, item.kind === "output" ? "end" : undefined);
+  }
+  if (missingFiles.size > 0) {
+    // The project's other files: a script alone can't show what they hold.
+    const names = [...new Set([...missingFiles.values()].flat())];
+    const paths = [...missingFiles.keys()];
+    const local = paths.some((path) => path.startsWith("."));
+    warnings.push(
+      `${names.join(", ")} ${names.length === 1 ? "is" : "are"} included from ${paths.join(", ")}, which ${paths.length === 1 ? "wasn't" : "weren't"} imported with the script; ${names.length === 1 ? "its call stays" : "their calls stay"} as code.${local ? ` To see ${names.length === 1 ? "its" : "their"} steps, import the whole project folder (or a .zip of it) instead of the script alone.` : ""}`,
+    );
   }
   if (!entry && namedWorkflows.size > 0) {
     warnings.push("The script has no entry workflow (`workflow { … }`), so it has no steps to connect: it may be a module or subworkflow file meant to be included.");
@@ -694,8 +795,11 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   const keys = new Map<string, string>();
   const addNode = (key: string, type: string, data: Partial<NodeData>, label: string): Node<NodeData> => {
     const placed = layout.get(key);
+    // A channel set in several places (`if` arms) is a node in each: each with an id of its own.
+    let id = nodeId(key);
+    for (let count = 2; keys.has(id); count += 1) id = `${nodeId(key)}-${count}`;
     const node: Node<NodeData> = {
-      id: nodeId(key),
+      id,
       type,
       position: placed ? { x: placed.x, y: placed.y } : { x: 0, y: 0 },
       data: { ...data, label: placed?.label ?? label } as NodeData,
@@ -718,7 +822,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     });
   };
 
-  const sections = entry ? workflowSections(blockBody(entry.text)) : null;
+  const entrySections = entry ? workflowSections(blockBody(entry.text)) : null;
+  const sections = entrySections && { ...entrySections, main: hoistStepCalls(joinOutputReferences(entrySections.main), (name) => processes.has(name) || includes.has(name) || namedWorkflows.has(name)) };
   // Pipes through the workflow's steps, as the calls they make (`a | A | B` → `A(a)`, `B(A.out)`).
   const isStepName = (name: string) => processes.has(name) || includes.has(name) || namedWorkflows.has(name);
   const statements: Statement[] = (sections ? splitWorkflowStatements(sections.main) : []).flatMap((statement) => {
@@ -852,6 +957,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
 
   /** Channel names the import made up, for code given inline as a step's argument. */
   const madeUpNames = new Set<string>();
+  /** The code given inline as a step's argument, by its node: the step's name. */
+  const argumentOf = new Map<string, string>();
   // Channel operator nodes, one per group of statements.
   const outputlessKeys = new Set<string>();
   let unlabeled = 0;
@@ -864,7 +971,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       return name || "in";
     };
     let code = group
-      .map((statement) => [...statement.comments.slice(label && statement === group[0] ? 1 : 0), outdent(statement.text, statement.column)].join("\n"))
+      .map((statement) => [...statement.comments.slice(label && statement === group[0] ? labelCommentIndex(statement.comments) + 1 : 0), outdent(statement.text, statement.column)].join("\n"))
       .join("\n");
     // Inputs: channels from outside the group; outputs: what later code reads.
     // Names inside `"${x}"` are code too.
@@ -889,8 +996,15 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     });
     // Outputs: what later code reads, and channels named like N-WAVE's (`ch_…`).
     const isOutput = (name: string) => readLater.has(name) || name.startsWith("ch_");
+    const isParameter = closureParameterAt(masked());
     replaceAll(/(?<![.\w])([A-Za-z_]\w*)(?![\w(])/g, (match) => {
       const name = match[1];
+      // `key: value` in a map or named argument, or a `branch` label: the key is not the variable.
+      const at = match.index ?? 0;
+      const current = masked();
+      if (/^[ \t]*:(?!:)/.test(current.slice(at + name.length)) && /(?:[[(,]|^|\n)\s*$/.test(current.slice(0, at))) return null;
+      // A closure's own parameter of that name.
+      if (isParameter(name, at)) return null;
       if (defines.has(name)) return isOutput(name) ? `output.${name}` : `local.${name}`;
       // A channel a branch set: from each arm (and from before it, where an arm left it).
       const references = branchSources.get(name)?.map((source) => ({ ...source, via: source.via ?? name })) ?? (sources.has(name) ? [sources.get(name) as Source] : []);
@@ -901,10 +1015,10 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const outputs = [...defines].filter(isOutput);
     // Named like the export names it in the layout line: its first output, else its label.
     if (outputs.length === 0 && label === null) unlabeled += 1;
-    const key = outputs[0] ?? uniqueName(lowerSnake(label ?? `ch_channels_${unlabeled}`) || "channels", outputlessKeys);
     // Without a name of its own (a comment, a channel the script named), the
     // code names it: its operators; and what the first is given is its subtitle.
     const summary = summarizeChannelCode(code);
+    const key = outputs[0] ?? uniqueName(lowerSnake(label ?? summary?.label ?? `ch_channels_${unlabeled}`) || "channels", outputlessKeys);
     const named = label !== null || outputs.some((name) => !madeUpNames.has(name));
     const subtitle = !summary ? "Channel code" : named ? [summary.label, summary.subtitle].filter(Boolean).join(" · ") : summary.subtitle || "Channel code";
     const node = addNode(
@@ -939,14 +1053,18 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const before = nodes.length;
     operatorFor([{ text: `${variable} = ${argument.trim()}`, comments: [], column: 0 }], null, [{ variables: [variable] }]);
     if (nodes.length === before) return null;
-    return [sources.get(variable) as Source];
+    const made = sources.get(variable) as Source;
+    argumentOf.set(made.nodeId, stepName);
+    return [made];
   };
 
   /** Whether an argument is a channel (a channel variable, a step's output, channel code). */
   const readsChannel = (argument: string): boolean => {
     if (resolveArgument(argument)) return true;
     if (/(?<![.\w])[Cc]hannel\./.test(maskSource(argument))) return true;
-    const reads = usedNames(argument, new Set([...sources.keys(), ...glue.keys()]));
+    // A channel operator applied (`x.map { … }`, `x.first()`): only channels have them.
+    if (CHANNEL_OPERATOR_CALL.test(maskSource(argument))) return true;
+    const reads = usedNames(argument, new Set([...sources.keys(), ...glue.keys(), ...branchSources.keys()]));
     return reads.variables.length > 0 || reads.outputs.some((output) => steps.has(output.step));
   };
 
@@ -982,7 +1100,11 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       // N-WAVE builds a tuple from its files (glue code); hand-written code passes the tuples.
       const isTupleGlue = (argument: string) => tupleGlueParts(glue.get(argument.trim()) ?? argument) !== null;
       const wholeTuples = new Set([...channels].filter((index) => !isTupleGlue(args[index])));
-      const made = stepForProcess(name, local, channels, wholeTuples);
+      // A value as written (a list placeholder, a quoted name) where the process takes files.
+      const givenValues = new Map(
+        args.flatMap((argument, index) => (!channels.has(index) && isWrittenValue(argument) ? [[index, argument.trim()] as [number, string]] : [])),
+      );
+      const made = stepForProcess(name, local, channels, wholeTuples, givenValues);
       node = addNode(key, made.type, made.data, name);
     } else if (include) {
       const definition = nfCoreDefinitionFor(include.path);
@@ -1005,7 +1127,31 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       return false;
     }
     steps.set(name, node);
+    const before = { nodes: nodes.length - 1, edges: edges.length };
     if (!wireStep(node, args, name)) {
+      // A module the project has its own copy of, called as that version is
+      // (not as the catalog's): the process from the project's file.
+      const own = include && !local ? readLocalInclude(scriptPath, include.path, include.name) : null;
+      const undo = () => {
+        const removed = new Set(nodes.splice(before.nodes).map((made) => made.id));
+        edges.splice(before.edges);
+        for (const id of removed) keys.delete(id);
+        for (const [variable, from] of sources) if (removed.has(from.nodeId)) sources.delete(variable);
+        steps.delete(name);
+        includes.delete(name);
+      };
+      if (own?.kind === "process") {
+        undo();
+        processes.set(name, own.text);
+        return step(name, args, statementText, key);
+      }
+      if (own?.kind === "workflow") {
+        // A subworkflow's own copy: one step with its code, as the project has it.
+        undo();
+        namedWorkflows.set(name, own.item);
+        workflowFiles.set(name, own.file);
+        return step(name, args, statementText, key);
+      }
       incompleteCalls += 1;
       warnings.push(`The inputs of ${name} couldn't all be read: \`${statementText.replace(/\s+/g, " ").slice(0, 120)}\`.`);
     }
@@ -1437,7 +1583,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         const added = adds ? adds.args.map((argument) => resolveArgument(argument)) : null;
         if (adds && added?.every((entry) => entry !== null)) {
           flushBlock();
-          branchSources.set(adds.name, [...currentSources(adds.name), ...(added as Source[][]).flat()]);
+          // All of it is that channel now: steps reading it read it by that name.
+          branchSources.set(adds.name, [...currentSources(adds.name), ...(added as Source[][]).flat()].map((source) => ({ ...source, via: adds.name })));
           sources.delete(adds.name);
           return;
         }
@@ -1445,7 +1592,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         const from = named && !callOf(text) ? resolveArgument(named[2]) : null;
         if (named && from) {
           flushBlock();
-          branchSources.set(named[1], from);
+          branchSources.set(named[1], from.map((source) => ({ ...source, via: named[1] })));
           sources.delete(named[1]);
           return;
         }
@@ -1460,7 +1607,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       }
       // Channel code: one node per block (a comment or a blank line starts one),
       // named after its first comment.
-      const label = statement.comments[0]?.match(/^\/\/\s*(.*)$/)?.[1]?.trim() ?? null;
+      const label = commentLabel(statement.comments);
       if (label !== null || statement.blankBefore || block.length === 0) {
         flushBlock();
         // A bare `//` line names nothing: the node is named after its channel.
@@ -1473,13 +1620,45 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   };
 
   /**
-   * Whether a branch's channels can be followed: a channel an arm changes
-   * whose value before already depends on another branch's arm stays code
-   * (a connection holds in one arm only).
+   * Whether a branch's channels can be followed. A connection holds in one
+   * arm only, so a channel whose value before already depends on another
+   * branch's arm can only be added to (`ch = ch.mix(…)`, its connections
+   * stay as they are) or set by every arm (they all go); else the block
+   * stays code.
    */
   const branchable = (chain: ConditionalChain): boolean => {
     const { writes } = branchUse(chain);
-    return [...writes].every((name) => !currentSources(name).some((source) => source.when));
+    const arms = [...chain.bodies, chain.elseBody ?? ""];
+    const approximated = [...writes].filter((name) => {
+      if (!currentSources(name).some((source) => source.when)) return false;
+      const uses = arms.map((body) => armUse(body, name));
+      return !(uses.every((use) => use === "add" || use === "none") || (chain.elseBody !== null && uses.every((use) => use === "set")));
+    });
+    // `if (a) { ch = A.out } … if (b) { ch = B.out }`: each value connected,
+    // as when only one of the conditions holds (they usually exclude each other).
+    for (const name of approximated) approximatedChannels.add(name);
+    return true;
+  };
+  const approximatedChannels = new Set<string>();
+  /** How an arm changes a channel: adds to it only, sets it for sure, or something else. */
+  const armUse = (body: string, name: string): "add" | "set" | "none" | "other" => {
+    let use: "add" | "set" | "none" | "other" = "none";
+    for (const entry of splitWorkflowStatements(body)) {
+      const trimmed = entry.text.trim();
+      const nested = readConditionalChain(trimmed);
+      if (nested) {
+        const inner = [...nested.bodies, nested.elseBody ?? ""].map((arm) => armUse(arm, name));
+        if (inner.every((each) => each === "none")) continue;
+        const all = inner.every((each) => each === "add" || each === "none") ? "add" : nested.elseBody !== null && inner.every((each) => each === "set") ? "set" : "other";
+        use = all === "add" ? (use === "set" ? "set" : use === "other" ? "other" : "add") : all === "set" ? "set" : "other";
+        continue;
+      }
+      if (!definedNames(trimmed).includes(name)) continue;
+      if (addsTo(trimmed)?.name === name) {
+        if (use === "none") use = "add";
+      } else use = "set";
+    }
+    return use;
   };
 
   /**
@@ -1657,13 +1836,21 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     if (derived.get(node.id) !== name) node.data = { ...node.data, scriptName: name };
   }
 
+  // Groups before the layout: a group's steps are placed together.
+  for (const node of nodes) {
+    // Code given inline as a step's argument goes with the step.
+    const group = groupOfStep.get(keyOf(node)) ?? groupOfStep.get(argumentOf.get(node.id) ?? "");
+    if (group) node.data = { ...node.data, group };
+  }
   if (layout.size === 0 || nodes.some((node) => !layout.has(keyOf(node)))) {
     autoLayoutBranches(nodes, edges, new Set(nodes.filter((node) => layout.has(keyOf(node))).map((node) => node.id)));
   }
   if (!entry) warnings.push("No workflow block was found, so connections could not be read.");
-  for (const node of nodes) {
-    const group = groupOfStep.get(keyOf(node));
-    if (group) node.data = { ...node.data, group };
+  if (approximatedChannels.size > 0) {
+    const names = [...approximatedChannels];
+    warnings.push(
+      `${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""} ${names.length === 1 ? "is" : "are"} set in if blocks one after another: each block's value is connected, as if only one of their conditions holds at a time. Check the connections where the conditions can hold together.`,
+    );
   }
 
   const channels: ImportedCanvas["channels"] = {};
@@ -1675,7 +1862,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       data: { ...(source.when ? { when: source.when } : {}), via: source.via ?? name },
     }));
   }
-  return { name: headerName, nodes, edges, definitions, warnings, channels };
+  return { name: headerName, nodes, edges, definitions, warnings: [...new Set(warnings)], channels };
 
   function keyOf(node: Node<NodeData>): string {
     return keys.get(node.id) ?? node.id;

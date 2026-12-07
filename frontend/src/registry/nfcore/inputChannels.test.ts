@@ -133,10 +133,10 @@ describe("nf-core module inputs", () => {
     expect(definitions).toContain(
       "ch_proc_n1_index = index_up.first().map { item -> [item] }\n        .combine(gtf_up.first().map { item -> [item] })\n        .combine(transcript_fasta_up.first().map { item -> [item] })",
     );
-    expect(definitions).toContain("tuple(meta, index, gtf, transcript_fasta)");
+    expect(definitions).toContain("tuple(meta_, index_, gtf_, transcript_fasta_)");
     // A combined reference must stay a value channel for every sample.
     expect(definitions).toMatch(
-      /tuple\(meta, index, gtf, transcript_fasta\)\n\s+\}\.first\(\)/,
+      /tuple\(meta_, index_, gtf_, transcript_fasta_\)\n\s+\}\.first\(\)/,
     );
   });
 
@@ -217,7 +217,7 @@ describe("nf-core module inputs", () => {
     it("names each plain file's sample after the file", () => {
       const { result } = generate("fastqc", ["reads"], {}, () => "file");
       expect(code(result)).toContain(
-        "ch_proc_n1_reads = reads_up.map { reads -> [ [id: reads.simpleName, single_end: true], reads ] }",
+        "ch_proc_n1_reads = reads_up.map { reads_ -> [ [id: reads_.simpleName, single_end: true], reads_ ] }",
       );
     });
 
@@ -230,7 +230,7 @@ describe("nf-core module inputs", () => {
 
     it("takes the files out of [meta, files] for a plain path input", () => {
       const { result } = generate("gffread", ["gff", "fasta"], {}, () => "meta");
-      expect(code(result)).toContain("ch_proc_n1_fasta = fasta_up.map { meta, fasta -> fasta }");
+      expect(code(result)).toContain("ch_proc_n1_fasta = fasta_up.map { meta, fasta_ -> fasta_ }");
     });
   });
 });

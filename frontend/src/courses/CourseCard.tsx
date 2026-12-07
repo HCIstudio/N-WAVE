@@ -85,9 +85,9 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
         graphView ? "bottom-20 left-4" : page === "workflow" ? "left-4 top-4" : "bottom-4 right-4",
       )}
     >
-      <div className="w-80 rounded-md border border-l-4 border-panel-border border-l-sky-400 bg-panel-background p-4 text-text shadow-[0_12px_40px_rgba(0,0,0,0.6)] ring-1 ring-sky-400/60">
+      <div className="w-80 rounded-md border border-l-4 border-panel-border border-l-orange-500 bg-panel-background p-4 text-text shadow-[0_12px_40px_rgba(0,0,0,0.6)] ring-1 ring-orange-500/60">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-sky-300">
+          <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-orange-300">
             <GraduationCap className="h-3.5 w-3.5" aria-hidden />
             {course.course.title}
           </p>
@@ -99,7 +99,7 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
           {/* The steps done; the last step is the course's end, so the bar is full there. */}
           <div
             data-course-progress
-            className="h-full bg-sky-400 transition-all"
+            className="h-full bg-orange-500 transition-all"
             style={{
               width: `${((last ? count : index + (justDone ? 1 : 0)) / count) * 100}%`,
             }}
@@ -107,7 +107,7 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
         </div>
         <p className="mt-2 text-sm leading-5">{step.text}</p>
         {elsewhere && (
-          <p className="mt-2 text-xs text-sky-200">
+          <p className="mt-2 text-xs text-orange-200">
             This step is on {PAGE_NAMES[stepPage]}.{" "}
             {backTo && (
               <Link to={backTo} className="font-medium underline">
@@ -147,7 +147,7 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
             <button
               type="button"
               onClick={course.leave}
-              className="rounded-md px-2 py-1.5 text-xs text-sky-300 hover:bg-accent"
+              className="rounded-md px-2 py-1.5 text-xs text-orange-300 hover:bg-accent"
             >
               Leave course
             </button>
@@ -197,7 +197,7 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
               <button
                 type="button"
                 onClick={course.finish}
-                className="rounded-md px-2 py-1.5 text-xs text-sky-300 hover:bg-accent"
+                className="rounded-md px-2 py-1.5 text-xs text-orange-300 hover:bg-accent"
               >
                 Close
               </button>

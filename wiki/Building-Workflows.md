@@ -139,8 +139,8 @@ workflow {
 - Channel code inside a group that names a channel outside it by name (not through a
   connection) can't see that channel in the subworkflow; connect it instead.
 - [Importing](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows) a script or project
-  N-WAVE wrote gives the groups back. A subworkflow written by hand imports as one step that
-  keeps its code.
+  N-WAVE wrote gives the groups back. A subworkflow written by hand imports as its steps, in a
+  group named after it.
 
 ## Connecting
 

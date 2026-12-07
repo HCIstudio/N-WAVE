@@ -11,6 +11,21 @@
  * `keepInterpolations` is set (for finding the names code reads).
  */
 export const maskSource = (text: string, { keepInterpolations = false } = {}): string => {
+  // Importing a pipeline masks the same statements many times over.
+  const cache = keepInterpolations ? maskedWithInterpolations : masked;
+  const known = cache.get(text);
+  if (known !== undefined) return known;
+  const result = maskText(text, keepInterpolations);
+  if (cache.size >= MASK_CACHE_SIZE) cache.clear();
+  cache.set(text, result);
+  return result;
+};
+
+const MASK_CACHE_SIZE = 5000;
+const masked = new Map<string, string>();
+const maskedWithInterpolations = new Map<string, string>();
+
+const maskText = (text: string, keepInterpolations: boolean): string => {
   const out = text.split("");
   /** Code inside strings (`${x}`, `$x`), shown again when keepInterpolations is set. */
   const interpolations: Array<[number, number]> = [];
@@ -86,7 +101,9 @@ export const maskSource = (text: string, { keepInterpolations = false } = {}): s
         previous = "/";
         continue;
       }
-      if (char === "/" && /^$|[(,=~!&|[{:?;+\-*%<>^\n]$/.test(previous) && next !== " " && next !== "=") {
+      // A slashy string where no division can be: after an operator, `(` or `,`; one that starts
+      // with a space (`/ +--x/`) only right after `(`, `,`, `[` or `=`, where `a / b` can't be.
+      if (char === "/" && /^$|[(,=~!&|[{:?;+\-*%<>^\n]$/.test(previous) && (next !== " " || /^[(,=[]$/.test(previous)) && next !== "=") {
         position = scanString(position, "/");
         previous = "/";
         continue;
@@ -144,7 +161,7 @@ export const maskSource = (text: string, { keepInterpolations = false } = {}): s
       previous = "/";
       continue;
     }
-    if (char === "/" && /^$|[(,=~!&|[{:?;+\-*%<>^\n]$/.test(previous) && next !== " " && next !== "=") {
+    if (char === "/" && /^$|[(,=~!&|[{:?;+\-*%<>^\n]$/.test(previous) && (next !== " " || /^[(,=[]$/.test(previous)) && next !== "=") {
       const end = scanString(index, "/");
       blank(index + 1, Math.max(index + 1, end - 1), false);
       index = end;
@@ -212,8 +229,9 @@ const statementEnd = (masked: string, start: number): number => {
     else if (char === "}" || char === ")" || char === "]") depth = Math.max(0, depth - 1);
     else if ((char === "\n" || char === ";") && depth === 0) {
       const rest = masked.slice(index + 1);
-      const nextLine = rest.match(/^[ \t\r\n]*([^\n]*)/)?.[1] ?? "";
-      const before = masked.slice(start, index).trimEnd();
+      // The next line of code: past blank lines and lines with only a comment.
+      const nextLine = rest.match(/^(?:[ \t\r]*(?:\/\/[^\n]*)?\n)*[ \t]*([^\n]*)/)?.[1] ?? "";
+      const before = masked.slice(start, index).replace(/\/\/[^\n]*$/, "").trimEnd();
       // A line that goes on: `.map {…}`, an operator at the end of this one.
       if (char === "\n" && (/^(\.|\?|:|\+|\|\||&&|\||\*|-(?!>))/.test(nextLine) || /[=+.,(|&?:*-]$/.test(before))) {
         index += 1;
@@ -642,3 +660,113 @@ export const expandPipe = (statement: string, isStep: (name: string) => boolean)
   else if (!/^[A-Za-z_]\w*\.out$/.test(current)) calls.push(current);
   return calls;
 };
+
+/**
+ * Steps called inside an expression (`ch_gtf = GUNZIP(gtf).gunzip.map { … }`,
+ * `ch.mix(FASTQC(reads).zip)`) called on a line of their own first, and the
+ * expression reading their output (`GUNZIP.out.gunzip.map { … }`), so the step
+ * is a step and the rest channel code. A call that is its own statement
+ * (`FASTQC(reads)`, `x = FASTQC(reads).zip`) stays as it is; so does one in a
+ * closure (a step can't be called there).
+ */
+export const hoistStepCalls = (main: string, isStep: (name: string) => boolean): string => {
+  const masked = maskSource(main);
+  const edits: Array<{ start: number; at: number; close: number; name: string }> = [];
+  const pattern = /(?<![.\w$|])([A-Za-z_]\w*)[ \t]*\(/g;
+  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+    if (!isStep(match[1])) continue;
+    const at = match.index;
+    const open = at + match[0].length - 1;
+    const close = closingBracket(masked, open);
+    if (close === -1) break;
+    pattern.lastIndex = close + 1;
+    const lineStart = masked.lastIndexOf("\n", at - 1) + 1;
+    const before = masked.slice(lineStart, at);
+    const after = masked.slice(close + 1).match(/^[^\n]*/)?.[0] ?? "";
+    // Its own statement: nothing but a name (or names) assigned before it, and at most one output picked after.
+    const ownStatement =
+      /^\s*(?:(?:def\s+)?(?:[A-Za-z_]\w*|\([\w\s,]*\))\s*=\s*)?$/.test(before) &&
+      /^(?:\s*\.\s*(?:out\s*\.\s*)?[A-Za-z_]\w*|\s*\[\s*\d+\s*\])?\s*;?\s*$/.test(after) &&
+      !/^[ \t]*[.?:|&+*-]/.test(masked.slice(close + 1 + after.length + 1).match(/^[^\n]*/)?.[0] ?? "");
+    // Steps it is given (`ALIGN(TRIM(reads).reads)`) are looked at too.
+    if (ownStatement) {
+      pattern.lastIndex = open + 1;
+      continue;
+    }
+    // The statement's first line: back over lines that go on from the one before.
+    let start = lineStart;
+    while (start > 0) {
+      const previousStart = masked.lastIndexOf("\n", start - 2) + 1;
+      const previous = masked.slice(previousStart, start - 1).trimEnd();
+      const current = masked.slice(start).match(/^[ \t]*([^\n]*)/)?.[1] ?? "";
+      if (/^(\.|\?|:|\+|\|\||&&|\||\*|-(?!>))/.test(current) || /[=+.,(|&?:*-]$/.test(previous)) start = previousStart;
+      else break;
+    }
+    // Not inside a closure the statement opens, nor called only on a condition (`a ? STEP(x) : b`, `a && STEP(x)`).
+    let braces = 0;
+    for (let index = start; index < at; index += 1) braces += masked[index] === "{" ? 1 : masked[index] === "}" ? -1 : 0;
+    let end = close + 1 + after.length;
+    while (/^\n[ \t]*(\.|\?|:|\+|\|\||&&|\*|-(?!>))/.test(masked.slice(end, end + 200))) {
+      const next = masked.indexOf("\n", end + 1);
+      end = next === -1 ? masked.length : next;
+    }
+    if (braces > 0 || /\?|&&|\|\|/.test(masked.slice(start, end))) continue;
+    edits.push({ start, at, close, name: match[1] });
+  }
+  // Statement by statement from the end, so the earlier places still hold: each call
+  // becomes its output, then the calls go before the statement, in its order.
+  let code = main;
+  const starts = [...new Set(edits.map((edit) => edit.start))].sort((left, right) => right - left);
+  for (const start of starts) {
+    const own = edits.filter((edit) => edit.start === start);
+    const indent = main.slice(start).match(/^[ \t]*/)?.[0] ?? "";
+    const before = own.map((edit) => `${indent}${main.slice(edit.at, edit.close + 1)}\n`).join("");
+    for (const edit of [...own].reverse()) code = `${code.slice(0, edit.at)}${edit.name}.out${code.slice(edit.close + 1)}`;
+    code = `${code.slice(0, start)}${before}${code.slice(start)}`;
+  }
+  return code;
+};
+
+/**
+ * A step's outputs read across lines (`STEP\n    .out\n    .bam`) as one
+ * reference (`STEP.out.bam`), so they read like any other.
+ */
+export const joinOutputReferences = (code: string): string => {
+  const masked = maskSource(code);
+  const pattern = /(?<![.\w$])([A-Za-z_]\w*)\s*\.\s*out(?:\s*\.\s*([A-Za-z_]\w*))?(?![\w$])/g;
+  let result = "";
+  let last = 0;
+  for (const match of masked.matchAll(pattern)) {
+    if (!/\s/.test(match[0])) continue;
+    const at = match.index ?? 0;
+    result += `${code.slice(last, at)}${match[1]}.out${match[2] ? `.${match[2]}` : ""}`;
+    last = at + match[0].length;
+  }
+  return result + code.slice(last);
+};
+
+/**
+ * Whether a name at a place in code is a closure's own parameter there
+ * (`intervals` in `ch.map { meta, intervals -> [intervals] }`), not the
+ * variable of that name outside. Takes the code masked (maskSource).
+ */
+const closureScopes = (masked: string): Array<{ start: number; end: number; names: Set<string> }> => {
+  const scopes: Array<{ start: number; end: number; names: Set<string> }> = [];
+  const open = /\{\s*((?:[A-Za-z_][\w.<>[\]]*\s+)?[A-Za-z_]\w*(?:\s*,\s*(?:[A-Za-z_][\w.<>[\]]*\s+)?[A-Za-z_]\w*)*)\s*->/g;
+  for (const match of masked.matchAll(open)) {
+    const start = match.index ?? 0;
+    const close = closingBracket(masked, start);
+    const names = new Set(match[1].split(",").map((part) => part.trim().split(/\s+/).pop() as string));
+    scopes.push({ start, end: close === -1 ? masked.length : close, names });
+  }
+  return scopes;
+};
+
+export const closureParameterAt = (masked: string): ((name: string, at: number) => boolean) => {
+  const scopes = closureScopes(masked);
+  return (name, at) => scopes.some((scope) => scope.start < at && at < scope.end && scope.names.has(name));
+};
+
+/** The names closures in some code take (`meta`, `tbi` in `{ meta, tbi -> … }`). */
+export const closureParameterNames = (code: string): Set<string> =>
+  new Set(closureScopes(maskSource(code)).flatMap((scope) => [...scope.names]));

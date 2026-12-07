@@ -131,7 +131,7 @@ describe("importing a script written by hand", () => {
     expect(unknown.importWarnings.join(" ")).toMatch(/TOOL is included from \.\/modules\/local\/tool/);
   });
 
-  it("makes a named workflow a step, with the processes only it calls", async () => {
+  it("writes a named workflow's steps out, in a group named after it", async () => {
     const draft = await importNextflowWorkflow({
       rawSource: [
         "process COUNT {",
@@ -149,17 +149,21 @@ describe("importing a script written by hand", () => {
         "}",
         "workflow {",
         "  COUNT_ALL(channel.fromPath('*.txt'))",
+        "  COUNT_ALL.out.counts.view()",
         "}",
       ].join("\n"),
     });
-    // The argument's channel code is a channel operator feeding it, named by what it does.
-    expect(draft.nodes.map((node) => node.data.label).sort()).toEqual(["COUNT_ALL", "channel.fromPath"]);
-    expect(byLabel(draft.nodes, "channel.fromPath")?.data.subtitle).toBe("'*.txt'");
-    const step = byLabel(draft.nodes, "COUNT_ALL");
-    const source = String((step?.data.customNodeDefinition as { source?: string } | undefined)?.source);
-    expect(source).toContain("process COUNT {");
-    expect(source).toContain("workflow COUNT_ALL {");
-    expect(step?.data.outputs?.map((port) => port.name)).toEqual(["counts"]);
+    // What the call passes is the take's channel; the step reads it.
+    const count = byLabel(draft.nodes, "COUNT");
+    const files = byLabel(draft.nodes, "files");
+    expect(count?.data.group).toBe("COUNT_ALL");
+    expect(files?.data.group).toBe("COUNT_ALL");
+    expect(files?.data.channelOperatorCode).toContain("channel.fromPath('*.txt')");
+    expect(draft.edges.some((edge) => edge.source === files?.id && edge.target === count?.id)).toBe(true);
+    // What reads its outputs reads what it emits.
+    const view = draft.nodes.find((node) => String(node.data.channelOperatorCode ?? "").includes(".view()"));
+    expect(draft.edges.some((edge) => edge.source === count?.id && edge.target === view?.id)).toBe(true);
+    expect(draft.nodes.some((node) => node.data.label === "COUNT_ALL")).toBe(false);
   });
 });
 

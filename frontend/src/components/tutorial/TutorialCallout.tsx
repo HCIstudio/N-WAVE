@@ -23,20 +23,20 @@ const CALLOUT_WIDTH = 320;
 
 /** Look shared by every tutorial box (here and on the home page). */
 export const TUTORIAL_BOX_CLASS =
-  "rounded-md border border-l-4 border-panel-border border-l-sky-400 bg-panel-background text-text shadow-lg";
+  "rounded-md border border-l-4 border-panel-border border-l-orange-500 bg-panel-background text-text shadow-lg";
 
 /**
  * A box that floats over the page: a deep shadow and a sky ring set it apart
  * from whatever is behind it.
  */
-const FLOATING_CLASS = "ring-1 ring-sky-400/60 shadow-[0_12px_40px_rgba(0,0,0,0.6)]";
+const FLOATING_CLASS = "ring-1 ring-orange-500/60 shadow-[0_12px_40px_rgba(0,0,0,0.6)]";
 
 /** Marks what a step points at (index.css): outlined while the step shows. */
 const TARGET_CLASS = "tutorial-target";
 
 /** Small label at the top of a tutorial box: the course it is part of. */
 export const TutorialBadge: React.FC = () => (
-  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-sky-300">
+  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-orange-300">
     Course · The home page
   </p>
 );
@@ -151,7 +151,7 @@ const TutorialCallout: React.FC<TutorialCalloutProps> = ({
             Back
           </button>
         )}
-        <button type="button" onClick={onSkip} className="rounded-md px-2 py-1.5 text-xs text-sky-300 hover:bg-accent">
+        <button type="button" onClick={onSkip} className="rounded-md px-2 py-1.5 text-xs text-orange-300 hover:bg-accent">
           {skipLabel}
         </button>
         {canGoForward && (

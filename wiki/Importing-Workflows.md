@@ -15,7 +15,8 @@ For a project, N-WAVE reads `main.nf` (or, without one, the top-most script with
 
 | In the code | On the canvas |
 | --- | --- |
-| A process or named workflow the script defines or includes from the project | A step that keeps its code: open it to read or edit it, its inputs and outputs are ports |
+| A process the script defines or includes from the project | A step that keeps its code: open it to read or edit it, its inputs and outputs are ports |
+| A named workflow (subworkflow) the script defines or includes from the project | Its steps, each a node of its own (see [Pipelines made of subworkflows](#pipelines-made-of-subworkflows)) |
 | An nf-core module or subworkflow (`modules/nf-core/…`) | The nf-core node, with its settings from `nextflow.config` (`ext.args`, …) |
 | A step from your node library, unchanged | That custom node |
 | `STEP(ch_reads)`, `STEP.out.reads` | Connections between steps |
@@ -30,6 +31,29 @@ For a project, N-WAVE reads `main.nf` (or, without one, the top-most script with
 Nothing is dropped: when N-WAVE has no node for something, it keeps the code. A call to a
 process N-WAVE can't read (its file wasn't part of the import) stays as channel code, and the
 banner above the canvas says which.
+
+## Pipelines made of subworkflows
+
+Most pipelines, and all nf-core pipelines, are made of subworkflows in several files:
+`main.nf` calls a workflow in `workflows/`, which calls subworkflows in `subworkflows/local/`,
+which run the modules. Import the **whole project folder** (or a zip of it) to see their steps;
+`main.nf` on its own can only show the calls, and the banner says which files are missing.
+
+On import, each call of the project's own subworkflows is written out as the steps it runs:
+
+| In the code | On the canvas |
+| --- | --- |
+| A subworkflow that calls no other subworkflow of the project | Its steps, in a **group** named after it |
+| A subworkflow that calls others (the pipeline's main workflow) | Its own steps, outside the groups |
+| What the call gives the subworkflow (its `take:`) | Connections into the steps that read it |
+| What the caller reads from it (`ALIGN.out.bam`, its `emit:`) | Connections from the steps that make it |
+| Variables or steps with the same name in two subworkflows | Told apart: `ch_versions_align_star`, `FASTQC_2` |
+| A subworkflow with `publish:`, `onComplete:` or `onError:`, or one N-WAVE placed as one node | One step that keeps its code |
+| An nf-core subworkflow from the catalog | The nf-core node |
+| Functions from the project's files (`nfCoreLogo`, …) | Code nodes, each function once |
+
+The nf-core pipelines rnaseq, chipseq, atacseq and sarek import this way with every step they
+call as a node, in a few seconds for sarek's 340 steps.
 
 ## Branches and loops
 
@@ -46,6 +70,7 @@ tool (`params.aligner`) or an optional step (`params.skip_qc`). On import:
 | `ch_bam = STAR.out.bam` in each arm, `REPORT(ch_bam)` after | A connection from each arm's step into REPORT; only one arm runs, so REPORT reads one |
 | `ch_versions = ch_versions.mix(FASTQC.out.versions)` in an arm | A connection from FASTQC's versions to where `ch_versions` goes, when FASTQC runs |
 | `ch_trimmed = ch_reads` in an arm | A connection that holds in that arm only (dashed in its color) |
+| A channel set in several `if` blocks one after another (`if (a) { ch = A.out } … if (b) { ch = B.out }`) | A connection from each block, and a warning: N-WAVE connects them as if only one of the conditions holds at a time |
 | Other channel code in an arm (`.map { … }`) | A channel operator node in the arm |
 | The same step called in two arms | Two nodes, the second named `…_2` |
 | `for (…) { … }`, `while (…) { … }`, `.recurse()` | Code nodes, with a warning |
@@ -66,7 +91,9 @@ page.
 
 Scripts N-WAVE wrote end with one comment line, `// N-WAVE layout: …`, with each step's place
 and label. Import puts the steps back there. Without that line, steps are laid out left to
-right in the order they run.
+right in the order they run: each group's steps together in its box, each branch arm's steps
+together in its lane, and next to what feeds them. A long pipeline goes on in rows, one below
+the other, so it fits a screen.
 
 ## Import, export, import
 
