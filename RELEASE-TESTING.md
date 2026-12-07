@@ -3,8 +3,8 @@
 The automated tests (unit, end-to-end in the browser demo, Nextflow lint of the generated code)
 run on every pull request. They don't cover the installed N-WAVE: Docker on your own machine,
 real Nextflow runs, the analysis images, browser notifications, two tabs, a restart. Before a
-minor or major release, go through this list on a real installation, then bump the version
-(see [Releases](CONTRIBUTING.md#releases)).
+milestone is closed, go through this list on a real installation, then bump to the next minor
+version (see [Releases](CONTRIBUTING.md#releases)).
 
 Copy the list into the release's testing issue and tick what works. For anything that doesn't,
 open an issue (or fix it) and link it next to the item. The release waits until each item works
@@ -306,5 +306,6 @@ or has an issue that is explicitly moved to a later release.
 
 - [ ] Every item above works, or has a linked issue moved to a later release.
 - [ ] The wiki pages of the release's features match what N-WAVE does.
-- [ ] The bump pull request: `"version"` in `frontend/package.json` and `backend/package.json`,
-      the roadmap (release `released`, `ROADMAP_UPDATED_FOR`, the next release `in-progress`).
+- [ ] The bump pull request: the next minor version in `frontend/package.json` and
+      `backend/package.json`, the roadmap (this release `released`, `ROADMAP_UPDATED_FOR` the
+      next minor version, the next release `in-progress`).

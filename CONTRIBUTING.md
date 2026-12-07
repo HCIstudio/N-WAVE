@@ -121,18 +121,19 @@ Dependabot updates both), permissions set per job and only what the job needs,
 | `wiki.yml` | push to `main` that changes `wiki/` | Publishes the `wiki/` pages to the GitHub wiki (`scripts/publish-wiki.sh`). |
 | `release.yml` | push to `main` | Steps the version, deploys the demo to GitHub Pages, pushes multi-arch images (`linux/amd64`, `linux/arm64`) to Docker Hub as `hcistudio/nwave-*:<version>` and `:latest`, commits the version to both `package.json` files, and creates a GitHub Release (`v<version>`) with `latest.yml`. |
 
-Patch versions are automatic: each merge steps the patch version from the latest `v*` tag. To
-release a new minor or major version (for example when closing a milestone), set `"version"`
-in both `frontend/package.json` and `backend/package.json` to it (e.g. `1.4.0`) in the pull
-request. Before that, test the release on a local installation with
-[RELEASE-TESTING.md](RELEASE-TESTING.md) (its list goes into the release's testing issue).
+Patch versions are automatic: each merge steps the patch version from the latest `v*` tag. A
+minor version starts a release: once every feature of a milestone is done and its testing issue
+passed on a local installation ([RELEASE-TESTING.md](RELEASE-TESTING.md), the list goes into
+that issue), set `"version"` in both `frontend/package.json` and `backend/package.json` to the
+next minor version (e.g. `1.4.0` once the v1.3 milestone is done) in a pull request. The
+features of the new release then ship as its patch versions (`1.4.1`, `1.4.2`, …).
 When that version is newer than the latest tag, the merge releases exactly it, and
 later merges continue from it. The two files must match, or the release fails.
 
-A minor or major release also updates the Roadmap page (`/roadmap`) in
-`frontend/src/roadmap/roadmap.ts`: mark the release `released`, set `ROADMAP_UPDATED_FOR` to it,
-move the next release to `in-progress`, and add or change planned releases to match the
-milestones. The unit tests fail until `ROADMAP_UPDATED_FOR` matches the version in
+The same pull request updates the Roadmap page (`/roadmap`) in
+`frontend/src/roadmap/roadmap.ts`: mark the finished release `released`, set
+`ROADMAP_UPDATED_FOR` to the new minor version, mark that release `in-progress`, and add or
+change planned releases to match the milestones. The unit tests fail until `ROADMAP_UPDATED_FOR` matches the version in
 `package.json`. The **Roadmap links** CI step checks the issue and milestone numbers against
 GitHub. The roadmap never shows dates.
 

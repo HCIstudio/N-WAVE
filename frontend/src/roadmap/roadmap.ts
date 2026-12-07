@@ -1,6 +1,8 @@
 // What N-WAVE does today and what comes next, for the Roadmap page (/roadmap). This file is the
 // only place the roadmap lives in the app: update it with every minor release (roadmap.test.ts
-// fails until `updatedFor` matches the version in package.json). roadmap.github.test.ts checks
+// fails until ROADMAP_UPDATED_FOR matches the version in package.json). A minor version starts
+// its release: x.y.0 marks the one before released and x.y in progress, its features ship as
+// x.y.1, x.y.2 and so on, and the next minor version marks x.y released. roadmap.github.test.ts checks
 // the issue and milestone numbers against GitHub in CI. The roadmap shows releases in order,
 // never with dates.
 
@@ -43,7 +45,7 @@ export interface TodayFeature {
 }
 
 /** The minor version this file was last brought up to date for. */
-export const ROADMAP_UPDATED_FOR = "1.7";
+export const ROADMAP_UPDATED_FOR = "1.8";
 
 /** The issue that plans the releases below, with their order and dependencies. */
 export const ROADMAP_ISSUE = 189;
