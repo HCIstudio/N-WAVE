@@ -25,6 +25,8 @@ export const featuresSchema = z.object({
   groups: z.boolean().default(true),
   /** "Channel code: shown / hidden" on the canvas. */
   hideChannelCode: z.boolean().default(true),
+  /** A selected step's path on the canvas: what it depends on and affects, the rest dimmed. */
+  stepPath: z.boolean().default(true),
   /** Before a run: block it on problems, only warn, or don't check. */
   workflowCheck: z.enum(WORKFLOW_CHECK_MODES).default("block"),
   /** Plain-language explanations next to a failed run's log. */

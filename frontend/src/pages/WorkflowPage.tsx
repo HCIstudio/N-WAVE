@@ -73,6 +73,7 @@ import FindStep from "../components/canvas/FindStep";
 import type { FoundStep } from "../canvas/findSteps";
 import { ShowChannelCodeContext } from "../components/canvas/DerivedEdge";
 import { isChannelCode } from "../canvas/canvasViews";
+import { dimEdgeOffPath, dimOffPath, stepPath } from "../canvas/stepPath";
 import { useChannelCodeHidden } from "./workflow/useChannelCodeHidden";
 import { CONTEXT_CLASS, foldedGroups, foldId, withFolded } from "../groups/folding";
 import { groupOf, isGroupable } from "../groups/groups";
@@ -649,9 +650,19 @@ const WorkflowPageContent: React.FC = () => {
   const setCriticalChain = useCallback((ids: string[] | null) => setChainState(ids ?? []), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another run, or a new one, clears it.
   useEffect(() => setChainState([]), [run.lastRunId]);
+  // A selected step's path (#317): the rest dimmed; not during a run, whose colors come first.
+  const pathOn = useFeature("stepPath");
+  const path = useMemo(
+    () => (pathOn && !isRunning && canvasView.view === "editor" ? stepPath(canvasView.nodes, canvasView.edges) : null),
+    [pathOn, isRunning, canvasView.view, canvasView.nodes, canvasView.edges],
+  );
+  const canvasEdges = useMemo(
+    () => (path ? canvasView.edges.map((edge) => dimEdgeOffPath(edge, path)) : canvasView.edges),
+    [path, canvasView.edges],
+  );
   const canvasNodes = useMemo(
     () =>
-      canvasView.nodes.map((node) =>
+      canvasView.nodes.map((shown) => dimOffPath(shown, path)).map((node) =>
         node.id === flashId && (node.type === "groupFrame" || node.type === "groupFold")
           ? { ...node, className: [node.className, "find-flash"].filter(Boolean).join(" "), ...(node.type === "groupFold" ? { draggable: !isRunning } : {}) }
           : node.type === "groupFrame"
@@ -665,18 +676,20 @@ const WorkflowPageContent: React.FC = () => {
                   ...node,
                   data: { ...node.data, isHighlight: node.id === panels.highlightedId },
                   className:
-                    node.id === flashId
-                      ? [node.className, "find-flash"].filter(Boolean).join(" ")
-                      : criticalChain.includes(node.id)
-                        ? "critical-chain"
-                        : node.className,
+                    [
+                      node.className,
+                      node.id === flashId && "find-flash",
+                      criticalChain.includes(node.id) && "critical-chain",
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined,
                   selectable: true,
                   draggable: !isRunning,
                   connectable: !isRunning,
                   deletable: !isRunning,
                 },
       ),
-    [canvasView.nodes, panels.highlightedId, isRunning, criticalChain, flashId]
+    [canvasView.nodes, panels.highlightedId, isRunning, criticalChain, flashId, path]
   );
   const groupActions = useMemo(
     () => ({
@@ -755,7 +768,7 @@ const WorkflowPageContent: React.FC = () => {
             ) : (
             <Canvas
               nodes={canvasNodes}
-              edges={canvasView.edges}
+              edges={canvasEdges}
               onNodesChange={guards.handleNodesChange}
               onEdgesChange={guards.handleEdgesChange}
               onConnect={guards.handleConnect}

@@ -74,6 +74,7 @@ everyone using this N-WAVE and are saved as soon as you change one (no **Save** 
 | Connection hints | `connectionHints` | Inputs don't light up while dragging a connection, and connections that don't fit get no warning. |
 | Minimap | `minimap` | No minimap of the whole workflow at the bottom left of the canvas. |
 | Groups and folding | `groups` | Groups are drawn as their steps: no frames, nothing [folded](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in), no **Group into subworkflow…**, and no **Group subworkflows** option on import. An open workflow with groups is laid out again in full, as one flat workflow. The groups stay in the workflow and its code: switched on again, they come back, laid out with each group's steps together. |
+| Path of a selected step | `stepPath` | Selecting a step no longer highlights what it depends on and affects, and nothing is dimmed ([A step's path](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas)). |
 | Hiding channel code | `hideChannelCode` | No **Channel code: shown / hidden** at the top left of the canvas: channel code is always drawn ([Hiding channel code](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code)). |
 | Failure explanations | `failureExplanations` | A failed run shows its log, without an explanation in plain language. |
 | Glossary and Help | `glossary` | No ⓘ term explanations, and no Help button or page. |
