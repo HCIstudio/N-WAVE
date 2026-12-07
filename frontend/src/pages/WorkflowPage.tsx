@@ -69,10 +69,12 @@ import GraphView, { type GraphUnavailable } from "../components/graphView/GraphV
 import GroupDialog from "../components/canvas/GroupDialog";
 import { GroupActionsContext } from "../components/canvas/GroupNodes";
 import GroupBar from "../components/canvas/GroupBar";
+import FindStep from "../components/canvas/FindStep";
+import type { FoundStep } from "../canvas/findSteps";
 import { ShowChannelCodeContext } from "../components/canvas/DerivedEdge";
 import { isChannelCode } from "../canvas/canvasViews";
 import { useChannelCodeHidden } from "./workflow/useChannelCodeHidden";
-import { CONTEXT_CLASS, foldedGroups, withFolded } from "../groups/folding";
+import { CONTEXT_CLASS, foldedGroups, foldId, withFolded } from "../groups/folding";
 import { groupOf, isGroupable } from "../groups/groups";
 import { useGroups } from "./workflow/useGroups";
 import { buildSubworkflowCopy, CopySubworkflowContext } from "../workflows/copySubworkflowWorkflow";
@@ -346,6 +348,32 @@ const WorkflowPageContent: React.FC = () => {
     },
     [nodes, stepIn, groupsOn, channelCodeHidden, setChannelCodeHidden, changeStepIn, setNodes, fitView]
   );
+  // Find a step (#316): the chosen node (or group) outlined for a moment.
+  const [findOpen, setFindOpen] = useState(false);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const flash = useCallback((id: string) => {
+    setFlashId(id);
+    window.setTimeout(() => setFlashId((current) => (current === id ? null : current)), 1600);
+  }, []);
+  const goToFound = useCallback(
+    (found: FoundStep) => {
+      logActivity("canvas.stepFound", { kind: found.kind });
+      if (found.kind === "step") {
+        showNode(found.id);
+        flash(found.id);
+        return;
+      }
+      // A group: its folded node, or its steps in their frame.
+      const folded = groupsOn && foldedGroups(nodes).has(found.group);
+      if (stepIn && stepIn !== found.group) changeStepIn(null);
+      const ids = folded
+        ? [{ id: foldId(found.group) }]
+        : nodes.filter((node) => groupOf(node) === found.group).map((node) => ({ id: node.id }));
+      window.setTimeout(() => void fitView({ nodes: ids, duration: 300, maxZoom: 1.2 }), 50);
+      flash(folded ? foldId(found.group) : `frame:${found.group}`);
+    },
+    [nodes, stepIn, groupsOn, changeStepIn, showNode, flash, fitView],
+  );
   const [showShortcuts, setShowShortcuts] = useState(false);
   // The node whose steps inside are open (a subworkflow or pipeline).
   const [nestedNodeId, setNestedNodeId] = useState<string | null>(null);
@@ -407,6 +435,7 @@ const WorkflowPageContent: React.FC = () => {
     },
     onFitView: () => void fitView({ duration: 200 }),
     onShowShortcuts: () => setShowShortcuts(true),
+    onFind: canvasView.view === "editor" ? () => setFindOpen(true) : undefined,
     shown: selectShown,
   });
   const panels = useNodePanels();
@@ -623,7 +652,9 @@ const WorkflowPageContent: React.FC = () => {
   const canvasNodes = useMemo(
     () =>
       canvasView.nodes.map((node) =>
-        node.type === "groupFrame"
+        node.id === flashId && (node.type === "groupFrame" || node.type === "groupFold")
+          ? { ...node, className: [node.className, "find-flash"].filter(Boolean).join(" "), ...(node.type === "groupFold" ? { draggable: !isRunning } : {}) }
+          : node.type === "groupFrame"
           ? node
           : node.type === "groupFold"
             ? { ...node, draggable: !isRunning }
@@ -633,14 +664,19 @@ const WorkflowPageContent: React.FC = () => {
               : {
                   ...node,
                   data: { ...node.data, isHighlight: node.id === panels.highlightedId },
-                  className: criticalChain.includes(node.id) ? "critical-chain" : node.className,
+                  className:
+                    node.id === flashId
+                      ? [node.className, "find-flash"].filter(Boolean).join(" ")
+                      : criticalChain.includes(node.id)
+                        ? "critical-chain"
+                        : node.className,
                   selectable: true,
                   draggable: !isRunning,
                   connectable: !isRunning,
                   deletable: !isRunning,
                 },
       ),
-    [canvasView.nodes, panels.highlightedId, isRunning, criticalChain]
+    [canvasView.nodes, panels.highlightedId, isRunning, criticalChain, flashId]
   );
   const groupActions = useMemo(
     () => ({
@@ -743,8 +779,9 @@ const WorkflowPageContent: React.FC = () => {
             />
             )}
           </ErrorBoundary>
-          {canvasView.view === "editor" && (groupsOn || (channelCodeToggleOn && hasChannelCode)) && (
+          {canvasView.view === "editor" && (
             <GroupBar
+              find={<FindStep nodes={nodes} groups={groupsOn} open={findOpen} onOpenChange={setFindOpen} onChoose={goToFound} />}
               workflowName={workflowName}
               stepIn={stepIn}
               steps={stepIn ? (grouping.groups.get(stepIn)?.length ?? 0) : 0}

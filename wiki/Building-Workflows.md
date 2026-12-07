@@ -42,6 +42,13 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 
 ## Finding your way on a large canvas
 
+- **Find a step** (top left of the canvas, or **Ctrl+F** / **⌘+F**): type part of a step's
+  name, its process name in the code, or a group's name; the matches are listed as you type,
+  best first. Choose one (click it, or the arrow keys and **Enter**) to zoom to it and outline it
+  for a moment. A step in a [folded group](#folding-a-group-and-stepping-in) steps into the
+  group first, and [hidden channel code](#hiding-channel-code) is shown again; a group goes to
+  its frame or folded node. **Escape** closes it. It works in read-only examples and the
+  browser demo too.
 - **Fit view** (the first button at the bottom left) zooms to fit the whole workflow; the
   buttons next to it zoom in and out. A workflow opens fitted.
 - **Far out**, as when a large workflow is seen whole, its steps are plain blocks (steps
@@ -229,6 +236,7 @@ The undo and redo buttons are next to the zoom controls. Press **?** for all sho
 | Ctrl+D | Duplicate the selected nodes |
 | Delete or Backspace | Delete the selection |
 | Ctrl+A, Shift+click | Select all, select several |
+| Ctrl+F | Find a step by its name, process name or group |
 | F | Fit the workflow into view |
 | Ctrl+S, Ctrl+Enter | Save, run |
 

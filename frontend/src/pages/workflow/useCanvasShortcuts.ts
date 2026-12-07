@@ -1,6 +1,6 @@
 // Keyboard shortcuts on the canvas (undo and redo live in useCanvasHistory):
 // copy, cut, paste and duplicate nodes, select all, save, run, fit view and
-// the shortcuts overview. They don't fire while typing in a field or while a
+// the shortcuts overview, and find a step. They don't fire while typing in a field or while a
 // dialog is open. Copying works everywhere; changing the canvas waits for a
 // run to finish and isn't possible on a read-only example.
 
@@ -41,6 +41,8 @@ interface CanvasShortcutsOptions {
   onRun: () => void;
   onFitView: () => void;
   onShowShortcuts: () => void;
+  /** Find a step (Ctrl+F): read-only examples too. */
+  onFind?: () => void;
   /** The nodes Select all selects: those the canvas shows (stepped into a group, its steps). */
   shown?: (node: Node<NodeData>) => boolean;
 }
@@ -59,6 +61,7 @@ export const useCanvasShortcuts = ({
   onRun,
   onFitView,
   onShowShortcuts,
+  onFind,
   shown,
 }: CanvasShortcutsOptions) => {
   /** Whether the canvas may change now; says why not when it may not. */
@@ -136,6 +139,7 @@ export const useCanvasShortcuts = ({
               if (!readOnly) onSave();
             },
             enter: onRun,
+            ...(onFind ? { f: onFind } : {}),
           } as Record<string, () => void>
         )[key];
         if (!action || event.shiftKey) return;
@@ -160,7 +164,7 @@ export const useCanvasShortcuts = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, nodes, copy, cut, insert, duplicate, selectAll, readOnly, onSave, onRun, onFitView, onShowShortcuts]);
+  }, [enabled, nodes, copy, cut, insert, duplicate, selectAll, readOnly, onSave, onRun, onFitView, onShowShortcuts, onFind]);
 
   return { copy, cut, paste: insert, duplicate, selectAll };
 };

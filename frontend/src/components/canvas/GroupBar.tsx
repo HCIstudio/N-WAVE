@@ -1,5 +1,6 @@
-// Top left of the canvas: fold or unfold all groups (#313), or, stepped into
-// one, the way back out; and channel code shown or hidden (#315).
+// Top left of the canvas: find a step (#316); fold or unfold all groups
+// (#313), or, stepped into one, the way back out; and channel code shown or
+// hidden (#315).
 
 import { ArrowUpFromDot, ChevronRight, Code, FoldVertical, UnfoldVertical } from "lucide-react";
 import type React from "react";
@@ -17,6 +18,8 @@ interface GroupBarProps {
   onStepOut: () => void;
   /** Channel code hidden or not, when it can be (Global Settings → Features). */
   channelCode?: { hidden: boolean; onToggle: () => void };
+  /** Find a step, first in the bar. */
+  find?: React.ReactNode;
 }
 
 const BAR =
@@ -50,11 +53,13 @@ const GroupBar: React.FC<GroupBarProps> = ({
   onFoldAll,
   onStepOut,
   channelCode,
+  find,
 }) => {
   const toggle = channelCode && <ChannelCodeToggle {...channelCode} />;
   if (stepIn) {
     return (
       <div className={BAR}>
+        {find}
         <nav aria-label="Breadcrumb" className="min-w-0">
           <ol className="flex items-center gap-1 text-text-light">
             <li>
@@ -81,9 +86,10 @@ const GroupBar: React.FC<GroupBarProps> = ({
       </div>
     );
   }
-  if (groups === 0 && !toggle) return null;
+  if (groups === 0 && !toggle && !find) return null;
   return (
     <div role="toolbar" aria-label="Canvas" className={BAR}>
+      {find}
       {toggle}
       {folded < groups && (
         <button type="button" onClick={() => onFoldAll(true)} className={BUTTON} title="Show each group as one node">

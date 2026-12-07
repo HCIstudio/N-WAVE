@@ -60,6 +60,7 @@ export const ACTIVITY_TYPES = {
   "group.steppedOut": "Stepped out of a group, back to the whole workflow",
   "canvas.channelCodeHidden": "Channel code hidden: steps connected straight through it",
   "canvas.channelCodeShown": "Channel code shown again",
+  "canvas.stepFound": "A step or group was found with Find a step and gone to",
   "group.renamed": "A group was renamed",
   /** `lint`, `bioflow`: each tool's status (done, unavailable, failed); `errors`, `warnings`: counts; or `failed`. */
   "analysis.run": "The workflow was analysed (Analyse in the bottom bar)",
