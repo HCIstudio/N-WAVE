@@ -26,6 +26,7 @@ import {
 } from "@xyflow/react";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { isNodeDataPatchNoop } from "../utils/nodeData";
+import { isDrawnNode } from "../canvas/canvasViews";
 import type { ToastType } from "../components/common";
 import { validateConnectionWithNodeDefinitions } from "../registry";
 import { connectionLimitMessage } from "../registry/portArity";
@@ -134,7 +135,11 @@ export const WorkflowProvider: FC<PropsWithChildren> = ({ children }) => {
 
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
-      setNodes((nds) => applyNodeChanges(changes, nds));
+      // Frames and lanes are drawn from the nodes, not kept: their sizes
+      // (measured as they show) change nothing, and would only redraw them.
+      const own = changes.filter((change) => change.type === "add" || !isDrawnNode(change.id));
+      if (own.length === 0) return;
+      setNodes((nds) => applyNodeChanges(own, nds));
       setIsDirty(true);
     },
     []

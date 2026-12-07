@@ -43,9 +43,12 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 ## Finding your way on a large canvas
 
 - **Fit view** (the first button at the bottom left) zooms to fit the whole workflow; the
-  buttons next to it zoom in and out.
+  buttons next to it zoom in and out. A workflow opens fitted.
+- **Far out**, as when a large workflow is seen whole, its steps are plain blocks (steps
+  bright, channel code dim) and each group's name stays readable: click a name to zoom to the
+  group.
 - **Minimap**: a small map of the whole canvas sits at the bottom left, above the zoom
-  buttons, colored like the legend. During and after a run
+  buttons, colored like the legend, each group in its color. During and after a run
   it colors the steps by what they did: running, done, failed, reused from the cache, or not run
   yet. Drag the map or click it to move the canvas. It can be switched off for everyone in
   [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features).
@@ -102,8 +105,9 @@ the group changes how the code is written and adds a way to see the workflow:
    [analysis](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis#steps-that-belong-together).
 2. Name it. The name is the subworkflow's in the code (`Read QC` → `READ_QC`); it can't be a
    step's name or another group's.
-3. On the canvas, a frame shows the group's steps. Click its name to edit the group: rename
-   it, or **Ungroup** (the steps on their own again). In the
+3. On the canvas, a frame in a color of its own shows the group's steps. Click its name to
+   zoom to them, and the pencil next to it to edit the group: rename it, or **Ungroup** (the
+   steps on their own again). In the
    [graph views](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis#graph-views), the
    group is a subworkflow that can be collapsed to one box.
 

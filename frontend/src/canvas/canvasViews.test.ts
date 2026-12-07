@@ -5,7 +5,7 @@ import { lineOwners } from "../analysis/scriptLines";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { generateNextflowScriptWithNames } from "../generators/core/generateNextflowScript";
 import { importNextflowScript } from "../workflows/import/importScript";
-import { codeConnections } from "./canvasViews";
+import { codeConnections, groupFrames, isDrawnNode, keepUnchanged } from "./canvasViews";
 
 const connectionsOf = (nodes: Node<NodeData>[], edges: Edge[]) => {
   const { script, names } = generateNextflowScriptWithNames(
@@ -96,4 +96,33 @@ describe("codeConnections", () => {
       expect(connectionsOf(fixture.nodes, fixture.edges)).toEqual([]);
     },
   );
+});
+
+describe("drawn frames", () => {
+  const step = (id: string, group: string, x: number): Node => ({ id, type: "process", position: { x, y: 0 }, data: { label: id, group } });
+
+  it("gives groups side by side colors of their own", () => {
+    const frames = groupFrames([step("a", "QC", 0), step("b", "ALIGN", 400)]);
+    expect(frames.map((frame) => frame.data.color)).toEqual([0, 1]);
+  });
+
+  it("are told apart from the workflow's nodes", () => {
+    const [frame] = groupFrames([step("a", "QC", 0)]);
+    expect(isDrawnNode(frame.id)).toBe(true);
+    expect(isDrawnNode("lane:b1:if")).toBe(true);
+    expect(isDrawnNode("a")).toBe(false);
+  });
+
+  it("stay the same objects while nothing about them changes", () => {
+    const keep = keepUnchanged();
+    const first = keep(groupFrames([step("a", "QC", 0), step("b", "ALIGN", 400)]));
+    const again = keep(groupFrames([step("a", "QC", 0), step("b", "ALIGN", 400)]));
+    expect(again[0]).toBe(first[0]);
+    expect(again[1]).toBe(first[1]);
+    // A step moved: its group's frame is new, the other one kept.
+    const moved = keep(groupFrames([step("a", "QC", 50), step("b", "ALIGN", 400)]));
+    expect(moved[0]).not.toBe(first[0]);
+    expect(moved[0].position.x).toBe(30);
+    expect(moved[1]).toBe(first[1]);
+  });
 });

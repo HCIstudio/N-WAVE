@@ -37,11 +37,20 @@ import {
 /** Line number (1-based) → node id, for the lines a node wrote. */
 export type LineOwners = Map<number, string>;
 
-const lineOf = (text: string, offset: number): number => {
-  let line = 1;
-  for (let index = 0; index < offset && index < text.length; index += 1)
-    if (text[index] === "\n") line += 1;
-  return line;
+/** Where each line of a text starts, to find an offset's line (1-based) quickly. */
+const lineFinder = (text: string) => {
+  const starts = [0];
+  for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", index + 1)) starts.push(index + 1);
+  return (offset: number): number => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (starts[middle] <= offset) low = middle;
+      else high = middle - 1;
+    }
+    return low + 1;
+  };
 };
 
 export const lineOwners = (
@@ -59,15 +68,19 @@ export const lineOwners = (
     if (node.type === "channelOperator" && label && !labels.has(label)) labels.set(label, node.id);
   }
   const labelledAbove = (at: number): string | undefined => {
-    const above = script.slice(0, at).replace(/\s+$/, "").split("\n").pop() ?? "";
+    // The last line with text before `at`.
+    let end = at;
+    while (end > 0 && /\s/.test(script[end - 1])) end -= 1;
+    const above = script.slice(script.lastIndexOf("\n", end - 1) + 1, end);
     const comment = above.match(/^\s*\/\/\s*(.+?)\s*$/);
     return comment ? labels.get(comment[1]) : undefined;
   };
   const owners: LineOwners = new Map();
+  const lineOf = lineFinder(script);
   const own = (start: number, end: number, nodeId: string | undefined) => {
     if (!nodeId) return;
-    const first = lineOf(script, start);
-    const last = lineOf(script, Math.max(start, end - 1));
+    const first = lineOf(start);
+    const last = lineOf(Math.max(start, end - 1));
     for (let line = first; line <= last; line += 1)
       if (!owners.has(line)) owners.set(line, nodeId);
   };
@@ -155,6 +168,17 @@ const ownStatements = (
   statements.forEach((statement, index) => {
     if (isBranchBlock(statement.text, byName)) branchAt.set(index, true);
   });
+  // For each statement, the next one that doesn't start a channel empty, and the next branch.
+  const nextFilled: number[] = [];
+  const nextBranchAt: number[] = [];
+  for (let index = statements.length - 1, filled = -1, branchIndex = -1; index >= 0; index -= 1) {
+    nextFilled[index] = filled;
+    nextBranchAt[index] = branchIndex;
+    if (!EMPTY_START.test(statements[index].text)) filled = index;
+    if (branchAt.has(index)) branchIndex = index;
+  }
+  // The statements that call a step, in order: where glue is read.
+  const calling = statements.flatMap((statement, index) => (statement.called ? [index] : []));
   let previous: string | undefined;
   statements.forEach((statement, index) => {
     if (branchAt.has(index)) {
@@ -178,7 +202,7 @@ const ownStatements = (
       return;
     }
     // A channel a branch sets starts empty right before it: owned with the branch.
-    if (EMPTY_START.test(statement.text) && statements.slice(index + 1).find((later) => !EMPTY_START.test(later.text)) === statements.find((_, at) => at > index && branchAt.has(at))) {
+    if (EMPTY_START.test(statement.text) && nextFilled[index] === nextBranchAt[index]) {
       previous = undefined;
       return;
     }
@@ -186,11 +210,14 @@ const ownStatements = (
     const defined = definedNames(statement.text);
     // Only an assignment is glue, not a block (`if (…) { ch_x = … }`).
     const isAssignment = /^\s*[A-Za-z_]\w*\s*=(?!=)/.test(statement.text);
-    const consumer = statement.called || !isAssignment
-      ? undefined
-      : statements
-          .slice(index + 1)
-          .find((later) => later.called && defined.some((name) => new RegExp(`(?<![.\\w])${name}(?!\\w)`).test(later.text)))?.called;
+    const reads = statement.called || !isAssignment ? [] : defined.map((name) => new RegExp(`(?<![.\\w])${name}(?!\\w)`));
+    const consumer =
+      reads.length === 0
+        ? undefined
+        : calling
+            .filter((at) => at > index)
+            .map((at) => statements[at])
+            .find((later) => reads.some((read) => read.test(later.text)))?.called;
     const definesOwnChannel = defined.map((name) => byName.get(name)).find(Boolean);
     const owner =
       statement.called ??

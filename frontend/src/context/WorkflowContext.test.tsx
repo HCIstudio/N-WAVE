@@ -86,6 +86,19 @@ describe("WorkflowContext", () => {
     expect(result.current.isDirty).toBe(false);
   });
 
+  it("leaves the workflow as it is when a group's frame or a branch's lane is measured", () => {
+    const { result } = setup([node("a", "map")]);
+    const before = result.current.nodes;
+    act(() =>
+      result.current.onNodesChange([
+        { type: "dimensions", id: "frame:QC", dimensions: { width: 300, height: 200 } },
+        { type: "dimensions", id: "lane:b1:if", dimensions: { width: 300, height: 200 } },
+      ]),
+    );
+    expect(result.current.nodes).toBe(before);
+    expect(result.current.isDirty).toBe(false);
+  });
+
   it("merges node data and ignores patches that change nothing", () => {
     const { result } = setup([node("a", "map"), node("b", "filter")]);
     const before = result.current.nodes;

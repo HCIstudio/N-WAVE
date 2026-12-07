@@ -55,6 +55,10 @@ On import, each call of the project's own subworkflows is written out as the ste
 The nf-core pipelines rnaseq, chipseq, atacseq and sarek import this way with every step they
 call as a node, in a few seconds for sarek's 340 steps.
 
+Such a pipeline opens fitted: far out, each group is a frame in its color with its name readable,
+its steps plain blocks. Click a group's name to zoom to its steps (see
+[Finding your way on a large canvas](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas)).
+
 ## Branches and loops
 
 Nextflow chooses steps with Groovy's `if` on the parameters, as nf-core pipelines do for a

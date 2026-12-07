@@ -198,6 +198,57 @@
   opacity: 0.8;
 }
 
+/* Zoomed far out (Canvas.tsx, ZoomLevel), as when a large workflow is seen
+   whole: its steps too small to read, each is a plain block (tools bright,
+   channel code dim) and each group's name stays readable. */
+.canvas-zoom[data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-branchLane) > * {
+  visibility: hidden;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-branchLane)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: #e5e7eb;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__node.selected::after {
+  background: #3b82f6;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__node-channelOperator::after,
+.canvas-zoom[data-zoom="far"] .react-flow__node-operator::after {
+  opacity: 0.35;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__node-branch::after {
+  background: #f0abfc;
+  opacity: 0.6;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__node-fileInput::after,
+.canvas-zoom[data-zoom="far"] .react-flow__node-samplesheet::after,
+.canvas-zoom[data-zoom="far"] .react-flow__node-parameters::after {
+  background: #7dd3fc;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__node-note::after {
+  background: #fde68a;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__edge path {
+  stroke-opacity: 0.35;
+}
+.canvas-zoom[data-zoom="far"] .react-flow__node-branchLane header,
+.canvas-zoom[data-zoom="far"] .group-frame-edit {
+  visibility: hidden;
+}
+/* The frames (which take no clicks but on their names) above the steps, so their names show. */
+.canvas-zoom[data-zoom="far"] .react-flow__node-groupFrame {
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow sets each node's z-index on the node itself. */
+  z-index: 2000 !important;
+}
+.canvas-zoom[data-zoom="far"] .group-frame-title {
+  transform: scale(calc(0.9 / var(--canvas-zoom)));
+  transform-origin: top left;
+  background: rgba(17, 24, 39, 0.85);
+  font-size: 14px;
+}
+
 /* What a tutorial step points at (TutorialCallout). */
 .tutorial-target {
   outline: 3px solid #f97316;
