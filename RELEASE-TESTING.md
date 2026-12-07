@@ -78,7 +78,9 @@ or has an issue that is explicitly moved to a later release.
       way to install N-WAVE). A finished course is marked done.
 - [ ] The basics after the nf-core course: **Import and export** (its downloads, and the
       script imported back on the home page), **Your own steps** (a custom process and a node
-      pack), **Large workflows** (in a copy of Demo 3: Fit view, Step in, a group), **Choices in
+      pack), **Large workflows** (v1.8, in a copy of Demo 3: Fit view, Find a step, a step's
+      path, Step in, a group in a chosen color, folded, channel code hidden, the check by group;
+      the card never covers the bar at the top left or the results of Find a step), **Choices in
       a workflow** (a Branch from the + menu, its condition, an aligner in each arm, the check
       error gone, the parameter switched, the `if` / `else` in the export) and **N-WAVE
       for studies** (in Global Settings: a feature switch, verbose mode, a test, the ZIP). On a
@@ -231,7 +233,8 @@ or has an issue that is explicitly moved to a later release.
 - [ ] Import of hand-written pipelines (a training example, an nf-core style pipeline with
       `if` blocks and subworkflows): a sensible canvas, kept code where N-WAVE has no node, and
       an export that passes `nextflow lint` and runs.
-- [ ] Import warnings are shown on the canvas and make sense.
+- [ ] Import notes (what was kept as code or left out) are in the workflow check, as advisory
+      warnings that don't block Run, and make sense.
 
 ## Analysis (v1.6)
 
@@ -282,6 +285,43 @@ or has an issue that is explicitly moved to a later release.
 - [ ] **DAW model**: **Export** → **Download DAW model**, import the file, and get the same canvas (and the
       same file when exported again). A model written by hand with tasks that have no
       implementation opens as placeholders, and the workflow check lists them.
+
+## Large workflows (v1.8)
+
+- [ ] **nf-core pipelines as a whole project**: rnaseq, chipseq, atacseq and sarek (from their
+      release zips) import with **Group subworkflows** on and off. On, each subworkflow is a
+      group, folded when the pipeline has more than 60 steps; off, one flat workflow. Each
+      opens in seconds, no nodes overlap, connections are short, and the export passes
+      `nextflow lint` as far as it did in v1.7. A smaller one runs on its test profile.
+- [ ] **Folding** ([#313](https://github.com/HCIstudio/N-WAVE/issues/313)): fold and unfold a
+      group from its frame, its folded node and the bar (**Fold all groups**, **Unfold all**);
+      **Step in** shows its steps with what they connect to faded, the breadcrumb and **Step
+      out** lead back. The code doesn't change; folding is kept after a reload.
+- [ ] **Group subworkflows** ([#314](https://github.com/HCIstudio/N-WAVE/issues/314)): the
+      import option, and **Global Settings → Features → Groups and folding**: off, no frames,
+      nothing folded, the workflow laid out again; on again, the groups are back.
+- [ ] **Channel code: shown / hidden** ([#315](https://github.com/HCIstudio/N-WAVE/issues/315)):
+      hidden, the steps connect straight and dashed through it; kept per workflow; the code is
+      the same.
+- [ ] **Find a step** ([#316](https://github.com/HCIstudio/N-WAVE/issues/316)): the button and
+      Ctrl+F / ⌘+F, by name, process name and group, with the keyboard and the mouse; it goes to
+      steps in folded groups and in hidden channel code.
+- [ ] **A step's path** ([#317](https://github.com/HCIstudio/N-WAVE/issues/317)): selecting a
+      step highlights what it depends on and affects and dims the rest; the empty canvas
+      clears it; nothing is dimmed during a run.
+- [ ] **Group colors** ([#318](https://github.com/HCIstudio/N-WAVE/issues/318)): chosen when
+      grouping and in the group's editor, the same on the frame, folded node, minimap and graph
+      views, kept after reload and export → import.
+- [ ] **Layout** ([#319](https://github.com/HCIstudio/N-WAVE/issues/319)): imported pipelines
+      read left to right, compact, without overlapping nodes, folded and unfolded.
+- [ ] **Collected channels** ([#320](https://github.com/HCIstudio/N-WAVE/issues/320)): a
+      `ch_versions = ch_versions.mix(...)` collected line by line (some in an `if`) imports as
+      one node, and exports to code that runs.
+- [ ] **The check by kind and group** ([#321](https://github.com/HCIstudio/N-WAVE/issues/321)):
+      with more than five findings, **By kind** and **By group** sections with counts; a group
+      with findings has a count on its frame and folded node that opens them.
+- [ ] Each v1.8 switch in Global Settings → Features (Groups and folding, Hiding channel code,
+      Path of a selected step) removes what it says and brings it back.
 
 ## Global Settings and studies
 
