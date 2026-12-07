@@ -467,8 +467,8 @@ const LARGE: CourseStep[] = [
   {
     text: (
       <>
-        A frame shows the group; click its name to rename or ungroup it. In the code it is a subworkflow of its own, and
-        it runs as before.
+        A frame shows the group: click its name to zoom to it, the pencil next to it to rename or ungroup it. In the
+        code it is a subworkflow of its own, and it runs as before.
       </>
     ),
   },

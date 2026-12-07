@@ -114,11 +114,40 @@ export const codeConnectionEdge = (connection: CodeConnection): Edge => ({
   data: { kind: "code", label: "Connected in code" },
 });
 
+/**
+ * Whether a node is one the canvas draws around the workflow's steps (a
+ * group's frame, a branch arm's lane), not one of the workflow's nodes.
+ */
+export const isDrawnNode = (id: string): boolean => id.startsWith("frame:") || id.startsWith("lane:");
+
+/**
+ * Gives back each drawn node or edge as the object it was last time when
+ * nothing about it changed. They are drawn anew on every change of the
+ * workflow; a new object would make React Flow measure and redraw it again.
+ */
+export const keepUnchanged = () => {
+  let kept = new Map<string, { key: string; item: unknown }>();
+  return <T extends { id: string }>(items: T[]): T[] => {
+    const next = new Map<string, { key: string; item: unknown }>();
+    const result = items.map((item) => {
+      const key = JSON.stringify(item);
+      const before = kept.get(item.id);
+      const entry = before?.key === key ? before : { key, item };
+      next.set(item.id, entry);
+      return entry.item as T;
+    });
+    kept = next;
+    return result;
+  };
+};
+
 /** What a group's frame shows. */
 export interface GroupNodeData extends Record<string, unknown> {
   group: string;
   title: string;
   steps: string[];
+  /** Which of the group colors it has: groups side by side look different. */
+  color: number;
 }
 
 const DEFAULT_SIZE = { width: 180, height: 90 };
@@ -130,7 +159,7 @@ const stepLabels = (members: Node[]) => members.map((member) => String((member.d
 
 /** A frame behind each group's steps, with its name (All view). */
 export const groupFrames = (nodes: Node[]): Node<GroupNodeData>[] =>
-  [...groupsOf(nodes)].map(([group, members]) => {
+  [...groupsOf(nodes)].map(([group, members], index) => {
     const padding = 20;
     const header = 30;
     const left = Math.min(...members.map((member) => member.position.x)) - padding;
@@ -150,7 +179,7 @@ export const groupFrames = (nodes: Node[]): Node<GroupNodeData>[] =>
       connectable: false,
       deletable: false,
       focusable: false,
-      data: { group, title: groupTitle(group), steps: stepLabels(members) },
+      data: { group, title: groupTitle(group), steps: stepLabels(members), color: index },
     };
   });
 

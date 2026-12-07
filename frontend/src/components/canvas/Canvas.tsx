@@ -1,5 +1,5 @@
 import ConnectionLine from "./ConnectionLine";
-import React, { type FC, useEffect, useRef } from "react";
+import React, { type FC, type RefObject, useLayoutEffect, useEffect, useRef } from "react";
 import {
   ReactFlow,
   Background,
@@ -7,6 +7,7 @@ import {
   ConnectionMode,
   useNodesInitialized,
   useReactFlow,
+  useStore,
 } from "@xyflow/react";
 import type {
   Edge,
@@ -87,8 +88,11 @@ interface CanvasProps {
  * Flow's own `fitView` fits on its first measurement, which can come before
  * all nodes are measured (each node asks for one as it mounts).
  */
+// Checked on what was measured: React Flow's plain check waits for the nodes to
+// come back with their sizes, which a group's frame (drawn, not kept) never does.
+const MEASURED = { includeHiddenNodes: true };
 const useFitViewWhenMeasured = () => {
-  const nodesInitialized = useNodesInitialized();
+  const nodesInitialized = useNodesInitialized(MEASURED);
   const { fitView } = useReactFlow();
   const fitted = useRef(false);
   useEffect(() => {
@@ -96,6 +100,24 @@ const useFitViewWhenMeasured = () => {
     fitted.current = true;
     void fitView();
   }, [nodesInitialized, fitView]);
+};
+
+/** Below this zoom, steps are too small to read: the canvas shows them as blocks (index.css). */
+export const FAR_ZOOM = 0.35;
+
+/**
+ * Tells the canvas's styles how far it is zoomed: `data-zoom="far"` and the
+ * `--canvas-zoom` variable on `target` (no React render of the nodes).
+ */
+const ZoomLevel: FC<{ target: RefObject<HTMLDivElement | null> }> = ({ target }) => {
+  const zoom = useStore((state) => state.transform[2]);
+  useLayoutEffect(() => {
+    const element = target.current;
+    if (!element) return;
+    element.style.setProperty("--canvas-zoom", String(zoom));
+    element.dataset.zoom = zoom < FAR_ZOOM ? "far" : "near";
+  }, [target, zoom]);
+  return null;
 };
 
 const Canvas: FC<CanvasProps> = ({
@@ -122,7 +144,7 @@ const Canvas: FC<CanvasProps> = ({
 
   return (
     <div
-      className="grow h-full"
+      className="canvas-zoom grow h-full"
       ref={reactFlowWrapper}
     >
       <ReactFlow
@@ -149,6 +171,7 @@ const Canvas: FC<CanvasProps> = ({
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
+        <ZoomLevel target={reactFlowWrapper} />
         <CustomControls
           history={history}
           onShowShortcuts={onShowShortcuts}

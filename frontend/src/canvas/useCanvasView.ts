@@ -19,6 +19,7 @@ import {
   conditionalEdge,
   codeConnections,
   groupFrames,
+  keepUnchanged,
 } from "./canvasViews";
 
 const NONE: CodeConnection[] = [];
@@ -93,18 +94,22 @@ export const useCanvasView = (
 
   // The editor's nodes and edges (the graph views draw the analysis instead).
   // Branches (if/else): a lane around each arm, lines to its steps and from its parameters.
+  // What is drawn anew stays the same object where it didn't change (React Flow keeps its measure).
+  const [keepFrames] = useState(keepUnchanged);
+  const [keepDrawn] = useState(keepUnchanged);
+  const [keepConditional] = useState(keepUnchanged);
   const display = useMemo(() => {
-    const frames = [...groupFrames(nodes), ...branchLanes(nodes)];
-    const drawn = [...shown.map(codeConnectionEdge), ...branchEdges(nodes)];
+    const frames = keepFrames([...groupFrames(nodes), ...branchLanes(nodes)]);
+    const drawn = keepDrawn([...shown.map(codeConnectionEdge), ...branchEdges(nodes)]);
     // Connections that hold in one arm only: dashed, in its color.
     const shownEdges = edges.some((edge) => (edge.data as { when?: unknown } | undefined)?.when)
-      ? edges.map((edge) => conditionalEdge(edge, nodes))
+      ? keepConditional(edges.map((edge) => conditionalEdge(edge, nodes)))
       : edges;
     return {
       nodes: frames.length > 0 ? [...frames, ...nodes] : nodes,
       edges: drawn.length > 0 ? [...shownEdges, ...drawn] : shownEdges,
     };
-  }, [nodes, edges, shown]);
+  }, [nodes, edges, shown, keepFrames, keepDrawn, keepConditional]);
 
   // The messages follow the connections (labels from the latest nodes).
   const problems = useMemo(

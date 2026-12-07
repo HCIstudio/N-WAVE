@@ -3,6 +3,7 @@ import { useContext } from "react";
 import { MiniMap, type Node } from "@xyflow/react";
 import { RunTasksContext } from "../../execution/RunTasksContext";
 import { NODE_KINDS, nodeKindOf } from "../../workflows/nodeKinds";
+import { groupColor } from "./GroupNodes";
 
 /** During and after a run: each step by what it did. */
 export const RUN_STATUS_COLORS = {
@@ -20,6 +21,9 @@ export const minimapColor = (
   nodeRuns: Record<string, { status: keyof typeof RUN_STATUS_COLORS }>,
   showRun: boolean,
 ): string => {
+  // A group's frame in its color (faint, its steps show on it); a branch arm's lane not at all.
+  if (node.type === "groupFrame") return `${groupColor(Number((node.data as { color?: unknown }).color) || 0)}40`;
+  if (node.type === "branchLane") return "transparent";
   const kind = nodeKindOf(node);
   if (!kind) return NOTE;
   if (showRun && kind !== "input") {
