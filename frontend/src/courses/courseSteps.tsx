@@ -438,6 +438,27 @@ const LARGE: CourseStep[] = [
   {
     text: (
       <>
+        <strong>Find a step</strong> (top left, or Ctrl+F / ⌘+F) finds a step by its name, process name or group. Type{" "}
+        <strong>salmon</strong> and choose <strong>Salmon quantification</strong>: the canvas goes to it.
+      </>
+    ),
+    target: '[role="toolbar"][aria-label="Canvas"]',
+    // The results open below the bar.
+    dock: "right",
+  },
+  {
+    text: (
+      <>
+        <strong>Click Salmon quantification</strong> to select it. Its path stands out: the steps it depends on, before
+        it, and the steps it affects, after it. The rest is dimmed until you click the empty canvas.
+      </>
+    ),
+    target: node("salmon_quant"),
+    done: ({ nodes }) => nodes.some((entry) => entry.selected),
+  },
+  {
+    text: (
+      <>
         A stacked node holds steps: <strong>SAMtools sort, index, stats</strong> is an nf-core subworkflow.{" "}
         <strong>Step in</strong> (the bar at its bottom) to see them.
       </>
@@ -457,8 +478,8 @@ const LARGE: CourseStep[] = [
     text: (
       <>
         Your own steps can be grouped too. Select <strong>FastQC</strong> and <strong>Trim Galore</strong> (click one,
-        Ctrl+click or ⌘+click the other), choose <strong>Group into subworkflow…</strong> above the canvas, name it, and{" "}
-        <strong>Group</strong>.
+        Ctrl+click or ⌘+click the other), choose <strong>Group into subworkflow…</strong> above the canvas, name it, pick
+        a <strong>Color</strong>, and <strong>Group</strong>.
       </>
     ),
     target: node("fastqc_raw"),
@@ -467,16 +488,51 @@ const LARGE: CourseStep[] = [
   {
     text: (
       <>
-        A frame shows the group: click its name to zoom to it, the pencil next to it to rename or ungroup it. In the
-        code it is a subworkflow of its own, and it runs as before.
+        A frame in its color shows the group: click its name to zoom to it, the pencil next to it to rename it, change
+        its color or ungroup it. In the code it is a subworkflow of its own, and it runs as before.{" "}
+        <strong>Fold</strong> it (the button on its frame, or <strong>Fold all groups</strong> at the top left) to draw
+        it as one node.
+      </>
+    ),
+    done: ({ nodes }) => nodes.some((entry) => (entry.data as { groupFolded?: unknown }).groupFolded === true),
+  },
+  {
+    text: (
+      <>
+        Folded, the group is one stacked node, like an nf-core subworkflow: <strong>Step in</strong> shows its steps,{" "}
+        <strong>Unfold</strong> draws them again. Folding changes only the canvas, never the code. An imported pipeline
+        comes in with its subworkflows as groups (the import&apos;s <strong>Group subworkflows</strong> option), folded
+        when it has more than 60 steps.
       </>
     ),
   },
   {
     text: (
       <>
-        <strong>That&apos;s finding your way in a large workflow.</strong> With an installation, the Process dependency
-        graph shows its parts too (the course Read a workflow&apos;s structure).
+        <strong>Collect QC reports</strong> is channel code: it gathers the reports for MultiQC. Click{" "}
+        <strong>Channel code: shown</strong> to hide it: the steps then connect straight, dashed, through it. The code
+        stays the same.
+      </>
+    ),
+    target: '[role="toolbar"][aria-label="Canvas"]',
+    done: (context) => clickedStart(context, "Channel code"),
+  },
+  {
+    text: (
+      <>
+        The <strong>workflow check</strong> (next to Run) lists what may go wrong. With many findings it sorts them{" "}
+        <strong>by kind</strong> or <strong>by group</strong>; a group with findings shows a count on its frame or
+        folded node that opens them.
+      </>
+    ),
+    target: 'button[aria-label^="Workflow check"]',
+  },
+  {
+    text: (
+      <>
+        <strong>That&apos;s finding your way in a large workflow.</strong> Global Settings → Features switches groups and
+        folding, hiding channel code and a step&apos;s path off. With an installation, the Process dependency graph
+        shows the workflow&apos;s parts too (the course Read a workflow&apos;s structure).
       </>
     ),
   },

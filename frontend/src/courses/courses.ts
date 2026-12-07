@@ -35,6 +35,8 @@ export interface CourseStep {
   page?: CoursePage;
   /** What it is about (a CSS selector): outlined while the step shows. */
   target?: string;
+  /** On the canvas, the card docked at the right, off what the step opens at the top left (default: left). */
+  dock?: "right";
   /** A task for the user: the course goes on once this holds. Without one: Next. */
   done?: (context: CourseContext) => boolean;
 }
@@ -114,10 +116,11 @@ export const COURSES: CourseInfo[] = [
     id: "large-workflows",
     course: "large-workflows",
     title: "Large workflows",
-    summary: "Find your way in a large workflow: the minimap, the steps inside a subworkflow, and groups.",
-    minutes: 8,
+    summary:
+      "Find your way in a large workflow: the minimap, finding a step and its path, the steps inside a subworkflow, groups you fold, hidden channel code, and the check by group.",
+    minutes: 12,
     level: "basics",
-    topics: ["Minimap", "Nested views", "Groups"],
+    topics: ["Minimap", "Find a step", "A step's path", "Nested views", "Groups and folding", "Channel code", "The check by group"],
     next: "branches",
   },
   {
