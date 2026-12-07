@@ -50,6 +50,8 @@ export type WorkflowCheckMode = "block" | "warn" | "off";
 export interface Features {
   connectionHints: boolean;
   minimap: boolean;
+  /** Groups of steps on the canvas: their frames, folding and Step in (#313, #314). */
+  groups: boolean;
   workflowCheck: WorkflowCheckMode;
   failureExplanations: boolean;
   glossary: boolean;
@@ -75,6 +77,7 @@ export type FeatureId = keyof Features;
 export const DEFAULT_FEATURES: Features = {
   connectionHints: true,
   minimap: true,
+  groups: true,
   workflowCheck: "block",
   failureExplanations: true,
   glossary: true,

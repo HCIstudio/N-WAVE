@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
 import { findExtraConnections } from "../../registry/portArity";
 import { expandWorkflows } from "./expandWorkflows";
-import { importNextflowScript, splitArguments } from "./importScript";
+import { FOLD_ABOVE_STEPS, importNextflowScript, splitArguments } from "./importScript";
 import { closureParameterAt, hoistStepCalls, joinOutputReferences, maskSource, splitWorkflowStatements } from "./nextflowSource";
 
 const process = (name: string, output = "out.txt") =>
@@ -104,6 +104,43 @@ describe("expandWorkflows", () => {
     expect(links).toEqual(expect.arrayContaining(["TRIM -> CLEAN", "CLEAN -> REPORT"]));
     expect(imported.nodes.find((node) => node.data.label === "TRIM")?.data.group).toBe("PREPARE");
     expect(imported.warnings.filter((warning) => /wasn't imported/.test(warning))).toEqual([]);
+  });
+});
+
+describe("group subworkflows (#314)", () => {
+  it("off: the same steps, without groups", () => {
+    const grouped = importNextflowScript(project["main.nf"], { files: project, path: "main.nf" });
+    const flat = importNextflowScript(project["main.nf"], { files: project, path: "main.nf", groupSubworkflows: false });
+    expect(flat.nodes.some((node) => node.data.group)).toBe(false);
+    const labels = (nodes: typeof flat.nodes) => nodes.map((node) => String(node.data.label)).sort();
+    expect(labels(flat.nodes)).toEqual(labels(grouped.nodes));
+    expect(flat.edges).toHaveLength(grouped.edges.length);
+  });
+
+  it("folds the groups of a large pipeline", () => {
+    const steps = Array.from({ length: FOLD_ABOVE_STEPS + 1 }, (_, index) => `STEP_${index}`);
+    const script = [
+      ...steps.map((name) => process(name)),
+      "workflow MANY {",
+      "    take:",
+      "    reads",
+      "    main:",
+      ...steps.map((name, index) => `    ${name}(${index === 0 ? "reads" : `${steps[index - 1]}.out.result`})`),
+      "    emit:",
+      `    result = ${steps[steps.length - 1]}.out.result`,
+      "}",
+      "workflow {",
+      "    MANY(channel.fromPath(params.input))",
+      "}",
+      "",
+    ].join("\n");
+    const imported = importNextflowScript(script);
+    const members = imported.nodes.filter((node) => node.data.group === "MANY");
+    expect(members.length).toBeGreaterThanOrEqual(steps.length);
+    expect(members.every((node) => node.data.groupFolded === true)).toBe(true);
+    // A small one stays unfolded.
+    const small = importNextflowScript(project["main.nf"], { files: project, path: "main.nf" });
+    expect(small.nodes.some((node) => node.data.groupFolded)).toBe(false);
   });
 });
 

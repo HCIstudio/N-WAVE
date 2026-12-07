@@ -52,8 +52,11 @@ export const useCanvasView = (
   {
     showCodeConnections = true,
     stepIn = null,
+    groups = true,
   }: {
     showCodeConnections?: boolean;
+    /** Groups drawn (frames, folded groups); off: only their steps (Global Settings → Features). */
+    groups?: boolean;
     /** The group stepped into: only its steps show (#313). */
     stepIn?: string | null;
   } = {},
@@ -116,12 +119,14 @@ export const useCanvasView = (
       : edges;
     const allEdges = drawn.length > 0 ? [...shownEdges, ...drawn] : shownEdges;
     // Folded groups as one node; stepped into a group, only its steps.
-    const folded = foldedView(nodes, allEdges, stepIn);
+    const folded = groups ? foldedView(nodes, allEdges, stepIn) : { nodes, folds: [], hidden: new Set<string>(), edges: allEdges };
     const visible = folded.hidden.size > 0 ? nodes.filter((node) => !folded.hidden.has(node.id)) : nodes;
     const open = stepIn !== null && nodes.some((node) => groupOf(node) === stepIn);
     const foldedNow = open ? null : foldedGroups(nodes);
     const frames = keepFrames([
-      ...groupFrames(nodes, open ? (group) => group === stepIn : foldedNow?.size ? (group) => !foldedNow.has(group) : undefined),
+      ...(groups
+        ? groupFrames(nodes, open ? (group) => group === stepIn : foldedNow?.size ? (group) => !foldedNow.has(group) : undefined)
+        : []),
       ...branchLanes(visible),
       ...folded.folds,
     ]);
@@ -129,7 +134,7 @@ export const useCanvasView = (
       nodes: frames.length > 0 ? [...frames, ...folded.nodes] : folded.nodes,
       edges: folded.edges === allEdges ? allEdges : keepFolded(folded.edges),
     };
-  }, [nodes, edges, shown, stepIn, keepFrames, keepDrawn, keepConditional, keepFolded]);
+  }, [nodes, edges, shown, stepIn, groups, keepFrames, keepDrawn, keepConditional, keepFolded]);
 
   // The messages follow the connections (labels from the latest nodes).
   const problems = useMemo(

@@ -8,7 +8,7 @@
 
 import type { Edge, Node } from "@xyflow/react";
 import { branchChain } from "../../branches/branches";
-import { groupOf } from "../../groups/groups";
+import { groupOf as groupOfStep } from "../../groups/groups";
 
 const GAP_X = 100;
 const GAP_Y = 40;
@@ -179,7 +179,18 @@ const fillIn = (nodes: Node[], edges: Edge[], placed: Set<string>): void => {
   }
 };
 
-export const autoLayout = (nodes: Node[], edges: Edge[], placed: Set<string> = new Set()): void => {
+export interface LayoutOptions {
+  /** Each group's steps together, in a box for its frame (default). Off: as one flat workflow. */
+  groups?: boolean;
+}
+
+export const autoLayout = (
+  nodes: Node[],
+  edges: Edge[],
+  placed: Set<string> = new Set(),
+  { groups = true }: LayoutOptions = {},
+): void => {
+  const groupOf = groups ? groupOfStep : () => null;
   if (nodes.some((node) => placed.has(node.id) && node.type !== "note")) {
     fillIn(nodes, edges, placed);
     return;
@@ -270,7 +281,12 @@ export const autoLayout = (nodes: Node[], edges: Edge[], placed: Set<string> = n
  * The layout, with each branch (if / else) in a column of its own between
  * what its arms read and its arms; its arms' steps come one arm after another.
  */
-export const autoLayoutBranches = (nodes: Node[], edges: Edge[], placed: Set<string> = new Set()): void => {
+export const autoLayoutBranches = (
+  nodes: Node[],
+  edges: Edge[],
+  placed: Set<string> = new Set(),
+  options: LayoutOptions = {},
+): void => {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const branchOf = (id: string) => (byId.get(id)?.data.branch as { id?: string } | undefined)?.id;
   const through = edges.flatMap((edge) => {
@@ -285,5 +301,5 @@ export const autoLayoutBranches = (nodes: Node[], edges: Edge[], placed: Set<str
     const branch = branchOf(node.id);
     return branch ? [{ id: `${branch}:${node.id}`, source: branch, target: node.id }] : [];
   });
-  autoLayout(nodes, [...edges, ...through, ...arms], placed);
+  autoLayout(nodes, [...edges, ...through, ...arms], placed, options);
 };

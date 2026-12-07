@@ -79,7 +79,8 @@ import { getProcessNameForNode } from "../generators/core/generateNextflowScript
 import { runStages } from "../execution/runStages";
 import { applyRunDefaults } from "../settings/effectiveSettings";
 import { useRunDefaults } from "../settings/useRunDefaults";
-import { useFeature } from "../settings/useFeatures";
+import { useFeature, useFeatures } from "../settings/useFeatures";
+import { autoLayoutBranches } from "../workflows/import/autoLayout";
 import RunCacheSettings from "../components/common/workflow/RunCacheSettings";
 import { publishCourseStage } from "../courses/courseStage";
 import type { WorkflowSource } from "./workflow/workflowExport";
@@ -222,16 +223,35 @@ const WorkflowPageContent: React.FC = () => {
   // The editor or a graph of the code, and the connections the code makes that the canvas doesn't show.
   // The group stepped into (#313): the canvas shows only its steps.
   const [stepIn, setStepIn] = useState<string | null>(null);
+  // Groups and folding switched off (Global Settings → Features): groups are drawn as their steps.
+  const groupsOn = useFeature("groups");
   const canvasView = useCanvasView(nodes, edges, workflowName, {
     showCodeConnections: useFeature("connectionHints"),
-    stepIn,
+    stepIn: groupsOn ? stepIn : null,
+    groups: groupsOn,
   });
   // Groups of steps (#221): grouped from a selection or the analysis's suggestions.
   const grouping = useGroups({ nodes, edges, setNodes, setIsDirty, ensureEditable });
   // A group that is gone (ungrouped, renamed) can't stay stepped into.
   useEffect(() => {
-    if (stepIn && !grouping.groups.has(stepIn)) setStepIn(null);
-  }, [stepIn, grouping.groups]);
+    if (stepIn && (!groupsOn || !grouping.groups.has(stepIn))) setStepIn(null);
+  }, [stepIn, groupsOn, grouping.groups]);
+  // Switching groups on or off lays the workflow out again in full (#314):
+  // with each group's steps together, or as one flat workflow.
+  const { loaded: featuresLoaded } = useFeatures();
+  const groupsLaidOutFor = useRef<boolean | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the switch changes, on the nodes as they are then.
+  useEffect(() => {
+    if (!featuresLoaded || workflow.isLoading) return;
+    const before = groupsLaidOutFor.current;
+    groupsLaidOutFor.current = groupsOn;
+    if (before === null || before === groupsOn || grouping.groups.size === 0) return;
+    const laidOut = nodes.map((node) => ({ ...node, position: { ...node.position } }));
+    autoLayoutBranches(laidOut, edges, new Set(), { groups: groupsOn });
+    setNodes(laidOut);
+    if (!readOnly) setIsDirty(true);
+    window.setTimeout(() => void fitView({ duration: 300 }), 50);
+  }, [groupsOn, featuresLoaded, workflow.isLoading]);
   // Folding (#313) changes only what the canvas shows: saved, but no edit of the code.
   const foldGroups = useCallback(
     (folded: boolean, groups?: string[]) => {
@@ -303,7 +323,7 @@ const WorkflowPageContent: React.FC = () => {
       // A step in a folded group: step into it. Stepped into a group, a node outside it: step out.
       const node = nodes.find((entry) => entry.id === nodeId);
       const group = node ? groupOf(node) : null;
-      const target = group && (group === stepIn || foldedGroups(nodes).has(group)) ? group : null;
+      const target = group && groupsOn && (group === stepIn || foldedGroups(nodes).has(group)) ? group : null;
       changeStepIn(target);
       setNodes((current) =>
         current.map((node) => ({ ...node, selected: node.id === nodeId }))
@@ -312,7 +332,7 @@ const WorkflowPageContent: React.FC = () => {
       if (target === stepIn) show();
       else window.setTimeout(show, 50);
     },
-    [nodes, stepIn, changeStepIn, setNodes, fitView]
+    [nodes, stepIn, groupsOn, changeStepIn, setNodes, fitView]
   );
   const [showShortcuts, setShowShortcuts] = useState(false);
   // The node whose steps inside are open (a subworkflow or pipeline).
@@ -710,7 +730,7 @@ const WorkflowPageContent: React.FC = () => {
             />
             )}
           </ErrorBoundary>
-          {canvasView.view === "editor" && (
+          {canvasView.view === "editor" && groupsOn && (
             <GroupBar
               workflowName={workflowName}
               stepIn={stepIn}
@@ -725,7 +745,7 @@ const WorkflowPageContent: React.FC = () => {
               onStepOut={() => changeStepIn(null)}
             />
           )}
-          {canvasView.view === "editor" && grouping.selection.length > 0 && !isRunning && (
+          {canvasView.view === "editor" && groupsOn && grouping.selection.length > 0 && !isRunning && (
             <div
               role="toolbar"
               aria-label="Selected steps"
@@ -782,7 +802,7 @@ const WorkflowPageContent: React.FC = () => {
                 showNode(nodeId);
               }}
               onGroup={
-                isRunning
+                isRunning || !groupsOn
                   ? undefined
                   : (ids) => {
                       setAnalysisOpen(false);

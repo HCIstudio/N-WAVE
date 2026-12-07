@@ -73,6 +73,7 @@ everyone using this N-WAVE and are saved as soon as you change one (no **Save** 
 | Workflow check before running | `workflowCheck` | `block` (the default): problems keep Run disabled. `warn`: they're shown, but the workflow can run. `off`: no check (Nextflow reports the problems when the run fails). |
 | Connection hints | `connectionHints` | Inputs don't light up while dragging a connection, and connections that don't fit get no warning. |
 | Minimap | `minimap` | No minimap of the whole workflow at the bottom left of the canvas. |
+| Groups and folding | `groups` | Groups are drawn as their steps: no frames, nothing [folded](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in), no **Group into subworkflow…**, and no **Group subworkflows** option on import. An open workflow with groups is laid out again in full, as one flat workflow. The groups stay in the workflow and its code: switched on again, they come back, laid out with each group's steps together. |
 | Failure explanations | `failureExplanations` | A failed run shows its log, without an explanation in plain language. |
 | Glossary and Help | `glossary` | No ⓘ term explanations, and no Help button or page. |
 | Templates and built-in examples | `templates` | **New Workflow** starts an empty workflow, and the built-in demos and the tutorial are hidden. Their links still open. |
@@ -169,7 +170,7 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `nested.opened` | The steps inside a subworkflow or pipeline node were opened | `nodeId` (from the canvas) or `step` (from inside), `depth` |
 | `help.opened`, `glossary.opened`, `code.opened` | Help, a glossary explanation (`term`) or a node's Code tab (`nodeId`) was opened | |
 | `undo`, `redo` | Undo or redo | |
-| `workflow.imported`, `workflow.exported` | A workflow was imported (`format`: nextflow or daw-model) or exported (`kind`: script, script-copy, project, daw-model or diagram, with its `source` and `format`) | |
+| `workflow.imported`, `workflow.exported` | A workflow was imported (`format`: nextflow or daw-model; `groupSubworkflows`: whether its subworkflows became groups) or exported (`kind`: script, script-copy, project, daw-model or diagram, with its `source` and `format`) | |
 | `test.started`, `test.ended` | A marked test began or ended | `label` |
 
 **Not recorded:** names, what is typed into fields, file contents and parameter values. An
