@@ -38,14 +38,15 @@ channel in between, or an assignment does more than add, the lines stay as they 
 
 Nothing is dropped: when N-WAVE has no node for something, it keeps the code. A call to a
 process N-WAVE can't read (its file wasn't part of the import) stays as channel code, and the
-banner above the canvas says which.
+workflow check lists it under **Import notes**.
 
 ## Pipelines made of subworkflows
 
 Most pipelines, and all nf-core pipelines, are made of subworkflows in several files:
 `main.nf` calls a workflow in `workflows/`, which calls subworkflows in `subworkflows/local/`,
 which run the modules. Import the **whole project folder** (or a zip of it) to see their steps;
-`main.nf` on its own can only show the calls, and the banner says which files are missing.
+`main.nf` on its own can only show the calls, and the workflow check's **Import notes** say
+which files are missing.
 
 On import, each call of the project's own subworkflows is written out as the steps it runs:
 

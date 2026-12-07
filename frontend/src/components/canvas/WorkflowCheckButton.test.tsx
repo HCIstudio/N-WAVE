@@ -72,4 +72,44 @@ describe("WorkflowCheckButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Workflow check: 1 problem, 1 warning" }));
     expect(screen.getByText(/you can run anyway/)).toBeTruthy();
   });
+
+  it("lists more than five findings in sections, by kind or by group, each opened to see them", () => {
+    const many: CheckProblem[] = [
+      ...["a", "b", "c", "d"].map((id): CheckProblem => ({ id: `${id}:unconnected`, level: "warning", message: `${id} isn't connected.`, nodeId: id })),
+      { id: "a:input", level: "error", message: "Connect a.", nodeId: "a" },
+      { id: "import:0", level: "warning", message: "A note." },
+    ];
+    render(
+      <WorkflowCheckButton problems={many} nodeLabels={{}} onShowNode={() => {}} isChecking={false} nodeGroups={{ a: "QC", b: "QC" }} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Workflow check/ }));
+    const summaries = () => [...document.querySelectorAll("summary")].map((summary) => summary.textContent);
+    expect(summaries()).toEqual(["Not connected4 warnings", "Inputs to connect1 error", "Import notes1 warning"]);
+    expect(screen.queryByText("a isn't connected.")).toBeNull();
+    const section = document.querySelector('[data-section="kind:unconnected"]') as HTMLDetailsElement;
+    section.open = true;
+    fireEvent(section, new Event("toggle"));
+    expect(screen.getByText("a isn't connected.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "By group" }));
+    expect(summaries()).toEqual(["Qc1 error2 warnings", "Not in a group3 warnings"]);
+  });
+
+  it("opens at a group's findings when asked", () => {
+    const many: CheckProblem[] = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id: `${id}:unconnected`, level: "warning", message: `${id} isn't connected.`, nodeId: id }));
+    render(
+      <WorkflowCheckButton
+        problems={many}
+        nodeLabels={{}}
+        onShowNode={() => {}}
+        isChecking={false}
+        nodeGroups={{ a: "QC" }}
+        focusGroup={{ group: "QC", at: 1 }}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Workflow check" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "By group" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("a isn't connected.")).toBeTruthy();
+    expect(screen.queryByText("b isn't connected.")).toBeNull();
+  });
 });

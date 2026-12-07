@@ -164,7 +164,8 @@ never the code, and it is saved with the workflow.
   the steps outside read from it. Its connections are combined: one per input or output, however
   many steps inside use it. Drag the folded node to move all its steps.
 - It sums up its steps: how many, what the last run did in them (running, failed, done), and
-  how many errors and warnings the workflow check found on them.
+  how many errors and warnings the workflow check found on them. Click those counts to open the
+  check at the group's findings; a group's frame shows them next to its name too.
 - **Step in** (or a double-click on the folded node) shows only the group's steps, with a
   breadcrumb at the top left and, faded, the nodes outside the group that they connect to.
   Edit them as anywhere else: settings, connections, adding steps (a step added while stepped
@@ -239,6 +240,18 @@ carries a red (problem) or yellow (warning) mark.
   server allows.
 
 **Check again** asks the server again, for example after starting Docker.
+
+A large workflow can have many findings, often the same kind on different steps. Above five,
+the list comes in sections, each with its number of errors and warnings; click one to see its
+findings:
+
+- **By kind**: "Inputs to connect", "Not connected", "Connections made in code", and so on.
+- **By group**: the findings on each group's steps (its subworkflow), then those on steps in
+  no group or about the whole workflow.
+
+Each group's frame and folded node shows how many errors and warnings its steps have; a click
+on them opens the check at that group. What an import couldn't do as written is listed under
+**Import notes**.
 
 ## Undo, copy and paste, shortcuts
 

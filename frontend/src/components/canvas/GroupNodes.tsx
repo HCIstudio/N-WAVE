@@ -7,7 +7,7 @@
 
 import { Handle, type NodeProps, Position, useReactFlow } from "@xyflow/react";
 import clsx from "clsx";
-import { ArrowDownToDot, FoldVertical, Layers, Pencil, UnfoldVertical } from "lucide-react";
+import { AlertTriangle, ArrowDownToDot, FoldVertical, Layers, Pencil, UnfoldVertical, XCircle } from "lucide-react";
 import type React from "react";
 import { createContext, useContext } from "react";
 import type { GroupNodeData } from "../../canvas/canvasViews";
@@ -23,6 +23,8 @@ export interface GroupActions {
   fold: (group: string, folded: boolean) => void;
   /** Shows only the group's steps, to see and edit them. */
   stepIn: (group: string) => void;
+  /** Opens the workflow check at the group's findings. */
+  showProblems: (group: string) => void;
   /** Whether the workflow can be changed (not while it runs). */
   editable: boolean;
 }
@@ -32,6 +34,7 @@ export const GroupActionsContext = createContext<GroupActions>({
   ungroup: () => {},
   fold: () => {},
   stepIn: () => {},
+  showProblems: () => {},
   editable: false,
 });
 
@@ -39,9 +42,56 @@ export { GROUP_COLORS, groupColor } from "../../groups/groupColors";
 
 const stepCount = (steps: string[]) => `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/**
+ * What the workflow check found on a group's steps (#321): its errors and
+ * warnings, a button that opens the check at the group's findings. Nothing
+ * when it found nothing.
+ */
+const GroupProblems: React.FC<{ group: string; title: string; members: string[]; tone: "frame" | "fold" }> = ({
+  group,
+  title,
+  members,
+  tone,
+}) => {
+  const problems = useContext(NodeProblemsContext);
+  const { showProblems } = useContext(GroupActionsContext);
+  const found = members.flatMap((id) => problems[id] ?? []);
+  if (found.length === 0) return null;
+  const errors = found.filter((problem) => problem.level === "error").length;
+  const warnings = found.length - errors;
+  const summary = [errors > 0 && plural(errors, "error"), warnings > 0 && plural(warnings, "warning")].filter(Boolean).join(", ");
+  return (
+    <button
+      type="button"
+      onClick={() => showProblems(group)}
+      aria-label={`${summary} in group “${title}”: show them`}
+      title="Show them in the workflow check"
+      className={clsx(
+        "group-problems nodrag flex items-center gap-1.5 rounded-sm px-1 font-medium",
+        tone === "frame" ? "hover:bg-white/10" : "hover:bg-gray-100",
+      )}
+    >
+      {errors > 0 && (
+        <span className="flex items-center gap-0.5 text-red-600">
+          <XCircle className="h-3 w-3" aria-hidden />
+          {errors}
+        </span>
+      )}
+      {warnings > 0 && (
+        <span className="flex items-center gap-0.5 text-yellow-600">
+          <AlertTriangle className="h-3 w-3" aria-hidden />
+          {warnings}
+        </span>
+      )}
+    </button>
+  );
+};
+
 /** The frame around a group's steps; only its header takes clicks. */
 export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, positionAbsoluteY, width, height }) => {
-  const { group, title, steps, color } = data as GroupNodeData;
+  const { group, title, steps, members, color } = data as GroupNodeData;
   const actions = useContext(GroupActionsContext);
   const { fitBounds } = useReactFlow();
   const hue = groupColor(color ?? 0);
@@ -74,6 +124,7 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
           {title}
         </button>
         <span className="text-text-light">{stepCount(steps)}</span>
+        <GroupProblems group={group} title={title} members={members ?? []} tone="frame" />
         <button
           type="button"
           onClick={() => actions.fold(group, true)}
@@ -120,10 +171,6 @@ export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
   const actions = useContext(GroupActionsContext);
   const hue = groupColor(color ?? 0);
   const run = useFoldRun(members);
-  const problems = useContext(NodeProblemsContext);
-  const found = members.flatMap((id) => problems[id] ?? []);
-  const errors = found.filter((problem) => problem.level === "error").length;
-  const warnings = found.length - errors;
   const status = run.failed
     ? `${run.failed} failed`
     : run.running
@@ -164,6 +211,7 @@ export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
           <span className="truncate text-xs font-semibold" title={`Subworkflow ${group} in the code`}>
             {title}
           </span>
+          <GroupProblems group={group} title={title} members={members} tone="fold" />
           <button
             type="button"
             onClick={() => actions.fold(group, false)}
@@ -177,10 +225,6 @@ export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
         <p className="flex flex-wrap gap-x-1.5 px-2 text-[10px] text-gray-600">
           <span title={steps.join(", ")}>{stepCount(steps)}</span>
           {status && <span className={clsx("font-medium", run.failed > 0 && "text-red-700")}>· {status}</span>}
-          {errors > 0 && <span className="font-medium text-red-700">· {errors} {errors === 1 ? "error" : "errors"}</span>}
-          {warnings > 0 && (
-            <span className="font-medium text-yellow-700">· {warnings} {warnings === 1 ? "warning" : "warnings"}</span>
-          )}
         </p>
         <div className="relative mt-1 grow" style={{ minHeight: rows * 22 }}>
           {takes.map((take, index) => (
