@@ -69,6 +69,7 @@ import {
   type Statement,
   type TopLevelItem,
 } from "./nextflowSource";
+import { gatherCollectors } from "./collectors";
 import { autoLayoutBranches } from "./autoLayout";
 import { createProjectReader, namesCalledIn, readNotes } from "./projectReader";
 import type { FileContent } from "../../utils/fileContent";
@@ -836,12 +837,20 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   const sections = entrySections && { ...entrySections, main: hoistStepCalls(joinOutputReferences(entrySections.main), (name) => processes.has(name) || includes.has(name) || namedWorkflows.has(name)) };
   // Pipes through the workflow's steps, as the calls they make (`a | A | B` → `A(a)`, `B(A.out)`).
   const isStepName = (name: string) => processes.has(name) || includes.has(name) || namedWorkflows.has(name);
-  const statements: Statement[] = (sections ? splitWorkflowStatements(sections.main) : []).flatMap((statement) => {
-    const calls = expandPipe(statement.text, isStepName);
-    return calls
-      ? calls.map((text, index) => ({ ...statement, text, comments: index === 0 ? statement.comments : [], blankBefore: index === 0 ? statement.blankBefore : false }))
-      : [statement];
-  });
+  const statements: Statement[] = gatherCollectors(
+    (sections ? splitWorkflowStatements(sections.main) : []).flatMap((statement) => {
+      const calls = expandPipe(statement.text, isStepName);
+      return calls
+        ? calls.map((text, index) => ({ ...statement, text, comments: index === 0 ? statement.comments : [], blankBefore: index === 0 ? statement.blankBefore : false }))
+        : [statement];
+    }),
+    // N-WAVE's own inputs stay as they are.
+    (text) => {
+      const empty = text.trim().match(/^ch_(\w+) = channel\.empty\(\)$/);
+      if (empty) return stringList(params.get(empty[1]) ?? "") !== null;
+      return /^ch_\w+ = channel\.(?:fromList\(params\.|fromPath\(params\.|of\(nwaveInputFile\()/.test(text.trim());
+    },
+  );
   for (const placement of ["publish", "onComplete", "onError"] as const) {
     const code = dedent(sections?.[placement] ?? "").trim();
     if (code) kept.push({ placement, start: entry?.start ?? 0, text: code });
@@ -1007,6 +1016,22 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     // Outputs: what later code reads, and channels named like N-WAVE's (`ch_…`).
     const isOutput = (name: string) => readLater.has(name) || name.startsWith("ch_");
     const isParameter = closureParameterAt(masked());
+    // A collected channel, `v = v.mix(…)`: it reads v as it was before (where its first setting starts).
+    const collected = new Set(group.flatMap((statement) => (statement.collects ? [statement.collects] : [])));
+    const readsBefore = (() => {
+      const current = masked();
+      const before = new Map<string, (at: number) => boolean>();
+      for (const name of collected) {
+        if (!defines.has(name) || (!sources.has(name) && !branchSources.has(name))) continue;
+        const first = new RegExp(`(?:^|\\n)[ \\t]*(?:def\\s+)?${name}\\s*=(?!=)\\s*`).exec(current);
+        if (!first) continue;
+        const set = first.index + first[0].search(/\w/);
+        const end = first.index + first[0].length;
+        const own = new RegExp(`^${name}(?!\\w)`).test(current.slice(end));
+        before.set(name, (at) => at < set || (own && at === end));
+      }
+      return before;
+    })();
     replaceAll(/(?<![.\w])([A-Za-z_]\w*)(?![\w(])/g, (match) => {
       const name = match[1];
       // `key: value` in a map or named argument, or a `branch` label: the key is not the variable.
@@ -1015,12 +1040,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       if (/^[ \t]*:(?!:)/.test(current.slice(at + name.length)) && /(?:[[(,]|^|\n)\s*$/.test(current.slice(0, at))) return null;
       // A closure's own parameter of that name.
       if (isParameter(name, at)) return null;
-      if (defines.has(name)) return isOutput(name) ? `output.${name}` : `local.${name}`;
+      if (defines.has(name) && !readsBefore.get(name)?.(at)) return isOutput(name) ? `output.${name}` : `local.${name}`;
       // A channel a branch set: from each arm (and from before it, where an arm left it).
       const references = branchSources.get(name)?.map((source) => ({ ...source, via: source.via ?? name })) ?? (sources.has(name) ? [sources.get(name) as Source] : []);
       if (references.length === 0) return null;
-      inputs.set(name, references);
-      return `input.${name}`;
+      // Read before the block sets it again: the input is what it was before (ports have names of their own).
+      const port = defines.has(name) ? `${name}_before` : name;
+      inputs.set(port, references);
+      return `input.${port}`;
     });
     const outputs = [...defines].filter(isOutput);
     // Named like the export names it in the layout line: its first output, else its label.
@@ -1738,7 +1765,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       for (const [name, source] of before) sources.set(name, source);
       branchSources.clear();
       for (const [name, list] of beforeMulti) branchSources.set(name, list);
-      walk(body.trim() ? splitWorkflowStatements(body) : [], { id: node.id, arm }, readsAfter);
+      walk(body.trim() ? gatherCollectors(splitWorkflowStatements(body)) : [], { id: node.id, arm }, readsAfter);
       for (const name of new Set([...sources.keys(), ...branchSources.keys(), ...before.keys(), ...beforeMulti.keys()])) {
         const now = currentSources(name);
         const was = beforeMulti.get(name) ?? (before.has(name) ? [before.get(name) as Source] : []);
