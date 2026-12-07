@@ -159,9 +159,16 @@ const sizeOf = (node: Node) => ({
 const stepLabels = (members: Node[]) => members.map((member) => String((member.data as { label?: unknown }).label || member.type));
 
 /** A frame behind each group's steps, with its name; only of the groups in `shown`, when given. */
-export const groupFrames = (nodes: Node[], shown?: (group: string) => boolean): Node<GroupNodeData>[] =>
-  [...groupsOf(nodes)].flatMap(([group, members], index) => {
+export const groupFrames = (
+  nodes: Node[],
+  shown?: (group: string) => boolean,
+  /** Steps not drawn (hidden channel code): the frame is around the others. */
+  skip?: Set<string>,
+): Node<GroupNodeData>[] =>
+  [...groupsOf(nodes)].flatMap(([group, all], index) => {
     if (shown && !shown(group)) return [];
+    const members = skip?.size ? all.filter((member) => !skip.has(member.id)) : all;
+    if (members.length === 0) return [];
     const padding = 20;
     const header = 30;
     const left = Math.min(...members.map((member) => member.position.x)) - padding;
@@ -304,4 +311,100 @@ export const conditionalEdge = (edge: Edge, nodes: Node[]): Edge => {
     style: { ...(edge.style ?? {}), stroke: armStyle(when.arm).line, strokeDasharray: "6 3" },
     data: { ...(edge.data ?? {}), whenLabel: `Only in the arm ${title}` },
   };
+};
+
+/** Channel code: what hiding it (#315) leaves out of the canvas. */
+export const isChannelCode = (node: Pick<Node, "type">): boolean => node.type === "channelOperator";
+
+/** What a connection through hidden channel code stands for. */
+export interface ThroughData extends Record<string, unknown> {
+  kind: "through";
+  label: string;
+  /** The channel code it goes through: ids and labels, in order. */
+  via: Array<{ id: string; label: string }>;
+}
+
+/**
+ * Channel code hidden (#315): its nodes, and one dashed connection from each
+ * step to each step its data reaches through them (and through connections
+ * made in code), listing the channel code it goes through. The code doesn't
+ * change: only what the canvas draws.
+ */
+export const throughChannelCode = (
+  nodes: Node[],
+  edges: Edge[],
+  connections: CodeConnection[] = [],
+): { hidden: Set<string>; edges: Edge<ThroughData>[] } => {
+  const hidden = new Set(nodes.filter(isChannelCode).map((node) => node.id));
+  if (hidden.size === 0) return { hidden, edges: [] };
+  const labels = new Map(nodes.map((node) => [node.id, String((node.data as { label?: unknown }).label || node.type)]));
+  type Link = {
+    source: string;
+    target: string;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+    kind: "edge" | CodeConnection["kind"];
+  };
+  const links: Link[] = [
+    ...edges.map((edge) => ({
+      source: edge.source,
+      target: edge.target,
+      sourceHandle: edge.sourceHandle,
+      targetHandle: edge.targetHandle,
+      kind: "edge" as const,
+    })),
+    ...connections.map((connection) => ({ source: connection.from, target: connection.to, kind: connection.kind })),
+  ];
+  const next = new Map<string, Link[]>();
+  for (const link of links) next.set(link.source, [...(next.get(link.source) ?? []), link]);
+  // Through code, data goes from what it reads to its outputs, and from its
+  // inputs to the steps it calls; that it reads one step and calls another
+  // doesn't say the first one's data reaches the second.
+  const passes = (entered: Link["kind"], leaving: Link["kind"]) => !(entered === "reads" && leaving === "calls");
+
+  const derived = new Map<string, Edge<ThroughData>>();
+  for (const start of nodes) {
+    if (hidden.has(start.id)) continue;
+    for (const first of next.get(start.id) ?? []) {
+      if (!hidden.has(first.target)) continue;
+      // Through hidden nodes only, to the first visible ones; how it got there, to list it.
+      const before = new Map<string, string | null>([[`${first.target}|${first.kind}`, null]]);
+      const queue: Array<{ id: string; entered: Link["kind"] }> = [{ id: first.target, entered: first.kind }];
+      while (queue.length > 0) {
+        const { id: current, entered } = queue.shift() as { id: string; entered: Link["kind"] };
+        const here = `${current}|${entered}`;
+        for (const link of next.get(current) ?? []) {
+          if (!passes(entered, link.kind)) continue;
+          if (hidden.has(link.target)) {
+            const key = `${link.target}|${link.kind}`;
+            if (before.has(key)) continue;
+            before.set(key, here);
+            queue.push({ id: link.target, entered: link.kind });
+          } else if (link.target !== start.id) {
+            const id = `through:${start.id}|${first.sourceHandle ?? ""}->${link.target}|${link.targetHandle ?? ""}`;
+            if (derived.has(id)) continue;
+            const via: string[] = [];
+            for (let at: string | null = here; at; at = before.get(at) ?? null) via.unshift(at.split("|")[0]);
+            derived.set(id, {
+              id,
+              source: start.id,
+              target: link.target,
+              sourceHandle: first.sourceHandle ?? null,
+              targetHandle: link.targetHandle ?? null,
+              type: "derived",
+              deletable: false,
+              selectable: false,
+              focusable: false,
+              data: {
+                kind: "through",
+                label: "Through channel code",
+                via: [...new Set(via)].map((node) => ({ id: node, label: labels.get(node) ?? node })),
+              },
+            });
+          }
+        }
+      }
+    }
+  }
+  return { hidden, edges: [...derived.values()] };
 };

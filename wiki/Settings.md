@@ -74,6 +74,7 @@ everyone using this N-WAVE and are saved as soon as you change one (no **Save** 
 | Connection hints | `connectionHints` | Inputs don't light up while dragging a connection, and connections that don't fit get no warning. |
 | Minimap | `minimap` | No minimap of the whole workflow at the bottom left of the canvas. |
 | Groups and folding | `groups` | Groups are drawn as their steps: no frames, nothing [folded](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in), no **Group into subworkflow…**, and no **Group subworkflows** option on import. An open workflow with groups is laid out again in full, as one flat workflow. The groups stay in the workflow and its code: switched on again, they come back, laid out with each group's steps together. |
+| Hiding channel code | `hideChannelCode` | No **Channel code: shown / hidden** at the top left of the canvas: channel code is always drawn ([Hiding channel code](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code)). |
 | Failure explanations | `failureExplanations` | A failed run shows its log, without an explanation in plain language. |
 | Glossary and Help | `glossary` | No ⓘ term explanations, and no Help button or page. |
 | Templates and built-in examples | `templates` | **New Workflow** starts an empty workflow, and the built-in demos and the tutorial are hidden. Their links still open. |
@@ -167,6 +168,7 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `group.unfolded` | Groups were unfolded | `groups` (how many, or `all`) |
 | `group.steppedIn` | Stepped into a group, to see only its steps | — |
 | `group.steppedOut` | Stepped out of a group | — |
+| `canvas.channelCodeHidden`, `canvas.channelCodeShown` | [Channel code](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code) was hidden on the canvas, or shown again | — |
 | `nested.opened` | The steps inside a subworkflow or pipeline node were opened | `nodeId` (from the canvas) or `step` (from inside), `depth` |
 | `help.opened`, `glossary.opened`, `code.opened` | Help, a glossary explanation (`term`) or a node's Code tab (`nodeId`) was opened | |
 | `undo`, `redo` | Undo or redo | |

@@ -52,6 +52,8 @@ export interface Features {
   minimap: boolean;
   /** Groups of steps on the canvas: their frames, folding and Step in (#313, #314). */
   groups: boolean;
+  /** Channel code shown or hidden on the canvas (#315). */
+  hideChannelCode: boolean;
   workflowCheck: WorkflowCheckMode;
   failureExplanations: boolean;
   glossary: boolean;
@@ -78,6 +80,7 @@ export const DEFAULT_FEATURES: Features = {
   connectionHints: true,
   minimap: true,
   groups: true,
+  hideChannelCode: true,
   workflowCheck: "block",
   failureExplanations: true,
   glossary: true,

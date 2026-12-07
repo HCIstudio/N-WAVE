@@ -9,8 +9,12 @@ import {
   getBezierPath,
 } from "@xyflow/react";
 import type React from "react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { armStyle } from "../../branches/armStyles";
+import type { ThroughData } from "../../canvas/canvasViews";
+
+/** Shows the channel code a dashed connection goes through (#315): channel code shown again, there. */
+export const ShowChannelCodeContext = createContext<(nodeId: string) => void>(() => {});
 
 const DerivedEdge: React.FC<EdgeProps> = ({
   sourceX,
@@ -23,6 +27,8 @@ const DerivedEdge: React.FC<EdgeProps> = ({
   data,
 }) => {
   const [hovered, setHovered] = useState(false);
+  const [open, setOpen] = useState(false);
+  const showChannelCode = useContext(ShowChannelCodeContext);
   const [path, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -43,6 +49,10 @@ const DerivedEdge: React.FC<EdgeProps> = ({
     <g
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      // Through hidden channel code: a click lists it.
+      onClick={kind === "through" ? () => setOpen((shown) => !shown) : undefined}
+      // React Flow takes clicks off lines that can't be selected: this one lists what it goes through.
+      style={kind === "through" ? { cursor: "pointer", pointerEvents: "stroke" } : undefined}
       data-derived={kind === "branch" || kind === "branch-params" ? kind : inCode ? "code" : "through"}
     >
       <path d={path} fill="none" stroke="transparent" strokeWidth={16} />
@@ -55,7 +65,51 @@ const DerivedEdge: React.FC<EdgeProps> = ({
           strokeWidth: kind === "branch" ? 2 : 1.5,
         }}
       />
-      {hovered && label && (
+      {open && kind === "through" && (
+        <EdgeLabelRenderer>
+          <div
+            role="dialog"
+            aria-label="Through channel code"
+            style={{
+              position: "absolute",
+              transform: `translate(-50%, -100%) translate(${labelX}px,${labelY - 6}px)`,
+              pointerEvents: "all",
+              zIndex: 1002,
+            }}
+            className="nodrag nopan w-64 rounded-md border border-panel-border bg-panel-background p-2 text-xs text-text shadow-lg"
+          >
+            <p className="font-medium">Through channel code</p>
+            <ol className="my-1 list-inside list-decimal text-text-light">
+              {(data as ThroughData).via.map((item) => (
+                <li key={item.id} className="truncate">
+                  {item.label}
+                </li>
+              ))}
+            </ol>
+            <div className="flex justify-end gap-1">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-sm px-2 py-0.5 text-text-light hover:bg-accent hover:text-text"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  const first = (data as ThroughData).via[0];
+                  if (first) showChannelCode(first.id);
+                }}
+                className="rounded-sm border border-panel-border px-2 py-0.5 hover:bg-accent"
+              >
+                Show channel code
+              </button>
+            </div>
+          </div>
+        </EdgeLabelRenderer>
+      )}
+      {hovered && !open && label && (
         <EdgeLabelRenderer>
           <div
             role="note"
