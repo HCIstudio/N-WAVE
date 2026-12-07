@@ -8,12 +8,13 @@ const packageVersion = (): string =>
 
 describe("roadmap", () => {
   it("is up to date with the current minor version", () => {
-    // Fails on every minor release until roadmap.ts is updated: mark the new version
-    // released and set ROADMAP_UPDATED_FOR to it.
+    // Fails on every minor version until roadmap.ts is updated: set ROADMAP_UPDATED_FOR to it,
+    // mark the version before released and this one in progress (its features ship as patches).
     const current = minorVersion(packageVersion());
     expect(ROADMAP_UPDATED_FOR, "update frontend/src/roadmap/roadmap.ts for this release").toBe(current);
-    const release = RELEASES.find((entry) => entry.version === current);
-    expect(release?.status, `v${current} in the roadmap`).toBe("released");
+    const index = RELEASES.findIndex((entry) => entry.version === current);
+    expect(RELEASES[index]?.status, `v${current} in the roadmap`).not.toBe("planned");
+    expect(RELEASES.slice(0, index).every((entry) => entry.status === "released"), "the versions before it").toBe(true);
   });
 
   it("lists the releases in order: released, then at most one in progress, then planned", () => {
