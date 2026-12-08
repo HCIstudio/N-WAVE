@@ -290,7 +290,7 @@ or has an issue that is explicitly moved to a later release.
 
 - [ ] **nf-core pipelines as a whole project**: rnaseq, chipseq, atacseq and sarek (from their
       release zips) import with **Group subworkflows** on and off. On, each subworkflow is a
-      group, folded when the pipeline has more than 60 steps; off, one flat workflow. Each
+      group, opened unfolded with channel code hidden; off, one flat workflow. Each
       opens in seconds, no nodes overlap, connections are short, and the export passes
       `nextflow lint` as far as it did in v1.7. A smaller one runs on its test profile.
 - [ ] **Folding** ([#313](https://github.com/HCIstudio/N-WAVE/issues/313)): fold and unfold a

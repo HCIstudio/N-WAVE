@@ -320,6 +320,12 @@ export const conditionalEdge = (edge: Edge, nodes: Node[]): Edge => {
   };
 };
 
+/**
+ * Above this many steps, a workflow is large: its channel code is hidden until
+ * shown (#315), so its tools and how they connect stand out.
+ */
+export const LARGE_WORKFLOW_STEPS = 60;
+
 /** Channel code: what hiding it (#315) leaves out of the canvas. */
 export const isChannelCode = (node: Pick<Node, "type">): boolean => node.type === "channelOperator";
 

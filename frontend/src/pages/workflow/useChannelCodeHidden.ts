@@ -1,34 +1,36 @@
 // Whether the canvas hides channel code (#315), remembered per workflow in
-// this browser. Off (shown) by default; without browser storage, it is only
-// kept while the page is open.
+// this browser. By default shown, and hidden in a large workflow; without
+// browser storage, a choice is only kept while the page is open.
 
 import { useCallback, useEffect, useState } from "react";
 
 const keyOf = (workflowId: string | undefined) => `nwave.hideChannelCode.${workflowId ?? "new"}`;
 
-const read = (workflowId: string | undefined): boolean => {
+/** The choice made for the workflow, if any. */
+const read = (workflowId: string | undefined): boolean | null => {
   try {
-    return window.localStorage.getItem(keyOf(workflowId)) === "true";
+    const saved = window.localStorage.getItem(keyOf(workflowId));
+    return saved === "true" ? true : saved === "false" ? false : null;
   } catch {
-    return false;
+    return null;
   }
 };
 
-export const useChannelCodeHidden = (workflowId: string | undefined) => {
-  const [hidden, setHiddenState] = useState(() => read(workflowId));
+/** `large`: the workflow is large (canvasViews.ts LARGE_WORKFLOW_STEPS), and hides its channel code until shown. */
+export const useChannelCodeHidden = (workflowId: string | undefined, large: boolean) => {
+  const [choice, setChoice] = useState(() => read(workflowId));
   // Another workflow opened in the same page: its own choice.
-  useEffect(() => setHiddenState(read(workflowId)), [workflowId]);
+  useEffect(() => setChoice(read(workflowId)), [workflowId]);
   const setHidden = useCallback(
     (next: boolean) => {
-      setHiddenState(next);
+      setChoice(next);
       try {
-        if (next) window.localStorage.setItem(keyOf(workflowId), "true");
-        else window.localStorage.removeItem(keyOf(workflowId));
+        window.localStorage.setItem(keyOf(workflowId), String(next));
       } catch {
         // Not remembered: still hidden or shown while the page is open.
       }
     },
     [workflowId],
   );
-  return [hidden, setHidden] as const;
+  return [choice ?? large, setHidden] as const;
 };

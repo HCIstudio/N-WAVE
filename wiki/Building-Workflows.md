@@ -91,7 +91,8 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 Channel code (the nodes that reshape channels between steps: `map`, `mix`, `join`,
 `Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. The **Channel
 code** switch, at the top left of the canvas, hides it when switched off, to see how the tools
-connect:
+connect. A workflow with more than 60 steps opens with it off; the switch is remembered per
+workflow.
 
 - Hidden, the canvas draws the steps only. A step whose data reaches another through channel
   code is connected to it straight, by a grey dotted line **through channel code**.

@@ -26,7 +26,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { NodeData, PortData } from "../../components/nodes/BaseNode";
 import { generateOperatorCode } from "../../generators/core/templateEngine";
 import { parseLayoutComment, type LayoutEntry } from "../../generators/core/layoutComment";
-import { groupOf, groupsOf, isGroupable } from "../../groups/groups";
+import { groupOf, groupsOf } from "../../groups/groups";
 import { groupColorsOf } from "../../groups/groupColors";
 import { inlineGroups, withoutGroupSelectors } from "../../groups/inlineGroups";
 import { expandWorkflows } from "./expandWorkflows";
@@ -669,15 +669,9 @@ export interface ImportOptions {
   config?: string;
   /** The project's input files (its inputs/ folder) by name: File Input and Samplesheet nodes get them back. */
   inputs?: Record<string, FileContent>;
-  /**
-   * Each subworkflow's steps in a group (default; a large pipeline's groups
-   * folded, #313). Off: the steps without groups, as one flat workflow.
-   */
+  /** Each subworkflow's steps in a group (default). Off: the steps without groups, as one flat workflow. */
   groupSubworkflows?: boolean;
 }
-
-/** Above this many steps, an imported pipeline opens with its groups folded. */
-export const FOLD_ABOVE_STEPS = 60;
 
 export const importNextflowScript = (original: string, options: ImportOptions = {}): ImportedCanvas => {
   // Groups N-WAVE wrote (#221): their steps back in the workflow, as nodes of their own.
@@ -1895,10 +1889,6 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   }
   if (layout.size === 0 || nodes.some((node) => !layout.has(keyOf(node)))) {
     autoLayoutBranches(nodes, edges, new Set(nodes.filter((node) => layout.has(keyOf(node))).map((node) => node.id)));
-  }
-  // A large pipeline opens with its groups folded: each subworkflow one node (#313).
-  if (grouping && nodes.filter(isGroupable).length > FOLD_ABOVE_STEPS) {
-    for (const node of nodes) if (groupOf(node)) node.data = { ...node.data, groupFolded: true };
   }
   if (!entry) warnings.push("No workflow block was found, so connections could not be read.");
   if (approximatedChannels.size > 0) {

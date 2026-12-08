@@ -250,6 +250,10 @@
 }
 .canvas-zoom[data-zoom="far"] .react-flow__edge path {
   stroke-opacity: 0.35;
+  /* Too small to see this far out, and slow to draw: hundreds of long dashed
+     lines take the browser seconds after each change of a large pipeline. */
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow and the edges set the dashes on each path. */
+  stroke-dasharray: none !important;
 }
 .canvas-zoom[data-zoom="far"] .react-flow__node-branchLane header,
 .canvas-zoom[data-zoom="far"] .group-frame-edit {

@@ -501,8 +501,8 @@ const LARGE: CourseStep[] = [
       <>
         Folded, the group is one stacked node, like an nf-core subworkflow: <strong>Step in</strong> shows its steps,{" "}
         <strong>Unfold</strong> draws them again. Folding changes only the canvas, never the code. An imported pipeline
-        comes in with its subworkflows as groups (the import&apos;s <strong>Group subworkflows</strong> option), folded
-        when it has more than 60 steps.
+        comes in with its subworkflows as groups (the import&apos;s <strong>Group subworkflows</strong> option), each
+        one ready to fold.
       </>
     ),
   },
