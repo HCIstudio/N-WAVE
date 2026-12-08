@@ -220,7 +220,7 @@ export const RELEASES: RoadmapRelease[] = [
       { title: "Find a step on the canvas", issue: 316, status: "released" },
       { title: "Highlight what a step depends on and affects", issue: 317, status: "released" },
       { title: "Group colors, saved and chosen by the author", issue: 318, status: "released" },
-      { title: "A tighter layout for imported pipelines", issue: 319 },
+      { title: "A tighter layout for imported pipelines", issue: 319, status: "released" },
       { title: "A channel collected line by line imports as one node", issue: 320 },
       { title: "The workflow check grouped by kind and subworkflow", issue: 321 },
       { title: "A course for its features", issue: 322 },

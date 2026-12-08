@@ -3,11 +3,15 @@
 // them. A group's steps are placed together, as one block in the columns
 // around them, so its frame holds only its own steps. A column much taller
 // than the others goes on in the next one, and a long pipeline's columns go
-// on in bands, one below the other. Nodes that already have a
+// on in bands, one below the other (as many as make the layout closest to a
+// screen's shape). An input goes in the column before the step that reads it,
+// a step on the longest chain lines up with the one before it, and then each
+// node moves left as far as what feeds it allows, so a column's narrow nodes
+// don't keep the width of its widest one. Nodes that already have a
 // place keep it, and the others fill in by depth; notes go above.
 
 import type { Edge, Node } from "@xyflow/react";
-import { branchChain } from "../../branches/branches";
+import { branchChain, branchConditions } from "../../branches/branches";
 import { groupOf as groupOfStep } from "../../groups/groups";
 
 const GAP_X = 100;
@@ -34,13 +38,33 @@ interface Box {
   arm: string;
 }
 
-/** A node's size before it is drawn: as BaseNode sizes it from its ports and label. */
+/**
+ * A node's size before it is drawn: as BaseNode sizes it from its ports and
+ * text. Its lines of text don't wrap, so the longest sets the width: the label
+ * (12px), the subtitle (10px, an operator's chain) and the note (8px).
+ */
 export const estimatedSize = (node: Node): { width: number; height: number } => {
-  const data = node.data as { inputs?: unknown[]; outputs?: unknown[]; label?: unknown };
+  // A Branch (BranchNode) is 256 wide, with a line per arm that wraps its condition.
+  if (node.type === "branch") {
+    const lines = [...branchConditions(node), ""].map((condition) => Math.max(1, Math.ceil(condition.length / 26)));
+    return { width: 256, height: 80 + lines.reduce((sum, count) => sum + count * 17 + 10, 0) };
+  }
+  const data = node.data as {
+    inputs?: unknown[];
+    outputs?: unknown[];
+    label?: unknown;
+    subtitle?: unknown;
+    note?: unknown;
+  };
   const ports = Math.max(data.inputs?.length ?? 0, data.outputs?.length ?? 0);
-  const label = String(data.label ?? "").length;
+  const length = (text: unknown) => (typeof text === "string" ? text.length : 0);
+  const text = Math.max(
+    length(data.label) * 8 + 60,
+    length(data.subtitle) * 5.2 + 30,
+    length(data.note) * 4.2 + 30,
+  );
   return {
-    width: Math.min(340, Math.max(170, label * 8 + 60)),
+    width: Math.min(1200, Math.max(170, Math.ceil(text))),
     height: Math.max(100, 56 + ports * 32) + 30,
   };
 };
@@ -78,12 +102,33 @@ const placeBoxes = (
     rank.set(id, value);
     return value;
   };
+  for (const box of boxes) depth(box.id, new Set());
+  // What nothing feeds (a channel factory, the parameters) goes just before the first step that reads it,
+  // not at the start: its connections stay short.
+  const outgoing = new Map<string, string[]>();
+  for (const [from, to] of links) {
+    if (from === to || !ids.has(from) || !ids.has(to)) continue;
+    outgoing.set(from, [...(outgoing.get(from) ?? []), to]);
+  }
+  for (const box of boxes) {
+    const readers = outgoing.get(box.id) ?? [];
+    if ((incoming.get(box.id) ?? []).length > 0 || readers.length === 0) continue;
+    rank.set(box.id, Math.max(0, Math.min(...readers.map((reader) => rank.get(reader) ?? 0)) - 1));
+  }
   const columns: Box[][] = [];
   for (const box of boxes) {
-    const at = depth(box.id, new Set());
+    const at = rank.get(box.id) ?? 0;
     columns[at] = [...(columns[at] ?? []), box];
   }
 
+  // The main path: the longest chain of boxes, from its end back; it runs in one line, at the top.
+  const main = new Set<string>();
+  let end = boxes.reduce<Box | null>((best, box) => (!best || (rank.get(box.id) ?? 0) > (rank.get(best.id) ?? 0) ? box : best), null)?.id;
+  while (end !== undefined) {
+    main.add(end);
+    const before = (rank.get(end) ?? 0) - 1;
+    end = (incoming.get(end) ?? []).find((source) => rank.get(source) === before && !main.has(source));
+  }
   const placed = new Map<string, { x: number; y: number }>();
   const centre = new Map<string, number>();
   // Each column as drawn (a wrapped one is several): where it starts, how wide and tall it is.
@@ -93,6 +138,10 @@ const placeBoxes = (
     if (!column) continue;
     // Next to what feeds it: by the middle of its inputs, in code order where nothing does.
     const key = (box: Box) => {
+      // On the main path: in line with the step before it on the path.
+      const previous = main.has(box.id) ? (incoming.get(box.id) ?? []).find((source) => main.has(source)) : undefined;
+      const along = previous !== undefined ? centre.get(previous) : undefined;
+      if (along !== undefined) return along;
       const fed = (incoming.get(box.id) ?? []).map((source) => centre.get(source)).filter((value): value is number => value !== undefined);
       return fed.length ? fed.reduce((sum, value) => sum + value, 0) / fed.length : Number.POSITIVE_INFINITY;
     };
@@ -119,14 +168,40 @@ const placeBoxes = (
     }
     x += current.width + GAP_X;
   }
-  if (!bands || drawn.length < 2) return placed;
+  if (!bands || drawn.length < 2) {
+    compact(boxes, placed, incoming);
+    return placed;
+  }
 
-  // Much wider than tall: the columns go on in bands, one below the other, about as a screen is shaped.
+  // Much wider than tall: the columns go on in bands, one below the other, about as a screen is
+  // shaped. Of a few counts of bands, the one that takes the least room.
   const width = x - GAP_X;
   const height = Math.max(...drawn.map((column) => column.height));
-  const count = Math.round(Math.sqrt(width / (ASPECT * height)));
-  if (count < 2) return placed;
-  const target = width / count;
+  const guess = Math.round(Math.sqrt(width / (ASPECT * height)));
+  const unbanded = new Map(placed);
+  let best: { area: number; placed: Map<string, { x: number; y: number }> } | null = null;
+  for (let count = Math.max(1, guess - 1); count <= guess + 2; count += 1) {
+    const banded = inBands(boxes, drawn, unbanded, incoming, width / count);
+    const right = Math.max(...boxes.map((box) => (banded.get(box.id) as { x: number }).x + box.width));
+    const bottom = Math.max(...boxes.map((box) => (banded.get(box.id) as { y: number }).y + box.height));
+    const shape = right / bottom;
+    const area = right * bottom * (shape > 3.5 || shape < 0.8 ? 4 : 1);
+    if (!best || area < best.area) best = { area, placed: banded };
+  }
+  return (best as { placed: Map<string, { x: number; y: number }> }).placed;
+};
+
+/** The columns in bands about `target` wide, one below the other, each band packed on its own. */
+const inBands = (
+  boxes: Box[],
+  drawn: Array<{ x: number; width: number; height: number; ids: string[] }>,
+  unbanded: Map<string, { x: number; y: number }>,
+  incoming: Map<string, string[]>,
+  target: number,
+): Map<string, { x: number; y: number }> => {
+  const placed = new Map(unbanded);
+  const bandOf = new Map<string, number>();
+  let band = 0;
   let bandStart = 0;
   let bandTop = 0;
   let bandHeight = 0;
@@ -135,14 +210,73 @@ const placeBoxes = (
       bandTop += bandHeight + BAND_GAP;
       bandStart = column.x;
       bandHeight = 0;
+      band += 1;
     }
     bandHeight = Math.max(bandHeight, column.height);
     for (const id of column.ids) {
       const at = placed.get(id) as { x: number; y: number };
       placed.set(id, { x: at.x - bandStart, y: at.y + bandTop });
+      bandOf.set(id, band);
     }
   }
+  // What feeds a box from an earlier band doesn't hold it back.
+  for (let each = 0; each <= band; each += 1) {
+    const inBand = boxes.filter((box) => bandOf.get(box.id) === each);
+    const ids = new Set(inBand.map((box) => box.id));
+    const fed = new Map([...incoming].map(([id, sources]) => [id, sources.filter((source) => ids.has(source))]));
+    compact(inBand, placed, fed);
+  }
   return placed;
+};
+
+/**
+ * Moves each box left to the first free place after what feeds it, so a
+ * column's narrow boxes don't keep the width of its widest one. A box nothing
+ * feeds (an input) goes no further left than the other boxes feeding the same
+ * step, so it stays just before that step.
+ */
+const compact = (
+  boxes: Box[],
+  placed: Map<string, { x: number; y: number }>,
+  incoming: Map<string, string[]>,
+): void => {
+  const byId = new Map(boxes.map((box) => [box.id, box]));
+  const readers = new Map<string, string[]>();
+  for (const [to, sources] of incoming) for (const from of sources) readers.set(from, [...(readers.get(from) ?? []), to]);
+  const sorted = [...boxes].sort((left, right) => {
+    const a = placed.get(left.id) as { x: number; y: number };
+    const b = placed.get(right.id) as { x: number; y: number };
+    return a.x - b.x || a.y - b.y;
+  });
+  const moved = new Set<string>();
+  const done: Array<{ x: number; y: number; width: number; height: number }> = [];
+  for (const box of sorted) {
+    const at = placed.get(box.id) as { x: number; y: number };
+    let left = 0;
+    for (const source of incoming.get(box.id) ?? []) {
+      const from = placed.get(source);
+      const size = byId.get(source);
+      if (from && size && from.x < at.x) left = Math.max(left, from.x + size.width + GAP_X);
+    }
+    if ((incoming.get(box.id) ?? []).length === 0) {
+      for (const reader of readers.get(box.id) ?? []) {
+        for (const other of incoming.get(reader) ?? []) {
+          if (other !== box.id && moved.has(other)) left = Math.max(left, (placed.get(other) as { x: number }).x);
+        }
+      }
+      left = Math.min(left, at.x);
+    }
+    // Beside it: the boxes it would run into, with room between.
+    const beside = done.filter((other) => other.y < at.y + box.height + GAP_Y && at.y < other.y + other.height + GAP_Y);
+    const free = (x: number) => beside.every((other) => x + box.width + GAP_X <= other.x || other.x + other.width + GAP_X <= x);
+    const candidates = [left, ...beside.map((other) => other.x + other.width + GAP_X)]
+      .filter((x) => x >= left && x < at.x)
+      .sort((a, b) => a - b);
+    const x = candidates.find(free) ?? at.x;
+    placed.set(box.id, { x, y: at.y });
+    moved.add(box.id);
+    done.push({ x, y: at.y, width: box.width, height: box.height });
+  }
 };
 
 /** Fills in nodes among ones that have their place: by depth in 280px columns, in the next free 150px row. */
@@ -203,7 +337,7 @@ export const autoLayout = (
 
   // A column about as tall as the whole layout would be wide.
   const area = [...sizes.values()].reduce((sum, size) => sum + (size.width + GAP_X) * (size.height + GAP_Y), 0);
-  const tallest = Math.max(1400, Math.sqrt(area) * 0.8);
+  const tallest = Math.max(800, Math.sqrt(area) * 0.4);
 
   // What each node is inside, outermost first: its group, then the branch arms it is in.
   const chains = new Map(free.map((node) => [node.id, branchChain(node, nodes)]));
