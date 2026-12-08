@@ -242,7 +242,6 @@
   visibility: visible;
   position: relative;
   z-index: 1;
-  transform: scale(calc(0.9 / var(--canvas-zoom)));
   transform-origin: top left;
   background: rgba(17, 24, 39, 0.85);
   color: #fff;
@@ -265,10 +264,19 @@
   z-index: 2000 !important;
 }
 .canvas-zoom[data-zoom="far"] .group-frame-title {
-  transform: scale(calc(0.9 / var(--canvas-zoom)));
   transform-origin: top left;
   background: rgba(17, 24, 39, 0.85);
   font-size: 14px;
+}
+
+/* While the view pans or zooms (Canvas.tsx, Moving): solid lines, as dashes
+   are slow to draw again at each step of the movement. */
+.canvas-zoom[data-moving] .react-flow__edge path {
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow and the edges set the dashes on each path. */
+  stroke-dasharray: none !important;
+}
+.canvas-zoom[data-moving] .react-flow__node-branchLane > section {
+  border-style: solid;
 }
 
 /* What a tutorial step points at (TutorialCallout). */

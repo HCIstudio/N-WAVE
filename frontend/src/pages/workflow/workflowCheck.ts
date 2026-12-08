@@ -143,8 +143,9 @@ const checkNodes = (
     }
     // Code placed outside the workflow block (a function, `params.x = …`) is part of the script as it is.
     const placed = node.type === "channelOperator" && placementOf(node.data) !== null;
-    // Channel code that reads no channel runs as written (a check, a log message): nothing to connect.
-    const standalone = node.type === "channelOperator" && (node.data.inputs?.length ?? 0) === 0;
+    // Channel code or a step that reads no channel runs as written (a check, a log message,
+    // a subworkflow taking values only): nothing to connect.
+    const standalone = (node.type === "channelOperator" || node.type === "process") && (node.data.inputs?.length ?? 0) === 0;
     if (!connected && !placed && !standalone && node.type !== "parameters" && node.type !== "pipeline" && node.type !== "branch") {
       add(node, "unconnected", "warning", `“${label}” isn't connected to anything, so it won't take part in the run.`);
       continue;

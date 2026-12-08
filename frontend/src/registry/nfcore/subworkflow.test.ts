@@ -145,6 +145,26 @@ describe("generating nf-core subworkflow calls", () => {
     expect(generate(node(), [])).toBeNull();
   });
 
+  it("runs on its own when it takes values only", () => {
+    const validation = definitionFor("utils_nfvalidation_plugin");
+    const result = validation.generateNextflow?.({
+      node: { id: "validate", type: "process", position: { x: 0, y: 0 }, data: { ...validation.defaults } },
+      processName: "validate",
+      incomingEdges: [],
+      upstreamChannelName: "",
+      outputChannelName: null,
+      channelNameMap: new Map(),
+      outputDisplayCounter: 1,
+      outputNamingPattern: "",
+      workflowName: "wf",
+      date: "",
+      resolveChannelNameForEdge: () => null,
+      buildMixedChannelExpression: (names) => names[0],
+      sanitizeVarName: (name) => name,
+    });
+    expect(result?.processInvocations[0].split("\n")[0]).toMatch(/^ {4}VALIDATE\(false, '', '', '', false, ''\)$/);
+  });
+
   it("passes value settings as Groovy literals", () => {
     const quantify = definitionFor("quantify_pseudo_alignment");
     const result = quantify.generateNextflow?.({

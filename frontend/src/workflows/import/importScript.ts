@@ -546,29 +546,58 @@ const GLOBAL_NAMES = new Set([
   "true", "false", "null", "it", "in", "instanceof", "as", "new", "channel", "Channel", "file", "files",
 ]);
 
+/** The variables code declares with `def` outside its closures and blocks (`def String command = …`). */
+const topLevelDefs = (code: string): string[] => {
+  const names: string[] = [];
+  let depth = 0;
+  for (const line of maskSource(code).split("\n")) {
+    const declared = depth === 0 ? line.match(/^\s*def\s+(?:[A-Za-z_][\w.<>, ]*?\s+)?([A-Za-z_]\w*)\s*=(?!=)/) : null;
+    if (declared) names.push(declared[1]);
+    for (const char of line) depth += char === "{" ? 1 : char === "}" ? -1 : 0;
+  }
+  return names;
+};
+
 /**
  * nf-core value settings kept as code only where the code can be written back:
  * every variable it reads is one channel or value a single node of the import
  * makes, under that name. Others (a variable the import couldn't place) stay
  * a setting, as before.
  */
-const keepWritableExpressions = (nodes: Node<NodeData>[]) => {
+const keepWritableExpressions = (nodes: Node<NodeData>[]): string[] => {
+  // What the code of a workflow (a group's or the main one) makes: channels, `def`s.
+  // (Steps in an if/else arm are written in the main workflow, not their group's.)
+  // A name made twice anywhere is renamed when written: only one made once is read as it is.
   const made = new Map<string, number>();
+  const madeIn = new Map<string, string>();
+  const scopeOf = (node: Node<NodeData>) => (node.data.branch ? "" : (groupOf(node) ?? ""));
   for (const node of nodes) {
-    for (const output of node.data.outputs ?? []) made.set(output.name, (made.get(output.name) ?? 0) + 1);
+    const names = [...(node.data.outputs ?? []).map((output) => output.name), ...topLevelDefs(String(node.data.channelOperatorCode ?? ""))];
+    for (const name of names) {
+      made.set(name, (made.get(name) ?? 0) + 1);
+      madeIn.set(name, scopeOf(node));
+    }
   }
+  const notes: string[] = [];
   for (const node of nodes) {
     const expressions = node.data.nfcoreExpressions as string[] | undefined;
     if (!expressions) continue;
     const values = (node.data.nfcoreValues ?? {}) as Record<string, unknown>;
     const kept = expressions.filter((name) => {
       const code = maskSource(String(values[name] ?? ""));
-      return [...code.matchAll(/(?<![.\w$])([A-Za-z_]\w*)(?!\s*[:(\w])/g)].every(
-        (match) => GLOBAL_NAMES.has(match[1]) || made.get(match[1]) === 1,
+      const writable = [...code.matchAll(/(?<![.\w$])([A-Za-z_]\w*)(?!\s*[:(\w])/g)].every(
+        (match) => GLOBAL_NAMES.has(match[1]) || (made.get(match[1]) === 1 && madeIn.get(match[1]) === scopeOf(node)),
       );
+      if (!writable) {
+        notes.push(
+          `${String(node.data.label)}'s setting ${name} is \`${String(values[name]).slice(0, 80)}\` in the code: a variable set in several places or in another workflow, so it is kept as text. Check the setting.`,
+        );
+      }
+      return writable;
     });
     node.data = kept.length > 0 ? { ...node.data, nfcoreExpressions: kept } : (({ nfcoreExpressions: _, ...rest }) => rest as NodeData)(node.data);
   }
+  return notes;
 };
 
 /** A param value a Parameters node can hold: a number, a boolean or a plain string. */
@@ -1964,7 +1993,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     );
   }
 
-  keepWritableExpressions(nodes);
+  warnings.push(...keepWritableExpressions(nodes));
 
   const channels: ImportedCanvas["channels"] = {};
   for (const [name, source] of sources) channels[name] = [{ nodeId: source.nodeId, port: source.port }];

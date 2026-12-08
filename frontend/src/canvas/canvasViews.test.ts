@@ -96,6 +96,35 @@ describe("codeConnections", () => {
       expect(connectionsOf(fixture.nodes, fixture.edges)).toEqual([]);
     },
   );
+  it("finds none in a subworkflow that is one step: the steps and channels it names are its own", () => {
+    const script = [
+      "workflow BAM_STATS {",
+      "    take:",
+      "    ch_bam",
+      "    main:",
+      "    SORT(ch_bam)",
+      "}",
+      "workflow {",
+      "    ch_bam = SORT(channel.fromPath('*.bam'))",
+      "    BAM_STATS(ch_bam)",
+      "}",
+    ].join("\n");
+    const nodes = [
+      { id: "sort", type: "process", position: { x: 0, y: 0 }, data: {} },
+      { id: "stats", type: "process", position: { x: 0, y: 0 }, data: {} },
+    ] as Node[];
+    const names = new Map([["sort", "SORT"], ["stats", "BAM_STATS"]]);
+    expect(codeConnections(nodes, [], script, names, new Map([[5, "stats"]]))).toEqual([]);
+  });
+  it("finds none where code sets a variable another node sets too: it reads nothing of it", () => {
+    const script = ["workflow {", "    ch_bed = channel.empty()", "    if (params.blacklist) {", "        ch_bed = channel.fromPath(params.blacklist)", "    }", "}"].join("\n");
+    const nodes = [
+      { id: "empty", type: "channelOperator", position: { x: 0, y: 0 }, data: {} },
+      { id: "given", type: "channelOperator", position: { x: 0, y: 0 }, data: {} },
+    ] as Node[];
+    const names = new Map([["empty", "ch_bed"], ["given", "ch_bed_2"]]);
+    expect(codeConnections(nodes, [], script, names, new Map([[2, "empty"], [4, "given"]]))).toEqual([]);
+  });
 });
 
 describe("drawn frames", () => {
@@ -145,6 +174,16 @@ describe("channel code nothing connects to", () => {
       check: "Makes no channel: runs on its own",
       start: "Nothing reads this channel",
     });
+  });
+
+  it("names the step whose setting, written as code, reads the channel", () => {
+    const step: Node = {
+      id: "step",
+      type: "process",
+      position: { x: 0, y: 0 },
+      data: { label: "VALIDATE", inputs: [], outputs: [], nfcoreExpressions: ["text"], nfcoreValues: { text: "out0 + '\\n'" } },
+    };
+    expect(unconnectedCode([...nodes, step], edges).get("start")).toBe("Read in the settings of VALIDATE");
   });
 
   it("leaves steps alone, and code waiting for an input to be connected", () => {
