@@ -427,7 +427,14 @@ export interface ThroughData extends Record<string, unknown> {
   label: string;
   /** The channel code it goes through: ids and labels, in order. */
   via: Array<{ id: string; label: string }>;
+  /** Of this many lines into the same step (BUNDLED or more), and where they meet: drawn as one bundle. */
+  bundle?: { count: number; y: number };
 }
+
+/** Lines into one step from this many are drawn as one bundle: a fan of them crosses the canvas. */
+export const BUNDLED = 6;
+/** A bundle's lines (index.css): faint, so they read as one, but on a selected step's path or hovered. */
+export const BUNDLED_CLASS = "bundled";
 
 /**
  * Channel code hidden (#315): its nodes, and one dashed connection from each
@@ -510,6 +517,17 @@ export const throughChannelCode = (
         }
       }
     }
+  }
+  const into = new Map<string, Set<string>>();
+  for (const edge of derived.values()) into.set(edge.target, (into.get(edge.target) ?? new Set()).add(edge.source));
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (const edge of derived.values()) {
+    const count = into.get(edge.target)?.size ?? 0;
+    const target = byId.get(edge.target);
+    if (count < BUNDLED || !edge.data || !target) continue;
+    // They meet level with the step's middle.
+    edge.data.bundle = { count, y: target.position.y + (target.measured?.height ?? target.height ?? 90) / 2 };
+    edge.className = BUNDLED_CLASS;
   }
   return { hidden, edges: [...derived.values()] };
 };

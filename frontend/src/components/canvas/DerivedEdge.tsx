@@ -7,6 +7,7 @@ import {
   EdgeLabelRenderer,
   type EdgeProps,
   getBezierPath,
+  Position,
 } from "@xyflow/react";
 import type React from "react";
 import { createContext, useContext, useState } from "react";
@@ -29,14 +30,23 @@ const DerivedEdge: React.FC<EdgeProps> = ({
   const [hovered, setHovered] = useState(false);
   const [open, setOpen] = useState(false);
   const showChannelCode = useContext(ShowChannelCodeContext);
-  const [path, labelX, labelY] = getBezierPath({
+  // Many lines into one step: they meet before it, then spread to its inputs (a bundle).
+  const bundle = (data as Partial<ThroughData> | undefined)?.bundle;
+  const side = targetPosition === Position.Right ? 1 : -1;
+  const joinX = targetX + side * 60;
+  const joinY = bundle?.y ?? targetY;
+  const [curve, curveX, curveY] = getBezierPath({
     sourceX,
     sourceY,
     sourcePosition,
-    targetX,
-    targetY,
+    targetX: bundle ? joinX : targetX,
+    targetY: joinY,
     targetPosition,
   });
+  const path = bundle ? `${curve} C ${joinX - side * 30},${joinY} ${targetX + side * 30},${targetY} ${targetX},${targetY}` : curve;
+  // Its label where they meet: the same place for all of them.
+  const labelX = bundle ? joinX : curveX;
+  const labelY = bundle ? joinY : curveY;
   const kind = (data as { kind?: string } | undefined)?.kind;
   const inCode = kind === "code";
   const arm = (data as { arm?: string } | undefined)?.arm;
@@ -120,7 +130,7 @@ const DerivedEdge: React.FC<EdgeProps> = ({
             }}
             className="nodrag nopan rounded-sm border border-panel-border bg-panel-background px-2 py-0.5 text-xs text-text shadow-sm"
           >
-            {label}
+            {bundle ? `${label}: one of the lines from ${bundle.count} steps into this one` : label}
           </div>
         </EdgeLabelRenderer>
       )}

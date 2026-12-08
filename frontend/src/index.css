@@ -301,6 +301,11 @@
   opacity: 0.12;
 }
 
+/* Many lines into one input, through hidden channel code: faint, so they read as one bundle. */
+.react-flow__edge.bundled:not(.path-on):not(:hover) .react-flow__edge-path {
+  stroke-opacity: 0.35;
+}
+
 /* What Find a step went to (#316): outlined for a moment. */
 .react-flow__node.find-flash {
   outline: 3px solid #0dc09d;
