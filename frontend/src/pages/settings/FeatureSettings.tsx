@@ -36,7 +36,7 @@ export const FEATURE_SWITCHES: FeatureSwitch[] = [
   {
     id: "hideChannelCode",
     label: "Hiding channel code",
-    off: "Channel code is always drawn: no Channel code: shown / hidden on the canvas.",
+    off: "Channel code is always drawn: no Channel code switch on the canvas.",
   },
   {
     id: "stepPath",

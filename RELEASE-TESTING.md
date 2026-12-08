@@ -300,7 +300,7 @@ or has an issue that is explicitly moved to a later release.
 - [ ] **Group subworkflows** ([#314](https://github.com/HCIstudio/N-WAVE/issues/314)): the
       import option, and **Global Settings → Features → Groups and folding**: off, no frames,
       nothing folded, the workflow laid out again; on again, the groups are back.
-- [ ] **Channel code: shown / hidden** ([#315](https://github.com/HCIstudio/N-WAVE/issues/315)):
+- [ ] The **Channel code** switch ([#315](https://github.com/HCIstudio/N-WAVE/issues/315)):
       hidden, the steps connect straight and dashed through it; kept per workflow; the code is
       the same.
 - [ ] **Find a step** ([#316](https://github.com/HCIstudio/N-WAVE/issues/316)): the button and

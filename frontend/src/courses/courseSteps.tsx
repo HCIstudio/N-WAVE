@@ -509,9 +509,9 @@ const LARGE: CourseStep[] = [
   {
     text: (
       <>
-        <strong>Collect QC reports</strong> is channel code: it gathers the reports for MultiQC. Click{" "}
-        <strong>Channel code: shown</strong> to hide it: the steps then connect straight, dashed, through it. The code
-        stays the same.
+        <strong>Collect QC reports</strong> is channel code: it gathers the reports for MultiQC. Switch{" "}
+        <strong>Channel code</strong> (top left) off to hide it: the steps then connect straight, dashed, through it.
+        The code stays the same.
       </>
     ),
     target: '[role="toolbar"][aria-label="Canvas"]',
