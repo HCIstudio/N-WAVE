@@ -564,7 +564,7 @@ const topLevelDefs = (code: string): string[] => {
  * makes, under that name. Others (a variable the import couldn't place) stay
  * a setting, as before.
  */
-const keepWritableExpressions = (nodes: Node<NodeData>[]): string[] => {
+const keepWritableExpressions = (nodes: Node<NodeData>[]): Array<{ node: Node<NodeData>; name: string; code: string }> => {
   // What the code of a workflow (a group's or the main one) makes: channels, `def`s.
   // (Steps in an if/else arm are written in the main workflow, not their group's.)
   // A name made twice anywhere is renamed when written: only one made once is read as it is.
@@ -578,7 +578,7 @@ const keepWritableExpressions = (nodes: Node<NodeData>[]): string[] => {
       madeIn.set(name, scopeOf(node));
     }
   }
-  const notes: string[] = [];
+  const dropped: Array<{ node: Node<NodeData>; name: string; code: string }> = [];
   for (const node of nodes) {
     const expressions = node.data.nfcoreExpressions as string[] | undefined;
     if (!expressions) continue;
@@ -588,16 +588,12 @@ const keepWritableExpressions = (nodes: Node<NodeData>[]): string[] => {
       const writable = [...code.matchAll(/(?<![.\w$])([A-Za-z_]\w*)(?!\s*[:(\w])/g)].every(
         (match) => GLOBAL_NAMES.has(match[1]) || (made.get(match[1]) === 1 && madeIn.get(match[1]) === scopeOf(node)),
       );
-      if (!writable) {
-        notes.push(
-          `${String(node.data.label)}'s setting ${name} is \`${String(values[name]).slice(0, 80)}\` in the code: a variable set in several places or in another workflow, so it is kept as text. Check the setting.`,
-        );
-      }
+      if (!writable) dropped.push({ node, name, code: String(values[name]) });
       return writable;
     });
     node.data = kept.length > 0 ? { ...node.data, nfcoreExpressions: kept } : (({ nfcoreExpressions: _, ...rest }) => rest as NodeData)(node.data);
   }
-  return notes;
+  return dropped;
 };
 
 /** A param value a Parameters node can hold: a number, a boolean or a plain string. */
@@ -901,6 +897,10 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     return node;
   };
 
+  /** A value input's argument that is a channel of the workflow, by `nodeId|input`. */
+  const valueSources = new Map<string, Source[]>();
+  /** A value input's argument that an if/else arm sets in a way that can't be connected. */
+  const setInArms = new Set<string>();
   const connect = (from: Source, to: Node<NodeData>, targetHandle: string, order: number) => {
     edges.push({
       id: `e-${from.nodeId}.${from.port}-${to.id}.${targetHandle}-${edges.length}`,
@@ -1037,6 +1037,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
 
   /** Channels a branch's arms each set (`ch_aligned`): the outputs of both. */
   const branchSources = new Map<string, Source[]>();
+  /** Channels an arm sets through operators (`x = a.mix(b).collect()`): their sources aren't all of them. */
+  const reshaped = new Set<string>();
 
   /** The node ports an argument reads; null when it does more than adapt them. */
   const resolveArgument = (argument: string): Source[] | null => {
@@ -1301,6 +1303,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
           if (/^\[[\s[\]:,]*\]$/.test(argument.trim()) && paths.length > 0) return;
           if (paths.length === 0) {
             for (const item of vals) setValue(values, expressions, item.name, argument);
+            // A variable: the channel it is, if the value can't be written as code (keepWritableExpressions).
+            // (Not one made by operators, `x.mix(y).collect()`: followed to its sources, it would lose them.)
+            const variable = argument.trim();
+            const sources = vals.length === 1 && /^[A-Za-z_]\w*$/.test(variable) && !glue.has(variable) && !reshaped.has(variable) ? resolveArgument(variable) : null;
+            const itself = sources?.every((source) => source.via === variable || source.port === variable);
+            if (sources && sources.length > 0 && itself) valueSources.set(`${node.id}|${vals[0].name}`, sources);
+            // Set in an if/else arm: read by its name, it would be one arm's value only.
+            else if (branchSources.has(variable) || reshaped.has(variable)) setInArms.add(`${node.id}|${vals[0].name}`);
             return;
           }
           const resolved = resolveArgument(argument) ?? (paths.length === 1 ? argumentOperator(stepName, paths[0].name, argument) : null);
@@ -1719,6 +1729,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         if (named && from) {
           flushBlock();
           branchSources.set(named[1], from.map((source) => ({ ...source, via: named[1] })));
+          if (!/^[A-Za-z_][\w.]*$/.test(named[2].trim())) reshaped.add(named[1]);
           sources.delete(named[1]);
           return;
         }
@@ -1993,7 +2004,44 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     );
   }
 
-  warnings.push(...keepWritableExpressions(nodes));
+  // A value that is a channel of the workflow: connected (a value input takes a channel too) when
+  // an if/else sets it from several places, or when it can't be written as code here; else kept
+  // as text with a note.
+  const notWritable = new Map(keepWritableExpressions(nodes).map((entry) => [`${entry.node.id}|${entry.name}`, entry]));
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (const key of setInArms) {
+    const node = byId.get(key.slice(0, key.lastIndexOf("|")));
+    const name = key.slice(key.lastIndexOf("|") + 1);
+    const expressions = (node?.data.nfcoreExpressions as string[] | undefined) ?? [];
+    if (!node || !expressions.includes(name)) continue;
+    const kept = expressions.filter((expression) => expression !== name);
+    node.data = { ...node.data, nfcoreExpressions: kept };
+    if (kept.length === 0) delete node.data.nfcoreExpressions;
+    notWritable.set(key, { node, name, code: String((node.data.nfcoreValues as Record<string, unknown> | undefined)?.[name] ?? "") });
+  }
+  for (const [key, all] of valueSources) {
+    const [nodeId, name] = [key.slice(0, key.lastIndexOf("|")), key.slice(key.lastIndexOf("|") + 1)];
+    const node = byId.get(nodeId);
+    const sources = all.filter((source) => byId.has(source.nodeId));
+    if (!node || sources.length === 0 || (sources.length === 1 && !notWritable.has(key))) continue;
+    notWritable.delete(key);
+    const inputs = node.data.inputs ?? [];
+    const expressions = ((node.data.nfcoreExpressions as string[] | undefined) ?? []).filter((expression) => expression !== name);
+    node.data = {
+      ...node.data,
+      inputs: inputs.some((input) => input.name === name) ? inputs : [...inputs, { name, label: name, isConnectable: true }],
+      nfcoreExpressions: expressions,
+    };
+    if (expressions.length === 0) delete node.data.nfcoreExpressions;
+    sources.forEach((source, position) => {
+      connect(source, node, name, position);
+    });
+  }
+  for (const { node, name, code } of notWritable.values()) {
+    warnings.push(
+      `${String(node.data.label)}'s setting ${name} is \`${code.slice(0, 80)}\` in the code: a variable set in several places, in an if/else or in another workflow, so it is kept as text. Check the setting.`,
+    );
+  }
 
   const channels: ImportedCanvas["channels"] = {};
   for (const [name, source] of sources) channels[name] = [{ nodeId: source.nodeId, port: source.port }];

@@ -297,6 +297,9 @@ or has an issue that is explicitly moved to a later release.
       group, opened unfolded with channel code hidden; off, one flat workflow. Each
       opens in seconds, no nodes overlap, connections are short, and the export passes
       `nextflow lint` as far as it did in v1.7. A smaller one runs on its test profile.
+      In chipseq and atacseq, MACS3/MACS2 get the genome size by a connection (not the text
+      `ch_macs_gsize`), the export writes the collated versions before the MultiQC `if`, and
+      the check lists only real code connections (chipseq: `if (make_bed)`).
 - [ ] **Folding** ([#313](https://github.com/HCIstudio/N-WAVE/issues/313)): fold and unfold a
       group from its frame, its folded node and the bar (**Fold all groups**, **Unfold all**);
       **Step in** shows its steps with what they connect to faded, the breadcrumb and **Step
@@ -306,7 +309,8 @@ or has an issue that is explicitly moved to a later release.
       nothing folded, the workflow laid out again; on again, the groups are back.
 - [ ] The **Channel code** switch ([#315](https://github.com/HCIstudio/N-WAVE/issues/315)):
       hidden, the steps connect straight and dashed through it; kept per workflow; the code is
-      the same.
+      the same. In an imported nf-core/chipseq, the lines into MULTIQC meet just before it as
+      one faint bundle, drawn in full on hover and on MULTIQC's path.
 - [ ] **Find a step** ([#316](https://github.com/HCIstudio/N-WAVE/issues/316)): the button and
       Ctrl+F / ⌘+F, by name, process name and group, with the keyboard and the mouse; it goes to
       steps in folded groups and in hidden channel code.

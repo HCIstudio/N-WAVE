@@ -67,6 +67,24 @@ export const codeConnections = (
     const when = (edge.data as { when?: { id?: unknown } } | undefined)?.when;
     if (typeof when?.id === "string") connected.add(`${when.id}|${edge.source}`).add(`${edge.source}|${when.id}`);
   }
+  // Channel code the script writes into the step it feeds: what it reads, that step reads.
+  const hasCode = new Set(nodes.filter((node) => String((node.data as { channelOperatorCode?: unknown } | undefined)?.channelOperatorCode ?? "").trim()).map((node) => node.id));
+  for (const into of edges) {
+    if (!hasCode.has(into.target)) continue;
+    for (const out of edges) {
+      if (out.source === into.target) connected.add(`${into.source}|${out.target}`).add(`${out.target}|${into.source}`);
+    }
+  }
+  // A step's setting written as code (`pre_help_text`) reads that channel: shown in its settings.
+  for (const node of nodes) {
+    const data = node.data as { nfcoreExpressions?: string[]; nfcoreValues?: Record<string, unknown> };
+    for (const setting of data.nfcoreExpressions ?? []) {
+      for (const [name] of String(data.nfcoreValues?.[setting] ?? "").matchAll(/(?<![.\w$])[A-Za-z_]\w*/g)) {
+        const other = byName.get(name);
+        if (other) connected.add(`${node.id}|${other}`).add(`${other}|${node.id}`);
+      }
+    }
+  }
   const found = new Map<string, CodeConnection>();
   // Masked (no strings or comments), with the script's own line breaks:
   // masking blanks those inside multi-line strings.
@@ -77,22 +95,55 @@ export const codeConnections = (
     .join("")
     .split("\n");
   // A process's own code (its inputs, its script) names nothing of the canvas;
-  // nor does a subworkflow's that is one step: its takes and steps are its own.
+  // nor does a subworkflow's that is one step (its takes and steps are its own),
+  // a function's (it can't see the workflow's channels) or an include.
   const stepNames = new Set(names.values());
   const inProcess = new Set<number>();
+  const groupWorkflows = new Set<string>();
   for (const item of topLevelItems(script)) {
-    if (item.kind !== "process" && !(item.kind === "workflow" && item.name && stepNames.has(item.name))) continue;
+    if (item.kind === "workflow" && item.name && !stepNames.has(item.name)) groupWorkflows.add(item.name);
+    const own = item.kind === "process" || item.kind === "function" || item.kind === "include" || (item.kind === "workflow" && item.name && stepNames.has(item.name));
+    if (!own) continue;
     const first = script.slice(0, item.start).split("\n").length;
     const last = script.slice(0, item.end).split("\n").length;
     for (let line = first; line <= last; line += 1) inProcess.add(line);
   }
-  for (const [line, owner] of owners) {
+  const written = script.split("\n");
+  const labelOf = new Map(nodes.map((node) => [node.id, String((node.data as { label?: unknown } | undefined)?.label ?? "")]));
+  const codeOf = new Map(nodes.map((node) => [node.id, String((node.data as { channelOperatorCode?: unknown }).channelOperatorCode ?? "")]));
+  // A closure's parameters (`{ meta, file -> …}`) are its own, whatever node has the name.
+  const params = new Map<string, Set<string>>();
+  for (const [line, lineOwner] of owners) {
+    for (const closure of (lines[line - 1] ?? "").matchAll(/\{\s*([A-Za-z_][\w\s,]*?)\s*->/g)) {
+      const own = params.get(lineOwner) ?? new Set<string>();
+      for (const name of closure[1].split(",")) own.add(name.trim());
+      params.set(lineOwner, own);
+    }
+  }
+  for (const [line, lineOwner] of owners) {
     if (inProcess.has(line)) continue;
     const text = lines[line - 1] ?? "";
+    // A group's workflow called: its connections are the canvas's lines into the group.
+    const called = text.match(/^\s*([A-Za-z_]\w*)\s*\(/);
+    if (called && groupWorkflows.has(called[1])) continue;
+    // `x = …`: x's node's code; `x = a.concat(b)`, x no node's and the line not in the
+    // owner's code, is what N-WAVE writes to join channels after an if/else: nobody's code.
+    const assigned = text.match(/^\s*([A-Za-z_]\w*)\s*=(?!=)/)?.[1];
+    const assignedTo = assigned ? byName.get(assigned) : undefined;
+    const join = /^\s*[A-Za-z_]\w*\s*=\s*[A-Za-z_][\w.]*(\s*\.\s*(concat|mix)\(\s*[A-Za-z_][\w.]*\s*\))*\s*$/.test(text);
+    if (join && assigned && !assignedTo && !(codeOf.get(lineOwner) ?? "").includes((written[line - 1] ?? "").trim())) continue;
+    const owner = assignedTo ?? lineOwner;
     for (const match of text.matchAll(/(?<![.\w$])([A-Za-z_]\w*)(\s*\()?/g)) {
       const other = byName.get(match[1]);
       if (!other || other === owner || connected.has(`${owner}|${other}`))
         continue;
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      // A named argument (`sort: true`), a closure's parameter, a function called by a channel code's name.
+      if (!match[2] && /^\s*:(?!:)/.test(after) && /(^\s*|[(,[]\s*)$/.test(text.slice(0, match.index))) continue;
+      if (params.get(lineOwner)?.has(match[1])) continue;
+      if (match[2] && hasCode.has(other)) continue;
+      // `x = x_2` where both are the one channel (set in an if/else's arms): N-WAVE's join.
+      if (join && labelOf.get(other) === labelOf.get(owner)) continue;
       // `x = …` sets the variable another node also sets: it reads nothing of it.
       if (!match[2] && /^\s*=(?!=)/.test(text.slice((match.index ?? 0) + match[0].length))) continue;
       // `B(…)` in A's code: A's code feeds B. `B.out`, B's channel: B feeds A.
@@ -376,7 +427,14 @@ export interface ThroughData extends Record<string, unknown> {
   label: string;
   /** The channel code it goes through: ids and labels, in order. */
   via: Array<{ id: string; label: string }>;
+  /** Of this many lines into the same step (BUNDLED or more), and where they meet: drawn as one bundle. */
+  bundle?: { count: number; y: number };
 }
+
+/** Lines into one step from this many are drawn as one bundle: a fan of them crosses the canvas. */
+export const BUNDLED = 6;
+/** A bundle's lines (index.css): faint, so they read as one, but on a selected step's path or hovered. */
+export const BUNDLED_CLASS = "bundled";
 
 /**
  * Channel code hidden (#315): its nodes, and one dashed connection from each
@@ -459,6 +517,17 @@ export const throughChannelCode = (
         }
       }
     }
+  }
+  const into = new Map<string, Set<string>>();
+  for (const edge of derived.values()) into.set(edge.target, (into.get(edge.target) ?? new Set()).add(edge.source));
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (const edge of derived.values()) {
+    const count = into.get(edge.target)?.size ?? 0;
+    const target = byId.get(edge.target);
+    if (count < BUNDLED || !edge.data || !target) continue;
+    // They meet level with the step's middle.
+    edge.data.bundle = { count, y: target.position.y + (target.measured?.height ?? target.height ?? 90) / 2 };
+    edge.className = BUNDLED_CLASS;
   }
   return { hidden, edges: [...derived.values()] };
 };

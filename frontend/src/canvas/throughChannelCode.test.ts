@@ -5,7 +5,7 @@ import { codeSignature } from "../analysis/analysis";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { generateNextflowScript } from "../generators/core/generateNextflowScript";
 import { importNextflowScript } from "../workflows/import/importScript";
-import { isChannelCode, throughChannelCode } from "./canvasViews";
+import { BUNDLED, isChannelCode, throughChannelCode } from "./canvasViews";
 import { useCanvasView } from "./useCanvasView";
 
 // Two steps, the second reading the first's output mixed with the reads: channel code between them.
@@ -81,5 +81,23 @@ describe("hiding channel code (#315)", () => {
     expect(shown.sort()).toEqual(["ALIGN", "TRIM"]);
     const lines = result.current.edges.filter((edge) => !edge.hidden);
     expect(lines.map((edge) => [edge.source, edge.target])).toEqual([[id("TRIM"), id("ALIGN")]]);
+  });
+
+  it("draws many lines into one step as one bundle, meeting level with its middle", () => {
+    const at = (id: string, type: string, y = 0) => ({ id, type, position: { x: 0, y }, data: { label: id } }) as Node;
+    const sources = Array.from({ length: BUNDLED }, (_, index) => at(`s${index}`, "process", index * 100));
+    const report = { ...at("report", "process", 400), measured: { width: 180, height: 200 } };
+    const lines = (count: number) => [
+      ...sources.slice(0, count).flatMap((source, index) => [
+        { id: `a${index}`, source: source.id, target: `c${index}` },
+        { id: `b${index}`, source: `c${index}`, target: "report", targetHandle: `in${index}` },
+      ]),
+    ] as Edge[];
+    const code = sources.map((_, index) => at(`c${index}`, "channelOperator"));
+    const bundled = throughChannelCode([...sources, ...code, report], lines(BUNDLED)).edges;
+    expect(bundled).toHaveLength(BUNDLED);
+    expect(bundled.every((edge) => edge.className === "bundled" && edge.data?.bundle?.count === BUNDLED && edge.data.bundle.y === 500)).toBe(true);
+    // Fewer: lines of their own.
+    expect(throughChannelCode([...sources, ...code, report], lines(BUNDLED - 1)).edges.some((edge) => edge.data?.bundle)).toBe(false);
   });
 });
