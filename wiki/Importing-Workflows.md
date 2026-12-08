@@ -23,10 +23,18 @@ For a project, N-WAVE reads `main.nf` (or, without one, the top-most script with
 | `if` / `else if` / `else` and `switch` whose arms call steps | A **Branch** node with each arm's steps, connected as the code reads (see [Branches and loops](#branches-and-loops)) |
 | `for` and `while` loops | Code nodes, with a warning (see [Branches and loops](#branches-and-loops)) |
 | Other channel code (`channel.fromPath(…)`, `.map { … }`, `.branch { … }`, `.view()`) | Channel operator nodes, one per block of code, with the script's variable names |
+| A channel collected a line at a time (`ch_versions = ch_versions.mix(FASTQC.out.versions)` after each step) | One channel operator node, `ch_versions = ….mix(…)`, with an input for each step it collects from (see below) |
 | `params.x = 5`, `'text'`, `true` | A Parameters node |
 | File Input, Samplesheet, Filter lines, Change text, Join files and Display Output code N-WAVE wrote | Those nodes again, with their settings and, from a project, their files |
 | Comments above a step, `/* Note: … */` | Kept with the step; notes |
 | Everything else: functions, plugin includes, params set from code, a `params { }` block, the `output { }` block, `publish:`, `onComplete:` and `onError:` | **Code nodes** that keep the code as written and say where in the script it goes |
+
+Pipelines collect from many steps into one channel, a line at a time: tool versions, or
+MultiQC's files. When every line after the first only adds to the channel (`x = x.mix(…)`, or
+all `x = x.concat(…)`) and nothing reads it before the last one, the lines import as one node,
+written back as one `mix` (or `concat`) where the last line was. An `if` that only adds to the
+channel stays a branch, and its arm's steps connect to that node. Where something reads the
+channel in between, or an assignment does more than add, the lines stay as they are.
 
 Nothing is dropped: when N-WAVE has no node for something, it keeps the code. A call to a
 process N-WAVE can't read (its file wasn't part of the import) stays as channel code, and the
