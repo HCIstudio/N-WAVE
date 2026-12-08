@@ -12,7 +12,8 @@
 
 import type { Edge, Node } from "@xyflow/react";
 import { branchChain, branchConditions } from "../../branches/branches";
-import { groupOf as groupOfStep } from "../../groups/groups";
+import { isChannelCode, LARGE_WORKFLOW_STEPS } from "../../canvas/canvasViews";
+import { groupOf as groupOfStep, isGroupable } from "../../groups/groups";
 
 const GAP_X = 100;
 const GAP_Y = 40;
@@ -313,6 +314,113 @@ const fillIn = (nodes: Node[], edges: Edge[], placed: Set<string>): void => {
   }
 };
 
+/** Step to step through channel code: a link from each step to each step its data reaches through it. */
+const throughCode = (nodes: Node[], edges: Edge[]): Edge[] => {
+  const code = new Set(nodes.filter(isChannelCode).map((node) => node.id));
+  const next = new Map<string, string[]>();
+  for (const edge of edges) next.set(edge.source, [...(next.get(edge.source) ?? []), edge.target]);
+  const links: Edge[] = [];
+  for (const start of nodes) {
+    if (code.has(start.id)) continue;
+    const seen = new Set<string>();
+    const queue = (next.get(start.id) ?? []).filter((id) => code.has(id));
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      for (const target of next.get(current) ?? []) {
+        if (code.has(target)) queue.push(target);
+        else if (target !== start.id) links.push({ id: `through:${start.id}->${target}`, source: start.id, target });
+      }
+    }
+  }
+  return links;
+};
+
+/**
+ * Channel code under the steps: each group's (and the workflow's own) as one
+ * block, as near as it can be below the group's steps, its nodes in rows in
+ * the order of the steps they lead to (else come from).
+ */
+const placeCodeBelow = (code: Node[], steps: Node[], edges: Edge[], groupOf: (node: Node) => string | null): void => {
+  if (code.length === 0) return;
+  const at = new Map(steps.map((node) => [node.id, node.position]));
+  const sizes = new Map(code.map((node) => [node.id, estimatedSize(node)]));
+  const next = new Map<string, string[]>();
+  const previous = new Map<string, string[]>();
+  for (const edge of edges) {
+    next.set(edge.source, [...(next.get(edge.source) ?? []), edge.target]);
+    previous.set(edge.target, [...(previous.get(edge.target) ?? []), edge.source]);
+  }
+  // The first step along: what it feeds, else what feeds it.
+  const nearest = (id: string, links: Map<string, string[]>) => {
+    const seen = new Set([id]);
+    const queue = [...(links.get(id) ?? [])];
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      const step = at.get(current);
+      if (step) return step.x;
+      queue.push(...(links.get(current) ?? []));
+    }
+    return undefined;
+  };
+  const wanted = new Map(code.map((node) => [node.id, nearest(node.id, next) ?? nearest(node.id, previous) ?? 0]));
+  const blocks = new Map<string, Node[]>();
+  for (const node of code) {
+    const key = groupOf(node) ?? "";
+    blocks.set(key, [...(blocks.get(key) ?? []), node]);
+  }
+  // Below everything, a skyline: each block goes where it is wanted, below what is there already.
+  const top = Math.max(0, ...steps.map((node) => node.position.y + estimatedSize(node).height)) + BAND_GAP;
+  const stepsRight = Math.max(0, ...steps.map((node) => node.position.x + estimatedSize(node).width));
+  const placedBlocks: Array<{ x: number; y: number; width: number; height: number }> = [];
+  const below = (x: number, width: number) =>
+    Math.max(top, ...placedBlocks.filter((other) => other.x < x + width + GAP_X && x < other.x + other.width + GAP_X).map((other) => other.y + other.height + BAND_GAP / 2));
+  const order = [...blocks].map(([key, members]) => {
+    const xs = steps.filter((node) => (groupOf(node) ?? "") === key).map((node) => node.position.x);
+    return { members, x: xs.length > 0 ? Math.min(...xs) : Math.min(...members.map((node) => wanted.get(node.id) as number)) };
+  });
+  for (const { members, x } of order.sort((left, right) => left.x - right.x)) {
+    // In rows about as wide as the block's nodes need to be not too tall.
+    const area = members.reduce((sum, node) => sum + ((sizes.get(node.id)?.width ?? 0) + GAP_X / 2) * ((sizes.get(node.id)?.height ?? 0) + GAP_Y), 0);
+    const width = Math.max(600, Math.sqrt(area * 3));
+    const rows: Array<{ end: number; height: number }> = [];
+    const inside = new Map<string, { x: number; row: number }>();
+    for (const node of [...members].sort((left, right) => (wanted.get(left.id) as number) - (wanted.get(right.id) as number))) {
+      const size = sizes.get(node.id) as { width: number; height: number };
+      let row = rows.findIndex((candidate) => candidate.end + size.width <= width);
+      if (row < 0) {
+        rows.push({ end: 0, height: 0 });
+        row = rows.length - 1;
+      }
+      inside.set(node.id, { x: rows[row].end, row });
+      rows[row].end += size.width + GAP_X / 2;
+      rows[row].height = Math.max(rows[row].height, size.height);
+    }
+    const blockWidth = Math.max(...rows.map((row) => row.end));
+    const rowTops: number[] = [];
+    for (let index = 0; index < rows.length; index += 1) rowTops.push(index === 0 ? 0 : rowTops[index - 1] + rows[index - 1].height + GAP_Y);
+    const blockHeight = rowTops[rows.length - 1] + rows[rows.length - 1].height;
+    // Where it is wanted, else beside a block already there where that is much less deep.
+    const right = Math.max(stepsRight, x + blockWidth);
+    const spots = [x, 0, ...placedBlocks.flatMap((other) => [other.x + FRAME.side, other.x + other.width + GAP_X + FRAME.side])].filter(
+      (candidate) => candidate >= 0 && candidate + blockWidth <= right,
+    );
+    const best = spots.reduce((chosen, candidate) =>
+      below(candidate, blockWidth) + Math.abs(candidate - x) * 0.5 < below(chosen, blockWidth) + Math.abs(chosen - x) * 0.5 ? candidate : chosen,
+    );
+    // Room for its frame's title (groupFrames), and between frames.
+    const y = below(best, blockWidth) + FRAME.top;
+    for (const node of members) {
+      const spot = inside.get(node.id) as { x: number; row: number };
+      node.position = { x: best + spot.x, y: y + rowTops[spot.row] };
+    }
+    placedBlocks.push({ x: best - FRAME.side, y: y - FRAME.top, width: blockWidth + 2 * FRAME.side, height: blockHeight + FRAME.top + FRAME.side });
+  }
+};
+
 export interface LayoutOptions {
   /** Each group's steps together, in a box for its frame (default). Off: as one flat workflow. */
   groups?: boolean;
@@ -329,7 +437,12 @@ export const autoLayout = (
     fillIn(nodes, edges, placed);
     return;
   }
-  const free = nodes.filter((node) => !placed.has(node.id) && node.type !== "note");
+  const all = nodes.filter((node) => !placed.has(node.id) && node.type !== "note");
+  // A large workflow opens with its channel code hidden (useCanvasView): its steps laid out
+  // together, connected through the code between them; the code below them, under what reads it.
+  const apart = all.filter(isGroupable).length > LARGE_WORKFLOW_STEPS && all.some(isChannelCode);
+  const free = apart ? all.filter((node) => !isChannelCode(node)) : all;
+  if (apart) edges = [...edges, ...throughCode(all, edges)];
   const order = new Map(nodes.map((node, index) => [node.id, index]));
   const sizes = new Map(free.map((node) => [node.id, estimatedSize(node)]));
   const links = edges.map((edge): [string, string] => [edge.source, edge.target]);
@@ -403,6 +516,7 @@ export const autoLayout = (
   };
   block(free, 0);
   for (const node of free) node.position = offsets.get(node.id) as { x: number; y: number };
+  if (apart) placeCodeBelow(all.filter(isChannelCode), free, edges, groupOf);
   let notes = 0;
   for (const node of nodes) {
     if (placed.has(node.id) || node.type !== "note") continue;

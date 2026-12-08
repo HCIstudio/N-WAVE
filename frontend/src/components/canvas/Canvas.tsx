@@ -106,6 +106,7 @@ const useFitViewWhenMeasured = () => {
 };
 
 import { FAR_ZOOM } from "./zoomLevel";
+import MetroLayer from "./MetroLayer";
 
 export { FAR_ZOOM };
 
@@ -164,11 +165,14 @@ const Canvas: FC<CanvasProps> = ({
   useFitViewWhenMeasured();
   // Switched on or off for everyone in Global Settings → Features.
   const minimapOn = useFeature("minimap");
+  // Zoomed far out, a metro map (MetroLayer); the styles leave out the steps' boxes and lines then.
+  const metroOn = useFeature("metroMap");
 
   return (
     <div
       className="canvas-zoom grow h-full"
       ref={reactFlowWrapper}
+      data-metro={metroOn ? "" : undefined}
     >
       <ReactFlow
         nodes={nodes}
@@ -199,6 +203,7 @@ const Canvas: FC<CanvasProps> = ({
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
         <ZoomLevel target={reactFlowWrapper} />
         <Moving target={reactFlowWrapper} />
+        {metroOn && <MetroLayer target={reactFlowWrapper} />}
         <CustomControls
           history={history}
           onShowShortcuts={onShowShortcuts}

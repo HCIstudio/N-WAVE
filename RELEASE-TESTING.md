@@ -328,8 +328,15 @@ or has an issue that is explicitly moved to a later release.
 - [ ] **The check by kind and group** ([#321](https://github.com/HCIstudio/N-WAVE/issues/321)):
       with more than five findings, **By kind** and **By group** sections with counts; a group
       with findings has a count on its frame and folded node that opens them.
+- [ ] **Metro map** ([#323](https://github.com/HCIstudio/N-WAVE/issues/323)): fit an
+      imported nf-core sarek, chipseq and rnaseq: far out, the steps are stations on lines in
+      their groups' colors, dashes flow along them, group names don't overlap, station names
+      don't overlap each other or group names. Click a station: its step is selected and its
+      path lights up; double-click: zoomed to the step; drag anywhere: the map pans smoothly.
+      During a run the stations show running, done and failed. With channel code shown, each
+      group's channel code is in its own frame below the steps.
 - [ ] Each v1.8 switch in Global Settings → Features (Groups and folding, Hiding channel code,
-      Path of a selected step) removes what it says and brings it back.
+      Path of a selected step, Metro map zoomed out) removes what it says and brings it back.
 
 ## Global Settings and studies
 

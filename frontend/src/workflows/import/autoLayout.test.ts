@@ -16,6 +16,35 @@ const overlap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 describe("autoLayout", () => {
+  it("in a large workflow, puts channel code below the steps, each group's apart", () => {
+    // 70 steps in two groups, joined through channel code.
+    const nodes: Node[] = [];
+    const edges: Edge[] = [];
+    for (let index = 0; index < 70; index += 1) {
+      nodes.push(node(`s${index}`, "process", 0, 0, { group: index < 35 ? "A" : "B" }));
+      if (index > 0 && index % 5 === 0) {
+        const code = `c${index}`;
+        nodes.push(node(code, "channelOperator", 0, 0, { group: index < 35 ? "A" : "B" }));
+        edges.push(link(`s${index - 1}`, code), link(code, `s${index}`));
+      } else if (index > 0) edges.push(link(`s${index - 1}`, `s${index}`));
+    }
+    autoLayout(nodes, edges);
+    const steps = nodes.filter((entry) => entry.type === "process");
+    const code = nodes.filter((entry) => entry.type === "channelOperator");
+    const stepsEnd = Math.max(...steps.map((entry) => entry.position.y + estimatedSize(entry).height));
+    for (const entry of code) expect(entry.position.y).toBeGreaterThan(stepsEnd);
+    // Steps still in order of what comes before, through the code.
+    expect(nodes.find((entry) => entry.id === "s6")?.position.x).toBeGreaterThan(nodes.find((entry) => entry.id === "s4")?.position.x ?? 0);
+    for (const [index, entry] of nodes.entries()) for (const other of nodes.slice(index + 1)) expect(overlap(box(entry), box(other))).toBe(false);
+  });
+
+  it("keeps channel code among the steps in a small workflow", () => {
+    const nodes = [node("a"), node("c", "channelOperator"), node("b")];
+    autoLayout(nodes, [link("a", "c"), link("c", "b")]);
+    expect(nodes[1].position.x).toBeGreaterThan(nodes[0].position.x);
+    expect(nodes[2].position.x).toBeGreaterThan(nodes[1].position.x);
+  });
+
   it("puts steps in columns by how many steps come before, notes above", () => {
     const nodes = [node("a"), node("b"), node("c"), node("n", "note")];
     autoLayout(nodes, [link("a", "b"), link("a", "c")]);

@@ -73,9 +73,14 @@ into one node. The pipeline opens unfolded, and with more than 60 steps its
 [Groups and folding](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features) switched off, the
 option isn't shown.
 
-Unfolded, such a pipeline opens fitted: far out, each group is a frame in its color with its name readable,
-its steps plain blocks. Click a group's name to zoom to its steps (see
+Unfolded, such a pipeline opens fitted: far out, it is a metro map, each group a line in its color with its
+name readable above its frame. Click a station to select its step, double-click it or click a group's name to
+zoom in (see
 [Finding your way on a large canvas](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas)).
+
+In a pipeline with more than 60 steps, the steps are laid out on their own, close together, and each group's
+channel code below them, in a frame of its own (*group name: channel code*), near the steps it connects. With
+the channel code hidden, the steps fill the view; shown, it is all there without pulling the steps apart.
 **Fold all groups**, at the top left, shows each subworkflow as one node; **Step in** on one
 shows and edits its steps (see
 [Folding a group, and stepping in](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in)).

@@ -61,11 +61,28 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features).
 - **Fit view** (the first button at the bottom left) zooms to fit the whole workflow; the
   buttons next to it zoom in and out. A workflow opens fitted.
-- **Far out**, as when a large workflow is seen whole, its steps are plain blocks (steps
-  bright, channel code dim) and each group's name stays readable: click a name to zoom to the
-  group. A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name
-  on it.
-  A name wider than its group's frame wraps onto more lines rather than run under the next one.
+- **Far out**, as when a large workflow is seen whole, the workflow is drawn as a **metro
+  map**: each step is a station, each group a line in its color, and the connections run level,
+  upright or at 45°. Lines into a step meet before it as one trunk, lines out of a step leave as
+  one. Where a group's line meets another color, the station is drawn white, as an interchange;
+  connections between groups are thin. Channel code is a small amber station, an
+  [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
+  diamond. Small dashes move along the lines, from each step to the next, as data flows (in a
+  very large workflow only along a selected or hovered station's lines and into and out of
+  running steps; not with reduced motion).
+  - The names that fit are drawn beside their stations, the most connected first; hover a
+    station to see its name.
+  - Click a station to select its step (its [path](#finding-your-way-on-a-large-canvas) lights
+    up); double-click it to zoom to the step. Drag anywhere else to pan.
+  - During and after a run, each station shows its step's state: amber while running, green
+    when done, red when failed. A step with an error from the
+    [workflow check](#the-workflow-check) has a red ring.
+  - Each group's name is on one line above its frame: click it to zoom to the group. Where a
+    name would run over a larger group's, it is left out until you zoom in closer.
+  - A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name on it,
+    the lines ending at its sides.
+  - Switched off in [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features),
+    steps far out are plain blocks (steps bright, channel code dim) and connections thin lines.
 - **Large workflows** (more than 150 nodes) keep only what is in view in the page, and while
   the view moves, dashed lines are drawn solid: zooming and panning stay smooth.
 - **Minimap**: a small map of the whole canvas sits at the bottom left, above the zoom
