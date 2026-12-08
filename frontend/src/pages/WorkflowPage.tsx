@@ -52,6 +52,7 @@ import {
   useWorkflowDocument,
 } from "./workflow/useWorkflowDocument";
 import { useWorkflowCheck } from "./workflow/useWorkflowCheck";
+import type { WorkflowProblem } from "./workflow/workflowCheck";
 import { useWorkflowRun } from "./workflow/useWorkflowRun";
 import { useRunResume } from "./workflow/useRunResume";
 import { useCanvasActivity } from "./workflow/useCanvasActivity";
@@ -275,9 +276,14 @@ const WorkflowPageContent: React.FC = () => {
     [setNodes, setIsDirty, readOnly],
   );
   const foldedCount = useMemo(() => foldedGroups(nodes).size, [nodes]);
+  // What the import couldn't do as written: findings of their own in the check (#321), not a banner.
+  const importNotes = useMemo(
+    () => workflow.importWarnings.map((message, index): WorkflowProblem => ({ id: `import:${index}`, level: "warning", message, advisory: true })),
+    [workflow.importWarnings],
+  );
   const extraProblems = useMemo(
-    () => [...canvasView.problems, ...(analysisOn ? analysis.problems : [])],
-    [canvasView.problems, analysisOn, analysis.problems],
+    () => [...canvasView.problems, ...(analysisOn ? analysis.problems : []), ...importNotes],
+    [canvasView.problems, analysisOn, analysis.problems, importNotes],
   );
   const check = useWorkflowCheck({
     nodes,
@@ -300,6 +306,13 @@ const WorkflowPageContent: React.FC = () => {
       ),
     [nodes]
   );
+  // The group each step is in: the check lists findings by group (#321).
+  const nodeGroups = useMemo(
+    () => Object.fromEntries(nodes.flatMap((node) => { const group = groupOf(node); return group ? [[node.id, group]] : []; })),
+    [nodes],
+  );
+  // A count on a group clicked: the check opens at that group's findings.
+  const [checkFocus, setCheckFocus] = useState<{ group: string; at: number } | null>(null);
   // Stepping into a group shows its steps; stepping out, the view as it was.
   const viewBeforeStepIn = useRef<ReturnType<typeof getViewport> | null>(null);
   const changeStepIn = useCallback(
@@ -703,6 +716,7 @@ const WorkflowPageContent: React.FC = () => {
       ungroup: (group: string) => void grouping.ungroup(group),
       fold: (group: string, folded: boolean) => foldGroups(folded, [group]),
       stepIn: stepIntoGroup,
+      showProblems: (group: string) => setCheckFocus({ group, at: Date.now() }),
       editable: !isRunning,
     }),
     [grouping.startRename, grouping.ungroup, foldGroups, stepIntoGroup, isRunning],
@@ -902,7 +916,6 @@ const WorkflowPageContent: React.FC = () => {
             isRunning={isRunning}
             missingNfCoreComponents={missingNfCoreComponents}
             onNfCoreInstalled={reloadInstalledNfCore}
-            importWarnings={workflow.importWarnings}
           />
           <DeleteDropZone
             isDragging={deletion.isDragging}
@@ -964,6 +977,8 @@ const WorkflowPageContent: React.FC = () => {
                 onRecheck={() => void check.recheck()}
                 isChecking={check.isChecking}
                 blocking={check.mode === "block"}
+                nodeGroups={nodeGroups}
+                focusGroup={checkFocus}
               />
             )
           }

@@ -148,6 +148,8 @@ export interface GroupNodeData extends Record<string, unknown> {
   group: string;
   title: string;
   steps: string[];
+  /** Its steps' node IDs: the frame counts what the workflow check found on them. */
+  members: string[];
   /** Which of the group colors it has: groups side by side look different. */
   color: number;
 }
@@ -191,7 +193,7 @@ export const groupFrames = (
       connectable: false,
       deletable: false,
       focusable: false,
-      data: { group, title: groupTitle(group), steps: stepLabels(members), color: colors.get(group) ?? 0 },
+      data: { group, title: groupTitle(group), steps: stepLabels(members), members: members.map((member) => member.id), color: colors.get(group) ?? 0 },
     };
     return [frame];
   });

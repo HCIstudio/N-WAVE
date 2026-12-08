@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, exportAs } from "./fixtures";
+import { expect, test, exportAs, expectImportNote } from "./fixtures";
 
 // Export and import through the DAW model (#194).
 test.describe("DAW model", () => {
@@ -65,7 +65,7 @@ test.describe("DAW model", () => {
     await expect(page.locator(".react-flow__edge")).toHaveCount(5);
     const sum = page.locator('.react-flow__node[data-id="sum"]');
     await expect(sum).toContainText("To do: no implementation yet");
-    await expect(page.getByText(/3 steps have no implementation in the model/)).toBeVisible();
+    await expectImportNote(page, /3 steps have no implementation in the model/);
     // The workflow check points at each placeholder.
     await page.getByRole("button", { name: /Workflow check/ }).click();
     await expect(page.getByText("“Sum” has no implementation yet.", { exact: false })).toBeVisible();

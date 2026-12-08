@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "./fixtures";
+import { expect, test, expectImportNote } from "./fixtures";
 
 // The canvas overview: the minimap, and the steps inside subworkflow and
 // pipeline nodes (read from GitHub, served here from the test fixtures).
@@ -120,8 +120,8 @@ test("copies a subworkflow into a new, editable workflow", async ({ page }) => {
   for (const label of ["SAMTOOLS_SORT", "SAMTOOLS_INDEX", "BAM_STATS_SAMTOOLS", "Parameters", "Fasta fai", "Idxstats output"]) {
     await expect(page.locator(".react-flow__node").filter({ hasText: label }).first()).toBeVisible();
   }
-  // What wasn't copied is named above the canvas.
-  await expect(page.getByText(/modules\.config \(ext\.args, ext\.prefix\)/)).toBeVisible();
+  // What wasn't copied is named in the workflow check's import notes.
+  await expectImportNote(page, /modules\.config \(ext\.args, ext\.prefix\)/);
   // Steps can be changed: the copy isn't read-only.
   await expect(page.getByRole("button", { name: "Make a copy" })).toHaveCount(0);
 });
