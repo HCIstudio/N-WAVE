@@ -2033,7 +2033,9 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       nfcoreExpressions: expressions,
     };
     if (expressions.length === 0) delete node.data.nfcoreExpressions;
-    sources.forEach((source, position) => connect(source, node, name, position));
+    sources.forEach((source, position) => {
+      connect(source, node, name, position);
+    });
   }
   for (const { node, name, code } of notWritable.values()) {
     warnings.push(

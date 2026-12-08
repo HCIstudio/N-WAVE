@@ -125,6 +125,29 @@ describe("codeConnections", () => {
     const names = new Map([["empty", "ch_bed"], ["given", "ch_bed_2"]]);
     expect(codeConnections(nodes, [], script, names, new Map([[2, "empty"], [4, "given"]]))).toEqual([]);
   });
+  it("finds none for channel code written into the step it feeds: the canvas connects through it", () => {
+    const script = ["workflow {", "    ch_versions = channel.of('v')", "    MULTIQC(ch_files.mix(", "        ch_versions", "    ).collect())", "}"].join("\n");
+    const node = (id: string, data = {}) => ({ id, type: "channelOperator", position: { x: 0, y: 0 }, data }) as Node;
+    const nodes = [node("versions"), node("files", { channelOperatorCode: "ch_files.mix(input.ch_versions)" }), { ...node("multiqc"), type: "process" }];
+    const edges = [{ id: "a", source: "versions", target: "files" }, { id: "b", source: "files", target: "multiqc" }] as Edge[];
+    const names = new Map([["versions", "ch_versions"], ["files", "ch_files_2"], ["multiqc", "MULTIQC"]]);
+    expect(codeConnections(nodes, edges, script, names, new Map([[2, "versions"], [3, "multiqc"], [4, "multiqc"], [5, "multiqc"]]))).toEqual([]);
+  });
+  it("finds none in N-WAVE's join after an if/else: the channel set in its arms", () => {
+    const script = ["workflow {", "    ch_bed = ch_bed_2", "    ch_all = ch_a.concat(ch_b)", "}"].join("\n");
+    const node = (id: string, label: string) => ({ id, type: "channelOperator", position: { x: 0, y: 0 }, data: { label } }) as Node;
+    const nodes = [node("bed", "ch_bed"), node("bed2", "ch_bed"), node("a", "ch_a"), node("b", "ch_b"), node("c", "c")];
+    const names = new Map([["bed", "ch_bed"], ["bed2", "ch_bed_2"], ["a", "ch_a"], ["b", "ch_b"], ["c", "c"]]);
+    expect(codeConnections(nodes, [], script, names, new Map([[2, "bed"], [3, "c"]]))).toEqual([]);
+  });
+  it("finds none for names that aren't channels: named arguments, closure parameters, Nextflow's functions", () => {
+    const script = ["workflow {", "    ch_csv = ch_bam.collectFile(", "        sort: true, name: 'x.csv') { meta, file ->", "        file.name + file(params.x)", "    }", "}"].join("\n");
+    const node = (id: string, data = {}) => ({ id, type: "channelOperator", position: { x: 0, y: 0 }, data }) as Node;
+    const nodes = [node("csv"), node("bam"), node("sort", { channelOperatorCode: "sort = false" }), node("meta"), node("file", { channelOperatorCode: "file('x').text = ''" })];
+    const edges = [{ id: "a", source: "bam", target: "csv" }] as Edge[];
+    const names = new Map([["csv", "ch_csv"], ["bam", "ch_bam"], ["sort", "sort"], ["meta", "meta"], ["file", "file"]]);
+    expect(codeConnections(nodes, edges, script, names, new Map([[2, "csv"], [3, "csv"], [4, "csv"], [5, "csv"]]))).toEqual([]);
+  });
 });
 
 describe("drawn frames", () => {
