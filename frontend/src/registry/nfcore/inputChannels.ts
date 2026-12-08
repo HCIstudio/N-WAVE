@@ -102,6 +102,10 @@ export const valueLiteral = (
   const value = values[input.name] ?? input.defaultValue;
   // A setting can be a parameter of the workflow: `params.pseudo_aligner`.
   if (typeof value === "string" && /^params\.[A-Za-z_]\w*$/.test(value.trim())) return value.trim();
+  // Code from an imported pipeline (`params.skip_qc || !params.fasta`, a
+  // variable of the workflow): as written, whatever the input's type.
+  const expressions = (data.nfcoreExpressions ?? []) as string[];
+  if (typeof value === "string" && value.trim() && expressions.includes(input.name)) return value.trim();
 
   switch (input.type) {
     case "boolean":

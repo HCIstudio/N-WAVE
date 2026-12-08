@@ -326,6 +326,29 @@ export const conditionalEdge = (edge: Edge, nodes: Node[]): Edge => {
  */
 export const LARGE_WORKFLOW_STEPS = 60;
 
+/**
+ * Channel code nothing connects to, with why: code that makes no channel
+ * (a check, logging, a handler) runs on its own; a channel nothing reads (in
+ * an imported pipeline, often a start value set again before it is read).
+ */
+export const unconnectedCode = (nodes: Node[], edges: Edge[]): Map<string, string> => {
+  const connected = new Set(edges.flatMap((edge) => [edge.source, edge.target]));
+  const reasons = new Map<string, string>();
+  for (const node of nodes) {
+    if (node.type !== "channelOperator" || connected.has(node.id)) continue;
+    const data = node.data as { inputs?: unknown[]; outputs?: unknown[] };
+    if ((data.inputs?.length ?? 0) > 0) continue;
+    reasons.set(node.id, (data.outputs?.length ?? 0) === 0 ? "Makes no channel: runs on its own" : "Nothing reads this channel");
+  }
+  return reasons;
+};
+
+/** The node with why nothing connects to it (unconnectedCode), shown under its name. */
+export const withReason = (node: Node, reason: string | undefined): Node =>
+  reason === undefined || (node.data as { unconnected?: string }).unconnected === reason
+    ? node
+    : { ...node, data: { ...node.data, unconnected: reason } };
+
 /** Channel code: what hiding it (#315) leaves out of the canvas. */
 export const isChannelCode = (node: Pick<Node, "type">): boolean => node.type === "channelOperator";
 

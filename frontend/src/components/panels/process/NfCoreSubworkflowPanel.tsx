@@ -128,6 +128,7 @@ const NfCoreSubworkflowPanel: React.FC<NfCoreSubworkflowPanelProps> = ({
           defaultValue: take.defaultValue,
         }))}
         values={values}
+        expressions={node.data.nfcoreExpressions as string[] | undefined}
         onChange={(nfcoreValues) => onSave(node.id, { nfcoreValues })}
         legend="Values"
         hint="Values passed to the subworkflow's value inputs."

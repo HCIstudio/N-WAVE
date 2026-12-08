@@ -131,6 +131,15 @@ canvas, draws them dashed, and says so in the workflow check (a warning on the n
 makes them). They work without a server, in the browser demo too, and follow the
 **Connection hints** switch (Global Settings → Features).
 
+Channel code that nothing connects to says why under its name:
+
+- **Makes no channel: runs on its own**: code that only does something, such as a check of the
+  parameters, a log message or an `onError` handler. Imported, it is named by its first comment,
+  else by what it calls (`validateInputParameters()`).
+- **Nothing reads this channel**: a channel no step or code reads. In an imported pipeline this
+  is often a start value (`ch_logs = channel.empty()`) that every branch sets again before it is
+  read.
+
 ## Groups of steps
 
 Steps that belong together (a quality check and its report, an alignment with its sorting and

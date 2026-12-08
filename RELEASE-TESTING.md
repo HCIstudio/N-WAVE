@@ -248,6 +248,8 @@ or has an issue that is explicitly moved to a later release.
 - [ ] With no network for the containers (unplug, or a firewall): the analysis still works.
 - [ ] `NWAVE_BIOFLOW=off` and `NWAVE_LINT=off`: the panel says which tool isn't available.
 - [ ] **Canvas views**: connections made in code show as dashed lines with a warning.
+      Channel code nothing connects to says why under its name ("Makes no channel: runs on
+      its own", "Nothing reads this channel").
       **Specification** and **Dependencies** show BioFlow-Insight's graphs of the code, read-only
       on blueprint paper (analysing first if needed): selecting a process shows what it depends
       on and what a change affects, subworkflows collapse to one box, the side panel's numbers

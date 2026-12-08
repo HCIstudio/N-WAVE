@@ -10,6 +10,8 @@ interface NfCoreValueInputsProps {
   onChange: (values: ValueMap) => void;
   legend?: string;
   hint?: React.ReactNode;
+  /** Inputs set to code by an imported pipeline: edited as a Groovy expression. */
+  expressions?: string[];
 }
 
 const inputClassName =
@@ -21,6 +23,7 @@ const NfCoreValueInputs: React.FC<NfCoreValueInputsProps> = ({
   values,
   onChange,
   legend = "Module inputs",
+  expressions = [],
   hint = (
     <>
       Values passed to the module&apos;s <code>val</code> inputs.
@@ -37,7 +40,8 @@ const NfCoreValueInputs: React.FC<NfCoreValueInputsProps> = ({
     <fieldset className="space-y-3 border-t border-accent pt-4">
       <legend className="text-sm font-semibold text-text">{legend}</legend>
       <p className="text-xs text-text-light">{hint}</p>
-      {inputs.map((input) => {
+      {inputs.map((declared) => {
+        const input: NfCoreValueInput = expressions.includes(declared.name) ? { ...declared, type: "expression" } : declared;
         const id = `${fieldId}-${input.name}`;
         const value = values[input.name] ?? input.defaultValue;
         const description = input.description ? (

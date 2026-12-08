@@ -143,7 +143,9 @@ const checkNodes = (
     }
     // Code placed outside the workflow block (a function, `params.x = …`) is part of the script as it is.
     const placed = node.type === "channelOperator" && placementOf(node.data) !== null;
-    if (!connected && !placed && node.type !== "parameters" && node.type !== "pipeline" && node.type !== "branch") {
+    // Channel code that reads no channel runs as written (a check, a log message): nothing to connect.
+    const standalone = node.type === "channelOperator" && (node.data.inputs?.length ?? 0) === 0;
+    if (!connected && !placed && !standalone && node.type !== "parameters" && node.type !== "pipeline" && node.type !== "branch") {
       add(node, "unconnected", "warning", `“${label}” isn't connected to anything, so it won't take part in the run.`);
       continue;
     }
@@ -355,4 +357,16 @@ export const checkWorkflow = (
     ...problems.filter((problem) => problem.level === "error"),
     ...problems.filter((problem) => problem.level === "warning"),
   ];
+};
+
+/**
+ * The check's problems without "isn't connected" for a step that code calls or
+ * reads: the canvas draws that connection dashed (`code:from->to` problems), and
+ * the step takes part in the run.
+ */
+export const connectedInCode = (problems: WorkflowProblem[], canvasProblems: WorkflowProblem[]): WorkflowProblem[] => {
+  const inCode = new Set(
+    canvasProblems.flatMap((problem) => (problem.id.startsWith("code:") ? problem.id.slice("code:".length).split("->") : [])),
+  );
+  return inCode.size === 0 ? problems : problems.filter((problem) => !(problem.nodeId && inCode.has(problem.nodeId) && problem.id === `${problem.nodeId}:unconnected`));
 };

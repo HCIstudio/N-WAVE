@@ -122,6 +122,21 @@ const commentLabel = (comments: string[]): string | null => {
   return text === null ? null : labelCommentIndex(comments) === 0 ? text : "";
 };
 
+/**
+ * What code that makes no channel does, for its name: its first comment that
+ * says something, else the first function it calls (`validateInputParameters()`).
+ */
+const describeCode = (code: string): string | null => {
+  for (const line of code.split("\n")) {
+    const text = commentText(line.trim());
+    if (text && /[\p{L}\p{N}]/u.test(text)) return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+  }
+  const declared = code.match(/^\s*def\s+([A-Za-z_]\w*)\s*$/);
+  if (declared) return `Declares ${declared[1]}`;
+  const call = maskSource(code).match(/(?<![.\w])([A-Za-z_]\w*)\s*\(/);
+  return call && !["if", "for", "while", "switch"].includes(call[1]) ? `${call[1]}()` : null;
+};
+
 /** A channel operator applied to something: `x.map { … }`, `x.first()`, `x.out.bam.collect()`. */
 const CHANNEL_OPERATOR_CALL =
   /^\s*[A-Za-z_][\w.]*\s*\.\s*(?:map|filter|flatMap|collect|combine|join|mix|first|last|groupTuple|toList|toSortedList|branch|multiMap|flatten|unique|distinct|ifEmpty|concat|cross|transpose|splitCsv|splitText|splitFasta|splitFastq|collectFile|buffer|count|take|reduce|merge|dump)\s*[({]/;
@@ -511,6 +526,49 @@ const settingValue = (literal: string): string | number | boolean => {
   const gstring = text.match(/^"([\s\S]*)"$/)?.[1];
   if (gstring !== undefined) return gstring.replace(/\\([\\"$])/g, "$1");
   return text;
+};
+
+/**
+ * An nf-core value setting from a call's argument. Code (an expression, a
+ * variable of the workflow) is kept as written: `expressions` names it, so the
+ * export writes it as code, not as the setting's type (registry/nfcore/inputChannels.ts).
+ */
+const setValue = (values: Record<string, unknown>, expressions: Set<string>, name: string, argument: string) => {
+  const value = settingValue(argument);
+  values[name] = value;
+  if (typeof value === "string" && !argument.trim().startsWith('"') && !isLiteral(argument)) expressions.add(name);
+  else expressions.delete(name);
+};
+
+/** Names code can read without the workflow defining them. */
+const GLOBAL_NAMES = new Set([
+  "params", "workflow", "nextflow", "projectDir", "launchDir", "baseDir", "moduleDir", "task",
+  "true", "false", "null", "it", "in", "instanceof", "as", "new", "channel", "Channel", "file", "files",
+]);
+
+/**
+ * nf-core value settings kept as code only where the code can be written back:
+ * every variable it reads is one channel or value a single node of the import
+ * makes, under that name. Others (a variable the import couldn't place) stay
+ * a setting, as before.
+ */
+const keepWritableExpressions = (nodes: Node<NodeData>[]) => {
+  const made = new Map<string, number>();
+  for (const node of nodes) {
+    for (const output of node.data.outputs ?? []) made.set(output.name, (made.get(output.name) ?? 0) + 1);
+  }
+  for (const node of nodes) {
+    const expressions = node.data.nfcoreExpressions as string[] | undefined;
+    if (!expressions) continue;
+    const values = (node.data.nfcoreValues ?? {}) as Record<string, unknown>;
+    const kept = expressions.filter((name) => {
+      const code = maskSource(String(values[name] ?? ""));
+      return [...code.matchAll(/(?<![.\w$])([A-Za-z_]\w*)(?!\s*[:(\w])/g)].every(
+        (match) => GLOBAL_NAMES.has(match[1]) || made.get(match[1]) === 1,
+      );
+    });
+    node.data = kept.length > 0 ? { ...node.data, nfcoreExpressions: kept } : (({ nfcoreExpressions: _, ...rest }) => rest as NodeData)(node.data);
+  }
 };
 
 /** A param value a Parameters node can hold: a number, a boolean or a plain string. */
@@ -1049,7 +1107,9 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     // Without a name of its own (a comment, a channel the script named), the
     // code names it: its operators; and what the first is given is its subtitle.
     const summary = summarizeChannelCode(code);
-    const key = outputs[0] ?? uniqueName(lowerSnake(label ?? summary?.label ?? `ch_channels_${unlabeled}`) || "channels", outputlessKeys);
+    // Code that makes no channel (checks, logging): named by its first comment, else by what it calls first.
+    const described = outputs.length === 0 && label === null && !summary ? describeCode(code) : null;
+    const key = outputs[0] ?? uniqueName(lowerSnake(label ?? summary?.label ?? described ?? `ch_channels_${unlabeled}`) || "channels", outputlessKeys);
     const named = label !== null || outputs.some((name) => !madeUpNames.has(name));
     const subtitle = !summary ? "Channel code" : named ? [summary.label, summary.subtitle].filter(Boolean).join(" · ") : summary.subtitle || "Channel code";
     const node = addNode(
@@ -1063,7 +1123,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         outputs: outputs.map((name) => ({ name, label: name, isConnectable: true })),
         channelNames: Object.fromEntries(outputs.map((name) => [name, name])),
       },
-      label ?? (named ? undefined : summary?.label) ?? key,
+      label ?? (named ? undefined : summary?.label) ?? described ?? key,
     );
     for (const [name, references] of inputs) for (const reference of references) connect(reference, node, name, 0);
     for (const name of outputs) {
@@ -1199,6 +1259,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const groups = (moduleId && !moduleId.includes("subworkflows") ? (catalogGroups(moduleId) ?? []) : []) as NfCoreModuleInputGroup[];
     if (groups.length > 0) {
       const values: Record<string, unknown> = { ...((data.nfcoreValues as Record<string, unknown>) ?? {}) };
+      const expressions = new Set((data.nfcoreExpressions as string[] | undefined) ?? []);
       [...groups]
         .sort((left, right) => left.argumentIndex - right.argumentIndex)
         .forEach((group, index) => {
@@ -1210,7 +1271,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
           // A placeholder for nothing connected: `[]`, `[[:], [], …]`.
           if (/^\[[\s[\]:,]*\]$/.test(argument.trim()) && paths.length > 0) return;
           if (paths.length === 0) {
-            for (const item of vals) values[item.name] = settingValue(argument);
+            for (const item of vals) setValue(values, expressions, item.name, argument);
             return;
           }
           const resolved = resolveArgument(argument) ?? (paths.length === 1 ? argumentOperator(stepName, paths[0].name, argument) : null);
@@ -1224,17 +1285,19 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
           });
         });
       if (Object.keys(values).length > 0) node.data = { ...node.data, nfcoreValues: values };
+      if (expressions.size > 0) node.data = { ...node.data, nfcoreExpressions: [...expressions] };
       return complete;
     }
     // nf-core subworkflows: channel takes are ports, value takes settings.
     const takes = subworkflowTakes(String(data.nwaveNfCoreModuleId ?? ""));
     if (takes) {
       const values: Record<string, unknown> = { ...((data.nfcoreValues as Record<string, unknown>) ?? {}) };
+      const expressions = new Set((data.nfcoreExpressions as string[] | undefined) ?? []);
       takes.forEach((take, index) => {
         const argument = args[index];
         if (argument === undefined) return;
         if (take.kind === "value") {
-          values[take.name] = settingValue(argument);
+          setValue(values, expressions, take.name, argument);
           return;
         }
         // Its placeholder: nothing connected.
@@ -1249,6 +1312,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         });
       });
       if (Object.keys(values).length > 0) node.data = { ...node.data, nfcoreValues: values };
+      if (expressions.size > 0) node.data = { ...node.data, nfcoreExpressions: [...expressions] };
       return complete;
     }
     const stored = data.customNodeDefinition as StoredCustomNode | undefined;
@@ -1563,7 +1627,9 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
    * statements are in that arm.
    */
   const walk = (list: Statement[], membership: { id: string; arm: string } | null, readsAfter: Reads[]) => {
-    const listReads = membership ? list.map((statement) => usedNames(statement.text, assignedAnywhere)) : readsOf;
+    // In an arm, its own `def`s are variables too: later statements of the arm read them.
+    const known = membership ? new Set([...assignedAnywhere, ...list.flatMap((statement) => definedNames(statement.text))]) : assignedAnywhere;
+    const listReads = membership ? list.map((statement) => usedNames(statement.text, known)) : readsOf;
     let block: Statement[] = [];
     let blockLabel: string | null = null;
     let blockEnd = 0;
@@ -1897,6 +1963,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       `${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""} ${names.length === 1 ? "is" : "are"} set in if blocks one after another: each block's value is connected, as if only one of their conditions holds at a time. Check the connections where the conditions can hold together.`,
     );
   }
+
+  keepWritableExpressions(nodes);
 
   const channels: ImportedCanvas["channels"] = {};
   for (const [name, source] of sources) channels[name] = [{ nodeId: source.nodeId, port: source.port }];
