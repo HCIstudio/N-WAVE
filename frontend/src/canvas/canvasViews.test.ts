@@ -5,7 +5,7 @@ import { lineOwners } from "../analysis/scriptLines";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { generateNextflowScriptWithNames } from "../generators/core/generateNextflowScript";
 import { importNextflowScript } from "../workflows/import/importScript";
-import { codeConnections, groupFrames, isDrawnNode, keepUnchanged } from "./canvasViews";
+import { codeConnections, groupFrames, isDrawnNode, keepUnchanged, unconnectedCode, withReason } from "./canvasViews";
 
 const connectionsOf = (nodes: Node<NodeData>[], edges: Edge[]) => {
   const { script, names } = generateNextflowScriptWithNames(
@@ -124,5 +124,52 @@ describe("drawn frames", () => {
     expect(moved[0]).not.toBe(first[0]);
     expect(moved[0].position.x).toBe(30);
     expect(moved[1]).toBe(first[1]);
+  });
+});
+
+describe("channel code nothing connects to", () => {
+  const code = (id: string, inputs: number, outputs: number): Node => ({
+    id,
+    type: "channelOperator",
+    position: { x: 0, y: 0 },
+    data: {
+      inputs: Array.from({ length: inputs }, (_, index) => ({ name: `in${index}` })),
+      outputs: Array.from({ length: outputs }, (_, index) => ({ name: `out${index}` })),
+    },
+  });
+  const nodes = [code("check", 0, 0), code("start", 0, 1), code("used", 0, 1), code("reader", 1, 0), code("waiting", 1, 1)];
+  const edges: Edge[] = [{ id: "e", source: "used", target: "reader" }];
+
+  it("says why: code that makes no channel runs on its own, a channel nobody reads", () => {
+    expect(Object.fromEntries(unconnectedCode(nodes, edges))).toEqual({
+      check: "Makes no channel: runs on its own",
+      start: "Nothing reads this channel",
+    });
+  });
+
+  it("leaves steps alone, and code waiting for an input to be connected", () => {
+    const step: Node = { id: "step", type: "process", position: { x: 0, y: 0 }, data: { inputs: [], outputs: [] } };
+    expect(unconnectedCode([...nodes, step], edges).has("step")).toBe(false);
+    expect(unconnectedCode(nodes, edges).has("waiting")).toBe(false);
+  });
+
+  it("shows the reason on the node, the same node when it already does", () => {
+    const shown = withReason(nodes[0], "Makes no channel: runs on its own");
+    expect(shown.data.unconnected).toBe("Makes no channel: runs on its own");
+    expect(withReason(shown, "Makes no channel: runs on its own")).toBe(shown);
+    expect(withReason(nodes[1], undefined)).toBe(nodes[1]);
+  });
+});
+
+describe("imported code that makes no channel", () => {
+  const labels = (body: string) =>
+    importNextflowScript(`workflow {\n${body}\n\n    ch_reads = channel.of(1)\n    ch_reads.view()\n}\n`)
+      .nodes.filter((node) => node.type === "channelOperator")
+      .map((node) => node.data.label);
+
+  it("is named by its comment, else by what it calls or declares", () => {
+    expect(labels("    //\n    // Check the config\n    //\n    checkConfigProvided()")).toContain("Check the config");
+    expect(labels("    validateInputParameters()")).toContain("validateInputParameters()");
+    expect(labels("    def ch_later")).toContain("Declares ch_later");
   });
 });

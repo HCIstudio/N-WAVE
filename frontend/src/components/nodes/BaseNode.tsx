@@ -69,6 +69,8 @@ export interface NodeData {
   label?: string;
   subtitle?: string;
   note?: string; // Small additional note below subtitle
+  /** Why nothing connects to this channel code (drawn by the canvas, canvasViews.ts unconnectedCode). */
+  unconnected?: string;
   status?: "running" | "success" | "error" | "waiting" | "disabled";
   inputs?: PortData[];
   outputs?: PortData[];
@@ -382,6 +384,11 @@ const BaseNode = ({
         {data.note && (
           <div className="text-[8px] text-gray-400 truncate mt-0.5">
             {data.note}
+          </div>
+        )}
+        {data.unconnected && (
+          <div className="text-[9px] italic text-gray-500 truncate mt-0.5" data-unconnected>
+            {data.unconnected}
           </div>
         )}
       </div>

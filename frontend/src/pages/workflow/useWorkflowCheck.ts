@@ -12,6 +12,7 @@ import { logActivity } from "../../activity/activityLog";
 import type { ExecutionSettings } from "../../types/execution";
 import {
   checkWorkflow,
+  connectedInCode,
   type DockerStatus,
   type NextflowStatus,
   type ServerLimits,
@@ -79,7 +80,7 @@ export const useWorkflowCheck = ({ nodes, edges, settings, missingNfCoreComponen
 
   const problems = useMemo(() => {
     if (mode === "off") return analysisProblems;
-    const own = checkWorkflow(nodes, edges, { missingNfCoreComponents, settings, ...server }).filter(
+    const own = connectedInCode(checkWorkflow(nodes, edges, { missingNfCoreComponents, settings, ...server }), analysisProblems).filter(
       (problem) => hintsOn || !problem.id.startsWith("fit:"),
     );
     // Errors first, the check's own before the analysis's.

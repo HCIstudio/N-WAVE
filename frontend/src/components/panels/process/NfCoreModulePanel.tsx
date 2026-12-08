@@ -108,6 +108,7 @@ const NfCoreModulePanel: React.FC<NfCoreModulePanelProps> = ({
       <NfCoreValueInputs
         inputs={valueInputs}
         values={node.data.nfcoreValues ?? {}}
+        expressions={node.data.nfcoreExpressions as string[] | undefined}
         onChange={(nfcoreValues) => onSave(node.id, { nfcoreValues })}
       />
 
