@@ -65,9 +65,10 @@ The nf-core pipelines rnaseq, chipseq, atacseq and sarek import this way with ev
 call as a node, in a few seconds for sarek's 340 steps.
 
 **Group subworkflows**, in the import dialog, is on by default: each subworkflow's steps come in
-as a group, and a pipeline with more than 60 steps opens with its groups
-[folded](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in),
-each one node. Switch it off to get every step side by side, as one flat workflow without groups
+as a group you can
+[fold](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in)
+into one node. The pipeline opens unfolded, and with more than 60 steps its
+[channel code hidden](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code). Switch it off to get every step side by side, as one flat workflow without groups
 (the same steps, written without subworkflows). With
 [Groups and folding](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features) switched off, the
 option isn't shown.

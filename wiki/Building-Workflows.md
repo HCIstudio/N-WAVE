@@ -7,9 +7,11 @@ writes the Nextflow script from it. What each node does is in the
 On the home page:
 
 - **New Workflow** offers an **Empty workflow**, the **QC of FASTQ files** template (FastQC on
-  two test samples and a MultiQC report), or an editable copy of a built-in demo.
+  two test samples and a MultiQC report), or an editable copy of a built-in demo. **Import
+  Workflow…** at its top opens the import instead.
 - **Import Workflow** reads a Nextflow script (`.nf`, pasted or from a file), a project zip or
-  a project folder and draws it on the canvas; warnings show above the canvas
+  a project folder and draws it on the canvas; what it couldn't import as written is listed
+  under **Import notes** in the workflow check
   ([Importing workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows)).
 - On a workflow card: **Edit** (name and description), **Duplicate** and **Delete**.
 
@@ -87,8 +89,10 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 ### Hiding channel code
 
 Channel code (the nodes that reshape channels between steps: `map`, `mix`, `join`,
-`Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. **Channel code:
-shown**, at the top left of the canvas, hides it, to see how the tools connect:
+`Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. The **Channel
+code** switch, at the top left of the canvas, hides it when switched off, to see how the tools
+connect. A workflow with more than 60 steps opens with it off; the switch is remembered per
+workflow.
 
 - Hidden, the canvas draws the steps only. A step whose data reaches another through channel
   code is connected to it straight, by a grey dotted line **through channel code**.

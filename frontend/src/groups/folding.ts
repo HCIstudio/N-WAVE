@@ -13,8 +13,9 @@
 // they connect to outside it; everything else is hidden until you step out.
 
 import type { Edge, Node } from "@xyflow/react";
+import { isBranchNode } from "../branches/branches";
 import { groupColor, groupColorsOf } from "./groupColors";
-import { groupOf, groupsOf, groupTitle } from "./groups";
+import { drawnGroupsOf, groupOf, groupTitle } from "./groups";
 
 type AnyNode = Pick<Node, "id" | "type" | "data" | "position">;
 
@@ -144,7 +145,7 @@ const foldNode = (
       group,
       title: groupTitle(group),
       members: members.map((member) => member.id),
-      steps: members.map((member) => labelOf(member, member.id)),
+      steps: members.filter((member) => !isBranchNode(member)).map((member) => labelOf(member, member.id)),
       color,
       takes,
       emits: emits.map(({ id, label }) => ({ id, label })),
@@ -203,7 +204,8 @@ export const foldedView = <N extends AnyNode & { hidden?: boolean; className?: s
   edges: Edge[],
   stepIn: string | null = null,
 ): FoldedView<N> => {
-  const groups = groupsOf(nodes);
+  // A group's Branch nodes fold and step in with it.
+  const groups = drawnGroupsOf(nodes);
   const inside = stepIn ? groups.get(stepIn) : undefined;
   if (inside) {
     const members = new Set(inside.map((node) => node.id));
@@ -276,7 +278,7 @@ export const foldMoveTargets = (
   group: string,
   to: { x: number; y: number },
 ): Array<{ id: string; position: { x: number; y: number } }> => {
-  const members = groupsOf(nodes).get(group) ?? [];
+  const members = drawnGroupsOf(nodes).get(group) ?? [];
   if (members.length === 0) return [];
   const dx = to.x - Math.min(...members.map((member) => member.position.x));
   const dy = to.y - Math.min(...members.map((member) => member.position.y));

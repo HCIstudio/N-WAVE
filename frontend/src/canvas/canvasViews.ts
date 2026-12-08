@@ -8,11 +8,11 @@
 
 import type { Edge, Node } from "@xyflow/react";
 import { armStyle } from "../branches/armStyles";
-import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, paramsRead } from "../branches/branches";
+import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, isBranchNode, paramsRead } from "../branches/branches";
 import { getNodeParameters } from "../registry/params";
 import type { LineOwners } from "../analysis/scriptLines";
 import { groupColorsOf } from "../groups/groupColors";
-import { groupsOf, groupTitle } from "../groups/groups";
+import { drawnGroupsOf, groupTitle } from "../groups/groups";
 import { maskSource, topLevelItems } from "../workflows/import/nextflowSource";
 
 export type CanvasView = "editor" | "specification" | "dependencies";
@@ -168,7 +168,8 @@ export const groupFrames = (
   /** Steps not drawn (hidden channel code): the frame is around the others. */
   skip?: Set<string>,
 ): Node<GroupNodeData>[] => {
-  const groups = groupsOf(nodes);
+  // Around its Branch nodes too.
+  const groups = drawnGroupsOf(nodes);
   const colors = groupColorsOf(groups);
   return [...groups].flatMap(([group, all]) => {
     if (shown && !shown(group)) return [];
@@ -193,7 +194,7 @@ export const groupFrames = (
       connectable: false,
       deletable: false,
       focusable: false,
-      data: { group, title: groupTitle(group), steps: stepLabels(members), members: members.map((member) => member.id), color: colors.get(group) ?? 0 },
+      data: { group, title: groupTitle(group), steps: stepLabels(members.filter((member) => !isBranchNode(member))), members: members.map((member) => member.id), color: colors.get(group) ?? 0 },
     };
     return [frame];
   });
@@ -318,6 +319,12 @@ export const conditionalEdge = (edge: Edge, nodes: Node[]): Edge => {
     data: { ...(edge.data ?? {}), whenLabel: `Only in the arm ${title}` },
   };
 };
+
+/**
+ * Above this many steps, a workflow is large: its channel code is hidden until
+ * shown (#315), so its tools and how they connect stand out.
+ */
+export const LARGE_WORKFLOW_STEPS = 60;
 
 /** Channel code: what hiding it (#315) leaves out of the canvas. */
 export const isChannelCode = (node: Pick<Node, "type">): boolean => node.type === "channelOperator";

@@ -319,7 +319,7 @@ describe("the large workflows course's tasks", () => {
       ),
     ).toBe(true);
     expect(channelCode.done?.(withClicks(["Fit view"]))).toBe(false);
-    expect(channelCode.done?.(withClicks(["Channel code: shown"]))).toBe(true);
+    expect(channelCode.done?.(withClicks(["Channel code"]))).toBe(true);
   });
 });
 

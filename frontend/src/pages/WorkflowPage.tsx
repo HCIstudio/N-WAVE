@@ -73,7 +73,7 @@ import GroupBar from "../components/canvas/GroupBar";
 import FindStep from "../components/canvas/FindStep";
 import type { FoundStep } from "../canvas/findSteps";
 import { ShowChannelCodeContext } from "../components/canvas/DerivedEdge";
-import { isChannelCode } from "../canvas/canvasViews";
+import { isChannelCode, LARGE_WORKFLOW_STEPS } from "../canvas/canvasViews";
 import { groupColor, groupColorsOf } from "../groups/groupColors";
 import { dimEdgeOffPath, dimOffPath, stepPath } from "../canvas/stepPath";
 import { useChannelCodeHidden } from "./workflow/useChannelCodeHidden";
@@ -235,7 +235,9 @@ const WorkflowPageContent: React.FC = () => {
   const groupsOn = useFeature("groups");
   // Channel code shown or hidden (#315): remembered per workflow; can be switched off for everyone.
   const channelCodeToggleOn = useFeature("hideChannelCode");
-  const [channelCodeChoice, setChannelCodeHidden] = useChannelCodeHidden(workflowId);
+  // A large workflow (an imported pipeline) starts with it hidden: its tools stand out.
+  const largeWorkflow = useMemo(() => nodes.filter(isGroupable).length > LARGE_WORKFLOW_STEPS, [nodes]);
+  const [channelCodeChoice, setChannelCodeHidden] = useChannelCodeHidden(workflowId, largeWorkflow);
   const hasChannelCode = useMemo(() => nodes.some(isChannelCode), [nodes]);
   const channelCodeHidden = channelCodeToggleOn && channelCodeChoice && hasChannelCode;
   const canvasView = useCanvasView(nodes, edges, workflowName, {

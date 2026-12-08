@@ -501,17 +501,17 @@ const LARGE: CourseStep[] = [
       <>
         Folded, the group is one stacked node, like an nf-core subworkflow: <strong>Step in</strong> shows its steps,{" "}
         <strong>Unfold</strong> draws them again. Folding changes only the canvas, never the code. An imported pipeline
-        comes in with its subworkflows as groups (the import&apos;s <strong>Group subworkflows</strong> option), folded
-        when it has more than 60 steps.
+        comes in with its subworkflows as groups (the import&apos;s <strong>Group subworkflows</strong> option), each
+        one ready to fold.
       </>
     ),
   },
   {
     text: (
       <>
-        <strong>Collect QC reports</strong> is channel code: it gathers the reports for MultiQC. Click{" "}
-        <strong>Channel code: shown</strong> to hide it: the steps then connect straight, dashed, through it. The code
-        stays the same.
+        <strong>Collect QC reports</strong> is channel code: it gathers the reports for MultiQC. Switch{" "}
+        <strong>Channel code</strong> (top left) off to hide it: the steps then connect straight, dashed, through it.
+        The code stays the same.
       </>
     ),
     target: '[role="toolbar"][aria-label="Canvas"]',

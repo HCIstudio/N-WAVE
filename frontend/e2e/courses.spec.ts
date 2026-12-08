@@ -202,7 +202,9 @@ test.describe("courses", () => {
     await card.getByRole("button", { name: "Next" }).click();
 
     await expect(card).toContainText("Collect QC reports");
-    await page.getByRole("button", { name: "Channel code: shown" }).click();
+    const channelCode = page.getByRole("switch", { name: "Channel code" });
+    await channelCode.click();
+    await expect(channelCode).not.toBeChecked();
     await expect(node("qc_reports")).toHaveCount(0);
     await expect(card).toContainText("by group");
     await card.getByRole("button", { name: "Next" }).click();

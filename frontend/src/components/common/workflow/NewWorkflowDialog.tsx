@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import type React from "react";
 import { useId } from "react";
-import { Loader } from "lucide-react";
+import { Loader, Upload } from "lucide-react";
 import Modal from "../dialogs/Modal";
 import WorkflowPreview from "./WorkflowPreview";
 import type { WorkflowDescriptor } from "../../../types/backend";
@@ -27,6 +27,8 @@ interface NewWorkflowDialogProps {
   onChoose: (choice: NewWorkflowChoice) => void;
   /** The choice being created, while it waits on the backend. */
   pendingKey: string | null;
+  /** Import a workflow instead (the home page's Import Workflow): offered when given. */
+  onImport?: () => void;
 }
 
 const NewWorkflowDialog: React.FC<NewWorkflowDialogProps> = ({
@@ -37,6 +39,7 @@ const NewWorkflowDialog: React.FC<NewWorkflowDialogProps> = ({
   pendingKey,
   courseHint,
   highlightKey,
+  onImport,
 }) => {
   const idPrefix = useId();
   const choices: Array<{ choice: NewWorkflowChoice; name: string; description: string; detail?: string }> = [
@@ -63,6 +66,25 @@ const NewWorkflowDialog: React.FC<NewWorkflowDialogProps> = ({
           <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-sky-300">Course</span>
           {courseHint}
         </p>
+      )}
+      {onImport && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-panel-border bg-accent p-3 text-sm text-text">
+          <span>
+            <span className="font-semibold">Already have a workflow?</span>{" "}
+            <span className="text-text-light">
+              Import a Nextflow script, a whole project (zip or folder) or a DAW model.
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={onImport}
+            disabled={pendingKey !== null}
+            className="flex items-center gap-1.5 rounded-md bg-nextflow-green px-3 py-1.5 font-medium text-white hover:opacity-90 disabled:opacity-60"
+          >
+            <Upload size={16} aria-hidden />
+            Import Workflow…
+          </button>
+        </div>
       )}
       <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {choices.map(({ choice, name, description, detail }) => {
