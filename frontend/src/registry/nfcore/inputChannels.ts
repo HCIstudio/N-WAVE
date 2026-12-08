@@ -207,6 +207,12 @@ export const buildNfCoreGroupChannels = (
         path.upstream !== null,
     );
 
+    // A value input connected to a channel (an imported `MACS3_CALLPEAK(ch_bam, ch_gsize)`): the channel.
+    const onlyValue = items.length === 1 && items[0].kind === "val" ? upstreamFor(items[0].name) : null;
+    if (onlyValue) {
+      channels.push({ name: onlyValue });
+      continue;
+    }
     if (connected.length === 0) {
       if (group === primaryGroup && hasPathPorts) return null;
       channels.push({ name: emptyGroupLiteral(items, literalFor) });

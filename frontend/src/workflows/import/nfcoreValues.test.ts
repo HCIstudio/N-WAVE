@@ -53,3 +53,48 @@ describe("an nf-core subworkflow's value set by code", () => {
     expect(written).toMatch(/FAA_SEQFU_SEQKIT\(.*, true\)/);
   });
 });
+
+describe("an nf-core module's value given as a channel", () => {
+  const macs = (setGsize: string) => `include { MACS3_CALLPEAK } from './modules/nf-core/macs3/callpeak/main'
+
+params.bams = 'bams.csv'
+params.gsize = ''
+
+process GSIZE {
+    output:
+    stdout
+    script:
+    "echo 2.7e9"
+}
+
+workflow {
+    ch_bams = channel.fromPath(params.bams).map { f -> [[id: f.baseName], f, []] }
+${setGsize}
+    MACS3_CALLPEAK(ch_bams, ch_gsize)
+}
+`;
+  const imported = (setGsize: string) => {
+    const result = importNextflowScript(macs(setGsize), { catalog: catalog as never });
+    registerDynamicNodeDefinitions(result.definitions);
+    const step = result.nodes.find((node) => node.data.label === "MACS3_CALLPEAK");
+    return { ...result, step, written: generateNextflowScript(result.nodes, result.edges, "wf", "results") };
+  };
+
+  it("is connected when an if/else sets it from several places: the step reads either", () => {
+    const { step, edges, written } = imported(
+      ["    ch_gsize = channel.value(params.gsize)", "    if (!params.gsize) {", "        GSIZE()", "        ch_gsize = GSIZE.out", "    }"].join("\n"),
+    );
+    expect(edges.some((edge) => edge.target === step?.id && edge.targetHandle === "macs3_gsize")).toBe(true);
+    expect(step?.data.inputs?.map((input) => input.name)).toContain("macs3_gsize");
+    expect(written).not.toContain("'ch_gsize'");
+    expect(written).toMatch(/MACS3_CALLPEAK\([^,]+, (ch_gsize\w*)\)/);
+  });
+
+  it("stays a setting, with a note, when the channel was changed on its way (`.collect()`)", () => {
+    const { step, edges, warnings } = imported(
+      ["    ch_gsize = channel.value(params.gsize)", "    if (!params.gsize) {", "        GSIZE()", "        ch_gsize = GSIZE.out.mix(ch_bams).collect()", "    }"].join("\n"),
+    );
+    expect(edges.some((edge) => edge.target === step?.id && edge.targetHandle === "macs3_gsize")).toBe(false);
+    expect(warnings.some((warning) => warning.includes("MACS3_CALLPEAK's setting macs3_gsize"))).toBe(true);
+  });
+});
