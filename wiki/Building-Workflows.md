@@ -99,6 +99,9 @@ workflow.
 
 - Hidden, the canvas draws the steps only. A step whose data reaches another through channel
   code is connected to it straight, by a grey dotted line **through channel code**.
+- A step that reads from six or more steps this way (a MultiQC report, for one) gets their lines
+  as one bundle: they meet just before it and spread to its inputs from there, drawn faint.
+  Hovering a line, or selecting a step on its path, draws it in full.
 - Click such a line to list the channel code it goes through, in order; **Show channel code**
   shows it again and goes to the first of it. A problem on hidden channel code, or **Zoom to
   the failing step**, shows it again too.
@@ -131,7 +134,9 @@ browser demo they are greyed out and say so.
 node's output that the canvas doesn't connect to it, for example an imported
 `if (params.trim) { TRIM(ch_reads) }`. N-WAVE finds these in the code it writes for the
 canvas, draws them dashed, and says so in the workflow check (a warning on the node whose code
-makes them). They work without a server, in the browser demo too, and follow the
+makes them). What the canvas already shows another way isn't one: channel code that N-WAVE
+writes into the step it feeds, the line that joins a channel set in an if/else's arms, a named
+argument (`sort: true`), a closure's parameters and a Nextflow function such as `file()`. They work without a server, in the browser demo too, and follow the
 **Connection hints** switch (Global Settings → Features).
 
 Channel code that nothing connects to says why under its name:
