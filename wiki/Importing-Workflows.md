@@ -17,7 +17,7 @@ For a project, N-WAVE reads `main.nf` (or, without one, the top-most script with
 | --- | --- |
 | A process the script defines or includes from the project | A step that keeps its code: open it to read or edit it, its inputs and outputs are ports |
 | A named workflow (subworkflow) the script defines or includes from the project | Its steps, each a node of its own (see [Pipelines made of subworkflows](#pipelines-made-of-subworkflows)) |
-| An nf-core module or subworkflow (`modules/nf-core/…`) | The nf-core node, with its settings from `nextflow.config` (`ext.args`, …). A value the call gives as code (`params.skip_qc \|\| !params.fasta`, a variable) is kept as that code: its setting is a Groovy expression |
+| An nf-core module or subworkflow (`modules/nf-core/…`) | The nf-core node, with its settings from `nextflow.config` (`ext.args`, …). A value the call gives as code (`params.skip_qc \|\| !params.fasta`, a variable) is kept as that code: its setting is a Groovy expression. A variable set in several places, or in another workflow, can't be read there: the setting keeps its text and the import notes say which to check. An nf-core subworkflow that takes values only (no channels) runs on its own |
 | A step from your node library, unchanged | That custom node |
 | `STEP(ch_reads)`, `STEP.out.reads` | Connections between steps |
 | `if` / `else if` / `else` and `switch` whose arms call steps | A **Branch** node with each arm's steps, connected as the code reads (see [Branches and loops](#branches-and-loops)) |

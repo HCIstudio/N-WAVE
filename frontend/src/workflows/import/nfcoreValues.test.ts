@@ -35,6 +35,12 @@ describe("an nf-core subworkflow's value set by code", () => {
     expect(written).toMatch(/FAA_SEQFU_SEQKIT\(.*, skip_it\)/);
   });
 
+  it("reads a variable the workflow's code declares with def", () => {
+    const { step, written } = roundTrip("skip_it", "    println 'checking'\n    def Boolean skip_it = params.skip_qc\n");
+    expect(step?.data.nfcoreExpressions).toEqual(["skip_preprocessing"]);
+    expect(written).toMatch(/FAA_SEQFU_SEQKIT\(.*, skip_it\)/);
+  });
+
   it("stays a setting when it reads a variable the workflow doesn't make (nothing undefined is written)", () => {
     const { step, written } = roundTrip("nowhere_defined");
     expect(step?.data.nfcoreExpressions).toBeUndefined();

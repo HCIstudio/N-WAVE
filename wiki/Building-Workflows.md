@@ -65,6 +65,9 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   bright, channel code dim) and each group's name stays readable: click a name to zoom to the
   group. A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name
   on it.
+  A name wider than its group's frame wraps onto more lines rather than run under the next one.
+- **Large workflows** (more than 150 nodes) keep only what is in view in the page, and while
+  the view moves, dashed lines are drawn solid: zooming and panning stay smooth.
 - **Minimap**: a small map of the whole canvas sits at the bottom left, above the zoom
   buttons, colored like the legend, each group in its color. During and after a run
   it colors the steps by what they did: running, done, failed, reused from the cache, or not run
@@ -139,6 +142,8 @@ Channel code that nothing connects to says why under its name:
 - **Nothing reads this channel**: a channel no step or code reads. In an imported pipeline this
   is often a start value (`ch_logs = channel.empty()`) that every branch sets again before it is
   read.
+- **Read in the settings of …**: a value a step's setting reads by name, written as code
+  (`pre_help_text` for a help message): the setting, not a connection, reads it.
 
 ## Groups of steps
 

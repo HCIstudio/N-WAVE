@@ -119,7 +119,7 @@ export const isReferenceTake = (take: NfCoreSubworkflowTake, takes: NfCoreSubwor
  * Generate the include and call of a subworkflow. Channel takes get the
  * connected channel (several connections are mixed); unconnected ones get
  * their placeholder expression from the settings. Waits for at least one
- * connection.
+ * connection, unless it takes values only.
  */
 export const generateNfCoreSubworkflowNode =
   (manifest: NfCoreAdapterManifest): NodeGenerator =>
@@ -158,7 +158,8 @@ export const generateNfCoreSubworkflowNode =
         node.data,
       );
     });
-    if (connected === 0) return null;
+    // Waits for a connection, unless it takes values only: then it runs on its own.
+    if (connected === 0 && takes.some((take) => take.kind === "channel")) return null;
 
     const alias = sanitizeVarName(processName).toUpperCase();
     const outputs = manifest.outputs.map((output) => {

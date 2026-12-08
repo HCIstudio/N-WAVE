@@ -195,9 +195,16 @@ describe("channel code that reads no channel", () => {
   });
 });
 
+describe("a step that reads no channel", () => {
+  it("isn't flagged as unconnected: it runs on its own (a subworkflow taking values only)", () => {
+    const step = node("step", "process", { inputs: [] });
+    expect(checkWorkflow([step], [], context()).map((problem) => problem.id)).not.toContain("step:unconnected");
+  });
+});
+
 describe("a step that code calls", () => {
   it("isn't flagged as unconnected: the dashed line connects it", () => {
-    const step = node("step", "process");
+    const step = node("step", "process", { inputs: [{ name: "reads" }] });
     const own = checkWorkflow([step], [], context());
     expect(own.map((problem) => problem.id)).toContain("step:unconnected");
     const dashed = { id: "code:caller->step", level: "warning" as const, message: "", nodeId: "caller" };

@@ -76,10 +76,12 @@ export const codeConnections = (
   )
     .join("")
     .split("\n");
-  // A process's own code (its inputs, its script) names nothing of the canvas.
+  // A process's own code (its inputs, its script) names nothing of the canvas;
+  // nor does a subworkflow's that is one step: its takes and steps are its own.
+  const stepNames = new Set(names.values());
   const inProcess = new Set<number>();
   for (const item of topLevelItems(script)) {
-    if (item.kind !== "process") continue;
+    if (item.kind !== "process" && !(item.kind === "workflow" && item.name && stepNames.has(item.name))) continue;
     const first = script.slice(0, item.start).split("\n").length;
     const last = script.slice(0, item.end).split("\n").length;
     for (let line = first; line <= last; line += 1) inProcess.add(line);
@@ -91,6 +93,8 @@ export const codeConnections = (
       const other = byName.get(match[1]);
       if (!other || other === owner || connected.has(`${owner}|${other}`))
         continue;
+      // `x = …` sets the variable another node also sets: it reads nothing of it.
+      if (!match[2] && /^\s*=(?!=)/.test(text.slice((match.index ?? 0) + match[0].length))) continue;
       // `B(…)` in A's code: A's code feeds B. `B.out`, B's channel: B feeds A.
       const calls = Boolean(match[2]);
       const connection: CodeConnection = calls
@@ -333,12 +337,26 @@ export const LARGE_WORKFLOW_STEPS = 60;
  */
 export const unconnectedCode = (nodes: Node[], edges: Edge[]): Map<string, string> => {
   const connected = new Set(edges.flatMap((edge) => [edge.source, edge.target]));
+  // A step's setting written as code (`pre_help_text`) reads a channel by its name.
+  const readers = new Map<string, string>();
+  for (const node of nodes) {
+    const data = node.data as { label?: unknown; nfcoreExpressions?: string[]; nfcoreValues?: Record<string, unknown> };
+    for (const setting of data.nfcoreExpressions ?? []) {
+      for (const [name] of String(data.nfcoreValues?.[setting] ?? "").matchAll(/(?<![.\w$])[A-Za-z_]\w*/g)) {
+        if (!readers.has(name)) readers.set(name, String(data.label ?? node.id));
+      }
+    }
+  }
   const reasons = new Map<string, string>();
   for (const node of nodes) {
     if (node.type !== "channelOperator" || connected.has(node.id)) continue;
-    const data = node.data as { inputs?: unknown[]; outputs?: unknown[] };
+    const data = node.data as { inputs?: unknown[]; outputs?: { name: string }[] };
     if ((data.inputs?.length ?? 0) > 0) continue;
-    reasons.set(node.id, (data.outputs?.length ?? 0) === 0 ? "Makes no channel: runs on its own" : "Nothing reads this channel");
+    const reader = (data.outputs ?? []).map((output) => readers.get(output.name)).find(Boolean);
+    reasons.set(
+      node.id,
+      reader ? `Read in the settings of ${reader}` : (data.outputs?.length ?? 0) === 0 ? "Makes no channel: runs on its own" : "Nothing reads this channel",
+    );
   }
   return reasons;
 };

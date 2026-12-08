@@ -5,7 +5,7 @@
 // Folded (#313), the group is one node, a stack of cards like an nf-core
 // subworkflow's, whose Step in shows its steps.
 
-import { Handle, type NodeProps, Position, useReactFlow } from "@xyflow/react";
+import { Handle, type NodeProps, Position, useReactFlow, useStore } from "@xyflow/react";
 import clsx from "clsx";
 import { AlertTriangle, ArrowDownToDot, FoldVertical, Layers, Pencil, UnfoldVertical, XCircle } from "lucide-react";
 import type React from "react";
@@ -15,6 +15,19 @@ import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
 import { RunTasksContext } from "../../execution/RunTasksContext";
 import type { GroupFoldData } from "../../groups/folding";
 import { groupColor } from "../../groups/groupColors";
+import { FAR_ZOOM } from "./zoomLevel";
+
+/**
+ * Zoomed far out, a group's name is drawn larger than the canvas's scale so it
+ * stays readable (index.css). Read here, by the few names, not by a style
+ * variable on the canvas: one there makes the browser restyle every node and
+ * connection on each step of a zoom. Rounded: a name redraws only when its size changes.
+ */
+const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
+  const scale = useStore((state) => (state.transform[2] < FAR_ZOOM ? Math.round((0.9 / state.transform[2]) * 10) / 10 : 0));
+  // No wider than its frame, drawn larger: a name doesn't run under the next frame's.
+  return scale > 0 ? { transform: `scale(${scale})`, maxWidth: width ? width / scale : undefined } : undefined;
+};
 
 export interface GroupActions {
   rename: (group: string) => void;
@@ -93,6 +106,7 @@ const GroupProblems: React.FC<{ group: string; title: string; members: string[];
 export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, positionAbsoluteY, width, height }) => {
   const { group, title, steps, members, color } = data as GroupNodeData;
   const actions = useContext(GroupActionsContext);
+  const farTitle = useFarTitleStyle(width);
   const { fitBounds } = useReactFlow();
   const hue = groupColor(color ?? 0);
   return (
@@ -105,7 +119,8 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
     >
       <header
         title={`Subworkflow ${group} in the code`}
-        className="group-frame-title pointer-events-auto flex w-max items-center gap-1 whitespace-nowrap rounded-md px-1 py-0.5 text-xs"
+        style={farTitle}
+        className="group-frame-title pointer-events-auto flex w-max max-w-full flex-wrap items-center gap-x-1 rounded-md px-1 py-0.5 text-xs"
       >
         <button
           type="button"
@@ -117,13 +132,13 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
           }
           aria-label={`Zoom to group “${title}”`}
           title="Zoom to this group"
-          className="nodrag flex items-center gap-1.5 rounded-sm px-1 font-semibold hover:bg-white/10"
+          className="nodrag flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left font-semibold hover:bg-white/10"
           style={{ color: hue }}
         >
           <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          {title}
+          <span className="break-words">{title}</span>
         </button>
-        <span className="text-text-light">{stepCount(steps)}</span>
+        <span className="whitespace-nowrap text-text-light">{stepCount(steps)}</span>
         <GroupProblems group={group} title={title} members={members ?? []} tone="frame" />
         <button
           type="button"
@@ -169,6 +184,7 @@ const useFoldRun = (members: string[]) => {
 export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
   const { group, title, steps, members, color, takes, emits } = data as GroupFoldData;
   const actions = useContext(GroupActionsContext);
+  const farTitle = useFarTitleStyle();
   const hue = groupColor(color ?? 0);
   const run = useFoldRun(members);
   const status = run.failed
@@ -206,7 +222,7 @@ export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
         )}
         style={{ borderColor: hue }}
       >
-        <header className="group-fold-title flex w-max max-w-full items-center gap-1 rounded-md px-2 pt-1.5">
+        <header style={farTitle} className="group-fold-title flex w-max max-w-full items-center gap-1 rounded-md px-2 pt-1.5">
           <Layers className="h-3.5 w-3.5 shrink-0" style={{ color: hue }} aria-hidden />
           <span className="truncate text-xs font-semibold" title={`Subworkflow ${group} in the code`}>
             {title}

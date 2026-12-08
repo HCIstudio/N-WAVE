@@ -7,6 +7,7 @@ import {
   ConnectionMode,
   useNodesInitialized,
   useReactFlow,
+  useOnViewportChange,
   useStore,
 } from "@xyflow/react";
 import type {
@@ -104,21 +105,41 @@ const useFitViewWhenMeasured = () => {
   }, [nodesInitialized, fitView]);
 };
 
-/** Below this zoom, steps are too small to read: the canvas shows them as blocks (index.css). */
-export const FAR_ZOOM = 0.35;
+import { FAR_ZOOM } from "./zoomLevel";
+
+export { FAR_ZOOM };
+
+/** From this many nodes on, the canvas leaves out what is out of view. */
+const LARGE_WORKFLOW = 150;
 
 /**
- * Tells the canvas's styles how far it is zoomed: `data-zoom="far"` and the
- * `--canvas-zoom` variable on `target` (no React render of the nodes).
+ * Tells the canvas's styles how far it is zoomed: `data-zoom="far"` on
+ * `target` (no React render of the nodes). Set only when it changes: any
+ * change there restyles every node and connection.
  */
 const ZoomLevel: FC<{ target: RefObject<HTMLDivElement | null> }> = ({ target }) => {
-  const zoom = useStore((state) => state.transform[2]);
+  const far = useStore((state) => state.transform[2] < FAR_ZOOM);
   useLayoutEffect(() => {
     const element = target.current;
-    if (!element) return;
-    element.style.setProperty("--canvas-zoom", String(zoom));
-    element.dataset.zoom = zoom < FAR_ZOOM ? "far" : "near";
-  }, [target, zoom]);
+    if (element) element.dataset.zoom = far ? "far" : "near";
+  }, [target, far]);
+  return null;
+};
+
+/**
+ * Marks `target` with `data-moving` while the view pans or zooms, so the
+ * styles can draw a cheaper canvas meanwhile (index.css): dashed lines are
+ * slow to draw, and a large pipeline has hundreds of them.
+ */
+const Moving: FC<{ target: RefObject<HTMLDivElement | null> }> = ({ target }) => {
+  useOnViewportChange({
+    onStart: () => {
+      if (target.current) target.current.dataset.moving = "";
+    },
+    onEnd: () => {
+      if (target.current) delete target.current.dataset.moving;
+    },
+  });
   return null;
 };
 
@@ -170,10 +191,14 @@ const Canvas: FC<CanvasProps> = ({
         className="bg-background"
         // Imported pipelines can have hundreds of steps: fit them all.
         minZoom={0.05}
+        // A large pipeline zooms and pans faster with only what is in view in
+        // the page. Not for small ones: a step added out of view should be there.
+        onlyRenderVisibleElements={nodes.length > LARGE_WORKFLOW}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
         <ZoomLevel target={reactFlowWrapper} />
+        <Moving target={reactFlowWrapper} />
         <CustomControls
           history={history}
           onShowShortcuts={onShowShortcuts}
