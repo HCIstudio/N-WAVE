@@ -34,8 +34,11 @@ links there.
     model, then import the script on the home page and get the same canvas back.
   - **Your own steps**: write a custom process, add it, read its Code tab, and share it as a
     node pack.
-  - **Large workflows**: in a copy of Demo 3, the whole workflow at once, the steps inside a
-    subworkflow, and grouping steps into a subworkflow of your own.
+  - **Large workflows**: in a copy of Demo 3, the whole workflow at once, Find a step and the
+    path of a selected step, the steps inside a subworkflow, grouping steps into a subworkflow
+    of your own in a color you choose, folding it into one node, hiding channel code, and the
+    workflow check sorted by group. It also says where imports group subworkflows and which
+    of these Global Settings switches off.
   - **Choices in a workflow**: in a workflow imported for the course, two aligners both
     feed one report; add a Branch from the + menu, set its condition, put an aligner in each
     arm, switch the parameter and read the `if` / `else` in the export. Then else if,

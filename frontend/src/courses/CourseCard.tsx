@@ -80,9 +80,10 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
       aria-live="polite"
       className={clsx(
         // Docked where it covers nothing a step asks for: on the canvas, top left
-        // (the + menu is top right, panels open on the right); elsewhere, bottom right.
+        // under the canvas's bar (Find a step, folding, channel code); the + menu is
+        // top right, panels open on the right. Elsewhere, bottom right.
         "fixed z-[75]",
-        graphView ? "bottom-20 left-4" : page === "workflow" ? "left-4 top-4" : "bottom-4 right-4",
+        graphView ? "bottom-20 left-4" : page === "workflow" ? (step.dock === "right" ? "right-4 top-20" : "left-4 top-16") : "bottom-4 right-4",
       )}
     >
       <div className="w-80 rounded-md border border-l-4 border-panel-border border-l-orange-500 bg-panel-background p-4 text-text shadow-[0_12px_40px_rgba(0,0,0,0.6)] ring-1 ring-orange-500/60">
