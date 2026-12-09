@@ -10,7 +10,7 @@
 import { useReactFlow, useStoreApi } from "@xyflow/react";
 import type React from "react";
 import { useContext, useEffect, useRef } from "react";
-import { endOf, metroRoute, metroScene, NO_GROUP_COLOR, type Point, placeLabels, type SceneEdge, type SceneNode, type Station, TRUNK } from "../../canvas/metroMap";
+import { type Box, type BundleLine, bundleLines, endOf, metroScene, NO_GROUP_COLOR, type Point, placeLabels, type SceneEdge, type SceneNode, type Station } from "../../canvas/metroMap";
 import { shownTitlesOf, titleBox, titledFrames } from "../../canvas/frameTitles";
 import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
 import { RunTasksContext } from "../../execution/RunTasksContext";
@@ -31,6 +31,10 @@ const FLOWING_LINES = 400;
 const REACH = 6;
 /** While the view pans, the map is only moved; it is drawn again this long (ms) after. */
 const SETTLE = 150;
+/** How much of the long lines is drawn at each end, unless lit (px). */
+const STUB = 36;
+/** A stub has a stripe for each color of its long lines, this many at most. */
+const STRIPES = 6;
 
 type Scene = ReturnType<typeof metroScene>;
 
@@ -123,36 +127,54 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       const lineWidth = Math.max(2.5, Math.min(6, zoom * 18));
       const path = current.lines.some((line) => line.dim);
       const large = current.lines.length > FLOWING_LINES;
-      const into = new Map<string, number>();
-      const out = new Map<string, number>();
-      for (const line of current.lines) {
-        into.set(line.to, (into.get(line.to) ?? 0) + 1);
-        out.set(line.from, (out.get(line.from) ?? 0) + 1);
-      }
-      const routes: Array<{ path: Path2D; color: string; dim: boolean; code: boolean; thin: boolean; far: boolean; flowing: boolean }> = [];
-      for (const line of current.lines) {
+      const radius = Math.max(4, Math.min(9, zoom * 26));
+      // Side by side where they meet, each on a track of its own between.
+      const spacing = lineWidth + 2;
+      const points = new Map<string, Point>();
+      for (const station of current.stations.values()) points.set(station.id, screen([station.x, station.y]));
+      const litOf = (line: (typeof current.lines)[number]) => (hovered !== null && (line.from === hovered || line.to === hovered)) || (path && !line.dim);
+      const ends: BundleLine[] = current.lines.map((line) => {
         const from = current.stations.get(line.from) as Station;
         const to = current.stations.get(line.to) as Station;
-        const start = screen(endOf(from, [to.x, to.y]));
-        const end = screen(endOf(to, [from.x, from.y]));
-        const reach = Math.abs(end[0] - start[0]) + Math.abs(end[1] - start[1]) + 50;
-        if (!shown(start, reach) && !shown(end, reach)) continue;
+        return { id: line.id, from: line.from, to: line.to, start: screen(endOf(from, [to.x, to.y])), end: screen(endOf(to, [from.x, from.y])), long: line.distant && !litOf(line) };
+      });
+      const { routes: bundled, lanes } = bundleLines(points, ends, spacing, radius);
+      const routes: Array<{ path: Path2D; points: Point[]; color: string; dim: boolean; code: boolean; thin: boolean; flowing: boolean }> = [];
+      // A long line, unless lit, only where it leaves and where it arrives: the long lines at one end of a station as one stub, a stripe for each color.
+      const stubs = new Map<string, { at: Point; dir: number; colors: Set<string>; dim: boolean }>();
+      const stubAt = (id: string, at: Point, dir: number, color: string, dim: boolean) => {
+        const key = `${id}:${dir}`;
+        const stub = stubs.get(key) ?? { at, dir, colors: new Set<string>(), dim: true };
+        stub.colors.add(color);
+        stub.dim &&= dim;
+        stubs.set(key, stub);
+      };
+      for (const [index, line] of current.lines.entries()) {
         const touched = hovered !== null && (line.from === hovered || line.to === hovered);
-        const lit = touched || (path && !line.dim);
+        const lit = litOf(line);
+        if (line.distant && !lit) {
+          const { start, end } = ends[index];
+          const dir = end[0] >= start[0] ? 1 : -1;
+          stubAt(line.from, start, dir, line.color, line.dim);
+          stubAt(line.to, end, -dir, line.color, line.dim);
+          continue;
+        }
+        const points = bundled.get(line.id) as Point[];
+        const xs = points.map((point) => point[0]);
+        const ys = points.map((point) => point[1]);
+        if (Math.max(...xs) < -20 || Math.min(...xs) > width + 20 || Math.max(...ys) < -20 || Math.min(...ys) > height + 20) continue;
         const running = nodeRuns[line.from]?.status === "running" || nodeRuns[line.to]?.status === "running";
-        const bend = (into.get(line.to) ?? 0) >= TRUNK ? "early" : (out.get(line.from) ?? 0) >= TRUNK ? "late" : "middle";
-        const points = metroRoute(start, end, bend);
         const route = new Path2D();
         route.moveTo(points[0][0], points[0][1]);
-        for (let index = 1; index < points.length - 1; index += 1) route.arcTo(points[index][0], points[index][1], points[index + 1][0], points[index + 1][1], 12);
+        for (let at = 1; at < points.length - 1; at += 1) route.arcTo(points[at][0], points[at][1], points[at + 1][0], points[at + 1][1], 10);
         route.lineTo(points[points.length - 1][0], points[points.length - 1][1]);
         routes.push({
           path: route,
+          points,
           color: line.color,
           dim: line.dim && !touched,
           code: line.code,
-          thin: (line.transfer || line.distant) && !lit,
-          far: line.distant && !lit,
+          thin: line.transfer && !lit,
           flowing: !still && !line.code && !(line.dim && !touched) && (lit || running || (!large && !line.transfer && !line.distant)),
         });
       }
@@ -160,17 +182,41 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       paint.lineJoin = "round";
       // Transfers first, under the groups' own lines; faint, so a group's own line reads first.
       for (const route of [...routes].sort((left, right) => Number(right.thin) - Number(left.thin))) {
-        paint.globalAlpha = route.dim ? 0.1 : route.far ? 0.1 : route.thin ? 0.22 : 0.95;
+        paint.globalAlpha = route.dim ? 0.1 : route.thin ? 0.22 : 0.95;
         paint.strokeStyle = route.color;
         paint.lineWidth = route.code || route.thin ? Math.max(1.5, lineWidth / 3) : lineWidth;
         paint.setLineDash(route.code ? [6, 5] : []);
         paint.stroke(route.path);
       }
       paint.setLineDash([]);
+      // The stubs: level, fading out, as if the lines went on.
+      const stripe = Math.max(1.5, lineWidth / 2.5);
+      const stubBoxes: Box[] = [];
+      paint.lineCap = "butt";
+      for (const { at, dir, colors, dim } of stubs.values()) {
+        if (!shown(at, STUB)) continue;
+        const list = [...colors].sort().slice(0, STRIPES);
+        const first = at[1] - ((list.length - 1) * (stripe + 1)) / 2;
+        const tip = at[0] + dir * STUB;
+        paint.globalAlpha = dim ? 0.15 : 0.75;
+        paint.lineWidth = stripe;
+        for (const [index, color] of list.entries()) {
+          const y = first + index * (stripe + 1);
+          const fade = paint.createLinearGradient(at[0], y, tip, y);
+          fade.addColorStop(0, color);
+          fade.addColorStop(1, `${color}00`);
+          paint.strokeStyle = fade;
+          paint.beginPath();
+          paint.moveTo(at[0], y);
+          paint.lineTo(tip, y);
+          paint.stroke();
+        }
+        if (!dim) stubBoxes.push({ x: Math.min(at[0], tip), y: first - stripe, width: STUB, height: list.length * (stripe + 1) + stripe });
+      }
+      paint.lineCap = "round";
       paint.globalAlpha = 1;
 
-      // The stations.
-      const radius = Math.max(4, Math.min(9, zoom * 26));
+      // The stations: as tall as the lanes meeting at them.
       const visible: Array<{ station: Station; at: Point }> = [];
       for (const station of current.stations.values()) {
         const at = screen([station.x, station.y]);
@@ -182,7 +228,9 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
         const error = (found[station.id] ?? []).some((problem) => problem.level === "error");
         const marked = station.selected || station.id === hovered;
         const ring = marked ? "#3b82f6" : error ? "#ef4444" : (station.color ?? NO_GROUP_COLOR);
-        const fill = (run && RUN_COLORS[run]) || (station.interchange ? "#ffffff" : halo);
+        const [top, bottom] = lanes.get(station.id) ?? [0, 0];
+        // An interchange is white; a tall station (lines side by side) only outlined, or it would be a bar.
+        const fill = (run && RUN_COLORS[run]) || (station.interchange && bottom - top < radius ? "#ffffff" : halo);
         const size = station.kind === "code" || station.kind === "branch" ? radius * 0.55 : station.interchange || marked ? radius * 1.25 : radius;
         // A branch: a small diamond, faint; what it chooses are its arms' steps.
         paint.globalAlpha = station.dim && !marked ? 0.25 : station.kind === "branch" && !marked ? 0.45 : 1;
@@ -193,8 +241,10 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
           paint.lineTo(at[0], at[1] + size * 1.2);
           paint.lineTo(at[0] - size * 1.2, at[1]);
           paint.closePath();
-        } else if (station.kind === "input") paint.roundRect(at[0] - size, at[1] - size, size * 2, size * 2, size / 2);
-        else paint.arc(at[0], at[1], size, 0, Math.PI * 2);
+        } else {
+          // Lines meeting side by side: a station as tall as their lanes, as a metro map's interchange.
+          paint.roundRect(at[0] - size, at[1] + top - size, size * 2, bottom - top + size * 2, station.kind === "input" ? size / 2 : size);
+        }
         paint.fillStyle = fill;
         paint.fill();
         paint.lineWidth = marked || error ? 3 : Math.max(2, size / 2.5);
@@ -208,7 +258,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
           paint.lineWidth = 2;
           paint.stroke();
         }
-        hits.push({ id: station.id, x: at[0], y: at[1], r: size });
+        hits.push({ id: station.id, x: at[0], y: at[1] + (top + bottom) / 2, r: size + (bottom - top) / 2 });
       }
       paint.globalAlpha = 1;
 
@@ -222,11 +272,12 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
             x: at[0],
             y: at[1],
             label: station.label,
+            lanes: lanes.get(station.id),
             priority:
               (station.selected || station.id === hovered ? 1000 : 0) + (nodeRuns[station.id] ? 100 : 0) + (station.dim ? -500 : 0) + station.degree + (station.interchange ? 5 : 0),
           })),
         (label) => paint.measureText(label).width,
-        { radius: radius + 2, lineHeight: 15, taken: groupTitles(store.getState().nodeLookup, zoom, screen) },
+        { radius: radius + 2, lineHeight: 15, taken: groupTitles(store.getState().nodeLookup, zoom, screen), lines: [...lineBoxes(routes, width, height, lineWidth), ...stubBoxes] },
       );
       paint.textBaseline = "top";
       paint.lineWidth = 4;
@@ -346,7 +397,34 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
   return <canvas ref={canvas} aria-hidden className="metro-layer pointer-events-none absolute inset-0 z-[1] h-full w-full text-text" />;
 };
 
-/** Where the groups' names are (above their frames, index.css): no station name over them. */
+/** Where the lines run on the screen, in small boxes: the stations' names go elsewhere if they can. */
+const lineBoxes = (routes: Array<{ points: Point[]; dim: boolean }>, width: number, height: number, lineWidth: number): Box[] => {
+  const boxes: Box[] = [];
+  const STEP = 12;
+  // Faint lines may be written over.
+  for (const { points } of routes.filter((route) => !route.dim))
+    for (let index = 1; index < points.length; index += 1) {
+      const [ax, ay] = points[index - 1];
+      const [bx, by] = points[index];
+      if (ay === by || ax === bx) {
+        // Level or upright: one box, cut to the screen.
+        const x = Math.max(-STEP, Math.min(ax, bx));
+        const y = Math.max(-STEP, Math.min(ay, by));
+        const right = Math.min(width + STEP, Math.max(ax, bx));
+        const bottom = Math.min(height + STEP, Math.max(ay, by));
+        if (right >= x && bottom >= y) boxes.push({ x: x - lineWidth / 2, y: y - lineWidth / 2, width: right - x + lineWidth, height: bottom - y + lineWidth });
+        continue;
+      }
+      const length = Math.hypot(bx - ax, by - ay);
+      for (let along = 0; along <= length; along += STEP) {
+        const x = ax + ((bx - ax) * along) / length;
+        const y = ay + ((by - ay) * along) / length;
+        if (x > -STEP && x < width + STEP && y > -STEP && y < height + STEP) boxes.push({ x: x - STEP / 2, y: y - STEP / 2, width: STEP, height: STEP });
+      }
+    }
+  return boxes;
+};
+
 /** Where the group names shown are, on the screen: the stations' names go elsewhere. */
 const groupTitles = (nodes: Parameters<typeof shownTitlesOf>[0], zoom: number, screen: (point: Point) => Point) => {
   const rounded = 1.3 / (Math.round((1.3 / zoom) * 10) / 10);
@@ -354,7 +432,7 @@ const groupTitles = (nodes: Parameters<typeof shownTitlesOf>[0], zoom: number, s
   return titledFrames(nodes.values())
     .filter((frame) => shown.has(frame.id))
     .map((frame) => {
-      const box = titleBox(frame, rounded);
+      const box = titleBox(frame, rounded, shown.get(frame.id));
       const [x, y] = screen([box.x, box.y]);
       return { x, y, width: box.width * zoom, height: box.height * zoom };
     });

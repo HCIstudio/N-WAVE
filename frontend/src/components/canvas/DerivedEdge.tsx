@@ -30,11 +30,11 @@ const DerivedEdge: React.FC<EdgeProps> = ({
   const [hovered, setHovered] = useState(false);
   const [open, setOpen] = useState(false);
   const showChannelCode = useContext(ShowChannelCodeContext);
-  // Many lines into one step: they meet before it, then spread to its inputs (a bundle).
+  // Many lines into one step: side by side before it, each in its lane, then into its input (a bundle).
   const bundle = (data as Partial<ThroughData> | undefined)?.bundle;
   const side = targetPosition === Position.Right ? 1 : -1;
   const joinX = targetX + side * 60;
-  const joinY = bundle?.y ?? targetY;
+  const joinY = bundle ? bundle.y + (bundle.lane ?? 0) : targetY;
   const [curve, curveX, curveY] = getBezierPath({
     sourceX,
     sourceY,

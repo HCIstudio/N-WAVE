@@ -30,13 +30,17 @@ const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
   return scale > 0 ? { transform: `scale(${scale})`, maxWidth: width ? width / scale : undefined } : undefined;
 };
 
-/** Zoomed far out, whether the frame's name fits: not when it would run over a larger group's (index.css hides it then). */
-const useTitleFits = (id: string): boolean =>
+/**
+ * Zoomed far out, where the frame's name goes: how far along its frame's top,
+ * or null when it would run over a larger group's or cover steps wherever it
+ * went (index.css hides it then).
+ */
+const useTitleShift = (id: string): number | null =>
   useStore((state) => {
     const zoom = state.transform[2];
-    if (zoom >= FAR_ZOOM) return true;
+    if (zoom >= FAR_ZOOM) return 0;
     // As the name is drawn: at its rounded scale.
-    return shownTitlesOf(state.nodeLookup, 1.3 / (Math.round((1.3 / zoom) * 10) / 10)).has(id);
+    return shownTitlesOf(state.nodeLookup, 1.3 / (Math.round((1.3 / zoom) * 10) / 10)).get(id) ?? null;
   });
 
 export interface GroupActions {
@@ -117,7 +121,7 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ id, data, positionAbsolute
   const { group, title, steps, members, color } = data as GroupNodeData;
   const actions = useContext(GroupActionsContext);
   const farTitle = useFarTitleStyle(width);
-  const fits = useTitleFits(id);
+  const shift = useTitleShift(id);
   const { fitBounds } = useReactFlow();
   const hue = groupColor(color ?? 0);
   return (
@@ -130,8 +134,8 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ id, data, positionAbsolute
     >
       <header
         title={`Subworkflow ${group} in the code`}
-        style={farTitle}
-        data-crowded={fits ? undefined : ""}
+        style={shift ? ({ ...farTitle, "--title-shift": `${shift}px` } as React.CSSProperties) : farTitle}
+        data-crowded={shift === null ? "" : undefined}
         className="group-frame-title pointer-events-auto flex w-max max-w-full flex-wrap items-center gap-x-1 rounded-md px-1 py-0.5 text-xs"
       >
         <button

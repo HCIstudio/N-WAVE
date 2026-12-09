@@ -335,8 +335,12 @@ or has an issue that is explicitly moved to a later release.
       their groups' colors, dashes flow along them, group names don't overlap, station names
       don't overlap each other or group names. Click a station: its step is selected and its
       path lights up; double-click: zoomed to the step; drag anywhere: the map pans smoothly.
-      During a run the stations show running, done and failed. Long connections are faint,
-      in full on a selected step's path.
+      During a run the stations show running, done and failed. Lines into one station run side
+      by side (the station as tall as they are), none through a station it doesn't stop at;
+      station names never cover a station, group names move along their frame or wait.
+      Long connections are only fading stubs at both ends; hover MultiQC: all its inputs drawn
+      side by side into it. Zoomed in on MultiQC (channel code hidden): its many lines run
+      side by side, then into its input.
 - [ ] Each v1.8 switch in Global Settings → Features (Groups and folding, Hiding channel code,
       Path of a selected step, Metro map zoomed out) removes what it says and brings it back.
 

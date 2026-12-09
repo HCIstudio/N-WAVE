@@ -63,22 +63,28 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   buttons next to it zoom in and out. A workflow opens fitted.
 - **Far out**, as when a large workflow is seen whole, the workflow is drawn as a **metro
   map**: each step is a station, each group a line in its color, and the connections run level,
-  upright or at 45°. Lines into a step meet before it as one trunk, lines out of a step leave as
-  one. Where a group's line meets another color, the station is drawn white, as an interchange;
-  connections between groups are thin. Channel code is a small amber station, an
+  upright or at 45°. Lines into one step run **side by side** into it, ordered by where they come
+  from, so none crosses another there, and the station is as tall as the lines meeting at it;
+  lines out of a step leave it the same way. On their way, two lines never run over each other or
+  through a station they don't stop at. Where a group's line meets another color, the station is
+  drawn white, as an interchange; connections between groups are thin.
+  - **Long connections** (between steps far apart) are drawn only where they leave and where they
+    arrive: a short stub fading out, a stripe for each color. Hover a station, or select a step,
+    and its long connections are drawn in full, side by side into the station they go to. Channel code is a small amber station, an
   [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
   diamond. Small dashes move along the lines, from each step to the next, as data flows (in a
   very large workflow only along a selected or hovered station's lines and into and out of
   running steps; not with reduced motion).
-  - The names that fit are drawn beside their stations, the most connected first; hover a
-    station to see its name.
+  - The names that fit are drawn beside their stations, the most connected first, never over a
+    station and off the lines where there is room; hover a station to see its name.
   - Click a station to select its step (its [path](#finding-your-way-on-a-large-canvas) lights
     up); double-click it to zoom to the step. Drag anywhere else to pan.
   - During and after a run, each station shows its step's state: amber while running, green
     when done, red when failed. A step with an error from the
     [workflow check](#the-workflow-check) has a red ring.
-  - Each group's name is on one line above its frame: click it to zoom to the group. Where a
-    name would run over a larger group's, it is left out until you zoom in closer.
+  - Each group's name is on one line above its frame: click it to zoom to the group. Where it
+    would cover a step, it moves along the frame's top; where it would still cover one, or run
+    over a larger group's name, it is left out until you zoom in closer.
   - A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name on it,
     the lines ending at its sides.
   - Switched off in [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features),
@@ -88,6 +94,8 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 - **Long connections**, between steps far apart (an index prepared at the start and used near
   the end), are faint, so the lines between neighboring steps read first. On a selected step's
   path, or with the mouse on them, they are drawn in full.
+- **Many lines into one input** (MultiQC collecting reports, with channel code hidden) run side by
+  side before the step, ordered by where they come from, and only then into the input.
 - **Minimap**: a small map of the whole canvas sits at the bottom left, above the zoom
   buttons, colored like the legend, each group in its color. During and after a run
   it colors the steps by what they did: running, done, failed, reused from the cache, or not run

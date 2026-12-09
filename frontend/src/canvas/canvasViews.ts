@@ -427,8 +427,8 @@ export interface ThroughData extends Record<string, unknown> {
   label: string;
   /** The channel code it goes through: ids and labels, in order. */
   via: Array<{ id: string; label: string }>;
-  /** Of this many lines into the same step (BUNDLED or more), and where they meet: drawn as one bundle. */
-  bundle?: { count: number; y: number };
+  /** Of this many lines into the same step (BUNDLED or more), and where they meet: drawn as one bundle, this one `lane` (px) above or below its middle. */
+  bundle?: { count: number; y: number; lane: number };
 }
 
 /** A line across more of the canvas than this (px) is distant: drawn faint (index.css), but on a selected step's path or hovered. */
@@ -460,6 +460,9 @@ export const markDistant = <E extends Edge>(edges: E[], nodes: Node[]): E[] => {
 export const BUNDLED = 6;
 /** A bundle's lines (index.css): faint, so they read as one, but on a selected step's path or hovered. */
 export const BUNDLED_CLASS = "bundled";
+/** How far apart a bundle's lines run (px), and how wide it is at most. */
+const LANE = 6;
+const LANES_WIDE = 240;
 
 /**
  * Channel code hidden (#315): its nodes, and one dashed connection from each
@@ -546,13 +549,24 @@ export const throughChannelCode = (
   const into = new Map<string, Set<string>>();
   for (const edge of derived.values()) into.set(edge.target, (into.get(edge.target) ?? new Set()).add(edge.source));
   const byId = new Map(nodes.map((node) => [node.id, node]));
+  const middleOf = (id: string) => {
+    const node = byId.get(id);
+    return node ? node.position.y + (node.measured?.height ?? node.height ?? 90) / 2 : 0;
+  };
+  const lines = new Map<string, Array<Edge<ThroughData>>>();
   for (const edge of derived.values()) {
     const count = into.get(edge.target)?.size ?? 0;
-    const target = byId.get(edge.target);
-    if (count < BUNDLED || !edge.data || !target) continue;
-    // They meet level with the step's middle.
-    edge.data.bundle = { count, y: target.position.y + (target.measured?.height ?? target.height ?? 90) / 2 };
-    edge.className = BUNDLED_CLASS;
+    if (count < BUNDLED || !edge.data || !byId.has(edge.target)) continue;
+    lines.set(edge.target, [...(lines.get(edge.target) ?? []), edge]);
+  }
+  for (const [target, bundle] of lines) {
+    // Side by side, level with the step's middle, ordered by where they come from: none crosses another.
+    bundle.sort((left, right) => middleOf(left.source) - middleOf(right.source) || left.id.localeCompare(right.id));
+    const step = Math.min(LANE, LANES_WIDE / Math.max(1, bundle.length - 1));
+    for (const [index, edge] of bundle.entries()) {
+      (edge.data as ThroughData).bundle = { count: into.get(target)?.size ?? 0, y: middleOf(target), lane: (index - (bundle.length - 1) / 2) * step };
+      edge.className = BUNDLED_CLASS;
+    }
   }
   return { hidden, edges: [...derived.values()] };
 };

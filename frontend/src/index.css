@@ -292,9 +292,10 @@
   /* biome-ignore lint/complexity/noImportantStyles: GroupNodes sets it to keep the name in its frame. */
   max-width: none !important;
   transform-origin: bottom left;
-  translate: 0 -100%;
+  /* Moved along its frame where it would cover steps (frameTitles.ts). */
+  translate: var(--title-shift, 0px) -100%;
 }
-/* A name that would run over a larger group's (frameTitles.ts): shown when zoomed in closer. */
+/* A name that would run over a larger group's or cover steps (frameTitles.ts): shown when zoomed in closer. */
 .canvas-zoom[data-metro][data-zoom="far"] .group-frame-title[data-crowded] {
   visibility: hidden;
 }
@@ -331,9 +332,9 @@
   opacity: 0.12;
 }
 
-/* Many lines into one input, through hidden channel code: faint, so they read as one bundle. */
+/* Many lines into one input, through hidden channel code: side by side (DerivedEdge), a little faint, so they read as one bundle. */
 .react-flow__edge.bundled:not(.path-on):not(:hover) .react-flow__edge-path {
-  stroke-opacity: 0.35;
+  stroke-opacity: 0.6;
 }
 
 /* A line between steps far apart (canvasViews.ts, markDistant): faint, so the steps' own lines read first. */

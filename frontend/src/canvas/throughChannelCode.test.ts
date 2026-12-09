@@ -83,7 +83,7 @@ describe("hiding channel code (#315)", () => {
     expect(lines.map((edge) => [edge.source, edge.target])).toEqual([[id("TRIM"), id("ALIGN")]]);
   });
 
-  it("draws many lines into one step as one bundle, meeting level with its middle", () => {
+  it("draws many lines into one step as one bundle, side by side level with its middle, in the order they come from", () => {
     const at = (id: string, type: string, y = 0) => ({ id, type, position: { x: 0, y }, data: { label: id } }) as Node;
     const sources = Array.from({ length: BUNDLED }, (_, index) => at(`s${index}`, "process", index * 100));
     const report = { ...at("report", "process", 400), measured: { width: 180, height: 200 } };
@@ -97,6 +97,11 @@ describe("hiding channel code (#315)", () => {
     const bundled = throughChannelCode([...sources, ...code, report], lines(BUNDLED)).edges;
     expect(bundled).toHaveLength(BUNDLED);
     expect(bundled.every((edge) => edge.className === "bundled" && edge.data?.bundle?.count === BUNDLED && edge.data.bundle.y === 500)).toBe(true);
+    // Each in a lane of its own, the one from the top at the top: none crosses another.
+    const lanes = sources.map((source) => bundled.find((edge) => edge.source === source.id)?.data?.bundle?.lane as number);
+    expect(new Set(lanes).size).toBe(BUNDLED);
+    expect([...lanes].sort((a, b) => a - b)).toEqual(lanes);
+    expect(lanes[0]).toBeCloseTo(-lanes[lanes.length - 1]);
     // Fewer: lines of their own.
     expect(throughChannelCode([...sources, ...code, report], lines(BUNDLED - 1)).edges.some((edge) => edge.data?.bundle)).toBe(false);
   });

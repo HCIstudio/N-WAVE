@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupColor } from "../groups/groupColors";
-import { metroRoute, metroScene, NO_GROUP_COLOR, placeLabels, type SceneEdge, type SceneNode, shortName } from "./metroMap";
+import { type BundleLine, bundleLines, metroScene, NO_GROUP_COLOR, placeLabels, type SceneEdge, type SceneNode, shortName } from "./metroMap";
 
 /** Each run of a route: level, upright or at 45°. */
 const angles = (route: Array<[number, number]>) =>
@@ -14,23 +14,67 @@ const angles = (route: Array<[number, number]>) =>
     return dx === dy ? "45" : "other";
   });
 
-describe("metroRoute", () => {
-  it("runs level, at 45° and level again, from one end to the other", () => {
-    const route = metroRoute([0, 0], [300, 100]);
-    expect(route[0]).toEqual([0, 0]);
-    expect(route.at(-1)).toEqual([300, 100]);
-    expect(angles(route)).toEqual(["level", "45", "level"]);
+describe("bundleLines", () => {
+  const at = (entries: Array<[string, number, number]>) => new Map(entries.map(([id, x, y]) => [id, [x, y] as [number, number]]));
+  const line = (stations: Map<string, [number, number]>, from: string, to: string, extra: Partial<BundleLine> = {}): BundleLine => ({
+    id: `${from}-${to}`,
+    from,
+    to,
+    start: stations.get(from) as [number, number],
+    end: stations.get(to) as [number, number],
+    ...extra,
   });
 
-  it("runs upright when the ends are more above each other than beside", () => {
-    expect(angles(metroRoute([0, 0], [50, 400]))).toEqual(["upright", "45", "upright"]);
+  it("runs the lines into one station side by side, ordered by where they come from", () => {
+    const stations = at([["a", 0, 0], ["b", 0, 100], ["c", 0, 200], ["hub", 600, 100]]);
+    const { routes, lanes } = bundleLines(stations, [line(stations, "c", "hub"), line(stations, "a", "hub"), line(stations, "b", "hub")], 6, 5);
+    const ends = ["a", "b", "c"].map((from) => routes.get(`${from}-hub`)?.at(-1) as [number, number]);
+    // Each in a lane of its own, the one from the top at the top: none crosses another there.
+    expect(ends.map(([x]) => x)).toEqual([600, 600, 600]);
+    expect(ends.map(([, y]) => y)).toEqual([94, 100, 106]);
+    // The station is as tall as its lanes.
+    expect(lanes.get("hub")).toEqual([-6, 6]);
+    // Each runs level into it, and level or at 45° on its way.
+    for (const route of routes.values()) {
+      expect(angles(route).every((angle) => angle === "level" || angle === "45")).toBe(true);
+      expect(angles(route).at(-1)).toBe("level");
+    }
   });
 
-  it("bends early (lines into a step share its trunk) or late (lines out of a step share its trunk)", () => {
-    // Early: the 45° run first, then level into the end.
-    expect(metroRoute([0, 0], [300, 100], "early")).toEqual([[0, 0], [100, 100], [300, 100]]);
-    // Late: level out of the start, then the 45° run.
-    expect(metroRoute([0, 0], [300, 100], "late")).toEqual([[0, 0], [200, 0], [300, 100]]);
+  it("keeps a line off a station it doesn't stop at, and off another line's track", () => {
+    const stations = at([["a", 0, 0], ["mid", 300, 0], ["z", 600, 0], ["b", 0, 0.5]]);
+    const { routes } = bundleLines(stations, [line(stations, "a", "mid"), line(stations, "a", "z")], 6, 5);
+    const long = routes.get("a-z") as Array<[number, number]>;
+    // Not through mid: no run level with it passes it.
+    const runs = long.slice(1).map((point, index) => [long[index], point]);
+    for (const [[ax, ay], [bx, by]] of runs) if (Math.abs(ay) < 5 && Math.abs(by) < 5) expect(Math.min(ax, bx) > 300 || Math.max(ax, bx) < 300).toBe(true);
+    expect(long.at(-1)).toEqual([600, 0]);
+  });
+
+  it("runs lines that go more down than across upright, each on its own track", () => {
+    const stations = at([["a", 0, 0], ["b", 40, 300], ["c", 40, 400]]);
+    const { routes } = bundleLines(stations, [line(stations, "a", "b"), line(stations, "a", "c")], 6, 5);
+    const tracks = ["a-b", "a-c"].map((id) => {
+      const route = routes.get(id) as Array<[number, number]>;
+      expect(angles(route)).toContain("upright");
+      return route.find(([x], index) => index > 0 && route[index - 1][0] === x)?.[0];
+    });
+    expect(tracks[0]).not.toBe(tracks[1]);
+  });
+
+  it("gives a long line no lane: the others keep theirs", () => {
+    const stations = at([["a", 0, 0], ["b", 0, 100], ["hub", 600, 100]]);
+    const { routes, lanes } = bundleLines(stations, [line(stations, "a", "hub", { long: true }), line(stations, "b", "hub")], 6, 5);
+    expect(routes.get("b-hub")?.at(-1)).toEqual([600, 100]);
+    expect(routes.get("a-hub")?.at(-1)).toEqual([600, 100]);
+    expect(lanes.get("hub")).toEqual([0, 0]);
+  });
+
+  it("packs lanes closer where the next station is near", () => {
+    const stations = at([["a", 0, 0], ["b", 0, 50], ["c", 0, 100], ["hub", 600, 50], ["next", 600, 80]]);
+    const { lanes } = bundleLines(stations, ["a", "b", "c"].map((from) => line(stations, from, "hub")), 10, 5);
+    const [top, bottom] = lanes.get("hub") as [number, number];
+    expect(bottom - top).toBeLessThanOrEqual(80 - 50 - 15);
   });
 });
 
@@ -112,6 +156,19 @@ describe("placeLabels", () => {
     const taken = [{ x: 105, y: 80, width: 300, height: 40 }];
     const labels = placeLabels([{ id: "a", x: 100, y: 100, label: "FASTQC", priority: 1 }], measure, { taken });
     for (const label of labels) expect(overlap(label, taken[0])).toBe(false);
+  });
+
+  it("makes a station with lanes taller: its name goes beside or below them", () => {
+    const [label] = placeLabels([{ id: "a", x: 100, y: 100, label: "MULTIQC", priority: 1, lanes: [-40, 40] }], measure, { taken: [{ x: 105, y: 80, width: 300, height: 40 }] });
+    expect(label.y >= 140 || label.y + label.height <= 60 || label.x + label.width <= 95).toBe(true);
+  });
+
+  it("keeps off the lines where it can, and writes over them where it can't", () => {
+    const lines = [{ x: 100, y: 90, width: 400, height: 20 }];
+    const [label] = placeLabels([{ id: "a", x: 100, y: 100, label: "FASTQC", priority: 1 }], measure, { lines });
+    expect(overlap(label, lines[0])).toBe(false);
+    const everywhere = [{ x: 0, y: 0, width: 400, height: 400 }];
+    expect(placeLabels([{ id: "a", x: 100, y: 100, label: "FASTQC", priority: 1 }], measure, { lines: everywhere })).toHaveLength(1);
   });
 
   it("cuts long names", () => {
