@@ -44,6 +44,11 @@ export const FEATURE_SWITCHES: FeatureSwitch[] = [
     off: "Selecting a step no longer highlights what it depends on and affects, and nothing is dimmed.",
   },
   {
+    id: "metroMap",
+    label: "Metro map zoomed out",
+    off: "Zoomed far out, steps are drawn as plain boxes and connections as thin lines, not as a metro map.",
+  },
+  {
     id: "failureExplanations",
     label: "Failure explanations",
     off: "A failed run shows its log, without an explanation in plain language.",

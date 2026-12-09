@@ -197,3 +197,30 @@ test("switching groups off draws their steps, laid out again, and on brings them
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(frame).toBeVisible();
 });
+
+// Zoomed far out (#56): the steps as a metro map, each group a line of its own color.
+test("zoomed far out, the steps are a metro map: a station selects its step, a double click zooms to it", async ({ page }) => {
+  await importScript(page, true);
+  const zoom = page.locator(".canvas-zoom");
+  const zoomOut = page.locator("[data-canvas-controls]").getByRole("button", { name: "Zoom out" });
+  for (let index = 0; index < 12 && (await zoom.getAttribute("data-zoom")) !== "far"; index += 1) await zoomOut.click();
+  await expect(zoom).toHaveAttribute("data-zoom", "far");
+  await canvasSettled(page);
+  // Drawn: the canvas isn't blank.
+  const map = page.locator("canvas.metro-layer");
+  await expect(map).toBeVisible();
+  await expect.poll(() => map.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL().length)).toBeGreaterThan(3000);
+
+  // A click on TRIM's station selects TRIM.
+  const trim = page.locator('.react-flow__node[data-id="n-trim"]');
+  const box = await trim.boundingBox();
+  if (!box) throw new Error("TRIM isn't on the canvas");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(trim).toHaveClass(/selected/);
+
+  // A double click zooms to it: the step as ever.
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(zoom).toHaveAttribute("data-zoom", "near");
+  await expect(map).toHaveCount(1);
+  await expect(trim.getByText("TRIM", { exact: true })).toBeVisible();
+});

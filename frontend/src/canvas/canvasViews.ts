@@ -431,6 +431,31 @@ export interface ThroughData extends Record<string, unknown> {
   bundle?: { count: number; y: number };
 }
 
+/** A line across more of the canvas than this (px) is distant: drawn faint (index.css), but on a selected step's path or hovered. */
+export const DISTANT = 2400;
+export const DISTANT_CLASS = "distant";
+
+/**
+ * Marks the lines between steps far apart: a long workflow, laid out in one
+ * line, has lines from early steps (a genome prepared) to late ones that run
+ * across everything between. Faint, the steps' own lines read first. The
+ * same edges where nothing changes.
+ */
+export const markDistant = <E extends Edge>(edges: E[], nodes: Node[]): E[] => {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  let changed = false;
+  const marked = edges.map((edge) => {
+    const from = byId.get(edge.source);
+    const to = byId.get(edge.target);
+    const classes = (edge.className ?? "").split(" ").filter(Boolean);
+    const far = Boolean(from && to && !edge.hidden) && Math.abs((to as Node).position.x - ((from as Node).position.x + ((from as Node).measured?.width ?? 200))) > DISTANT;
+    if (far === classes.includes(DISTANT_CLASS)) return edge;
+    changed = true;
+    return { ...edge, className: (far ? [...classes, DISTANT_CLASS] : classes.filter((name) => name !== DISTANT_CLASS)).join(" ") || undefined };
+  });
+  return changed ? marked : edges;
+};
+
 /** Lines into one step from this many are drawn as one bundle: a fan of them crosses the canvas. */
 export const BUNDLED = 6;
 /** A bundle's lines (index.css): faint, so they read as one, but on a selected step's path or hovered. */

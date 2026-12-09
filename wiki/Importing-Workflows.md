@@ -73,9 +73,14 @@ into one node. The pipeline opens unfolded, and with more than 60 steps its
 [Groups and folding](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features) switched off, the
 option isn't shown.
 
-Unfolded, such a pipeline opens fitted: far out, each group is a frame in its color with its name readable,
-its steps plain blocks. Click a group's name to zoom to its steps (see
+Unfolded, such a pipeline opens fitted: far out, it is a metro map, each group a line in its color with its
+name readable above its frame. Click a station to select its step, double-click it or click a group's name to
+zoom in (see
 [Finding your way on a large canvas](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas)).
+
+However long the pipeline, it is laid out in one line, left to right: its inputs on the left, its
+outputs on the right, and every connection running to the right (see [Positions](#positions)). Zoom
+out to see it whole, or zoom in on a part.
 **Fold all groups**, at the top left, shows each subworkflow as one node; **Step in** on one
 shows and edits its steps (see
 [Folding a group, and stepping in](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in)).
@@ -120,8 +125,14 @@ right in the order they run: each group's steps together in its box, each branch
 together in its lane, and next to what feeds them. An input goes just before the step that
 reads it, not at the far left. Each step moves as far left as what feeds it allows, so a wide
 node doesn't leave a gap next to the narrow ones in its column, and a node gets the room its
-longest line of text takes. A long pipeline goes on in rows, one below the other, so it fits
-a screen.
+longest line of text takes.
+
+A long pipeline stays one line, however wide: it isn't wrapped into rows, and no step is placed
+above or below to save room, so data always runs to the right. Each step is level with the
+steps it connects to where there is room, so a chain of steps is a straight line. Where data
+leaves a group and comes back into it, the group goes where most of its data is, and the line
+that comes back runs to the left. Code that nothing connects (code run for its effect, a check
+of the parameters) is in rows below the pipeline.
 
 ## Import, export, import
 

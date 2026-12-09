@@ -321,15 +321,24 @@ or has an issue that is explicitly moved to a later release.
       grouping and in the group's editor, the same on the frame, folded node, minimap and graph
       views, kept after reload and export → import.
 - [ ] **Layout** ([#319](https://github.com/HCIstudio/N-WAVE/issues/319)): imported pipelines
-      read left to right, compact, without overlapping nodes, folded and unfolded.
+      read left to right in one line (not wrapped into rows), inputs left, outputs right, without
+      overlapping nodes, folded and unfolded; a chain of steps is a straight line; a large
+      import opens fitted, the whole pipeline in view.
 - [ ] **Collected channels** ([#320](https://github.com/HCIstudio/N-WAVE/issues/320)): a
       `ch_versions = ch_versions.mix(...)` collected line by line (some in an `if`) imports as
       one node, and exports to code that runs.
 - [ ] **The check by kind and group** ([#321](https://github.com/HCIstudio/N-WAVE/issues/321)):
       with more than five findings, **By kind** and **By group** sections with counts; a group
       with findings has a count on its frame and folded node that opens them.
+- [ ] **Metro map** ([#323](https://github.com/HCIstudio/N-WAVE/issues/323)): fit an
+      imported nf-core sarek, chipseq and rnaseq: far out, the steps are stations on lines in
+      their groups' colors, dashes flow along them, group names don't overlap, station names
+      don't overlap each other or group names. Click a station: its step is selected and its
+      path lights up; double-click: zoomed to the step; drag anywhere: the map pans smoothly.
+      During a run the stations show running, done and failed. Long connections are faint,
+      in full on a selected step's path.
 - [ ] Each v1.8 switch in Global Settings → Features (Groups and folding, Hiding channel code,
-      Path of a selected step) removes what it says and brings it back.
+      Path of a selected step, Metro map zoomed out) removes what it says and brings it back.
 
 ## Global Settings and studies
 

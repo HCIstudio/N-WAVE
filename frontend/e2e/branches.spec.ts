@@ -34,7 +34,8 @@ test("an if/else imports as a branch that the parameter switches", async ({ page
   );
 
   // The other aligner.
-  await page.locator('.react-flow__node[data-id="n-params"]').dblclick();
+  // Where the layout puts it, the minimap can be in front: the double click goes to the node itself.
+  await page.locator('.react-flow__node[data-id="n-params"]').dispatchEvent("dblclick");
   await page.getByLabel("Value").first().fill("hisat2");
   await expect(branch).toHaveAttribute("data-branch-now", "else");
   await expect(runs("n-align_star")).toHaveAttribute("data-runs", "false");

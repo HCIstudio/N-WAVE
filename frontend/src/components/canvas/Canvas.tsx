@@ -103,9 +103,20 @@ const useFitViewWhenMeasured = () => {
     fitted.current = true;
     void fitView();
   }, [nodesInitialized, fitView]);
+  // A large workflow draws only the nodes in view (onlyRenderVisibleElements): where none is in the
+  // first view, none is measured. Fitted by where they are, they come into view and are measured.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (fitted.current) return;
+      fitted.current = true;
+      void fitView();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [fitView]);
 };
 
 import { FAR_ZOOM } from "./zoomLevel";
+import MetroLayer from "./MetroLayer";
 
 export { FAR_ZOOM };
 
@@ -164,11 +175,14 @@ const Canvas: FC<CanvasProps> = ({
   useFitViewWhenMeasured();
   // Switched on or off for everyone in Global Settings → Features.
   const minimapOn = useFeature("minimap");
+  // Zoomed far out, a metro map (MetroLayer); the styles leave out the steps' boxes and lines then.
+  const metroOn = useFeature("metroMap");
 
   return (
     <div
       className="canvas-zoom grow h-full"
       ref={reactFlowWrapper}
+      data-metro={metroOn ? "" : undefined}
     >
       <ReactFlow
         nodes={nodes}
@@ -190,7 +204,7 @@ const Canvas: FC<CanvasProps> = ({
         deleteKeyCode={["Backspace", "Delete"]}
         className="bg-background"
         // Imported pipelines can have hundreds of steps: fit them all.
-        minZoom={0.05}
+        minZoom={0.01}
         // A large pipeline zooms and pans faster with only what is in view in
         // the page. Not for small ones: a step added out of view should be there.
         onlyRenderVisibleElements={nodes.length > LARGE_WORKFLOW}
@@ -199,6 +213,7 @@ const Canvas: FC<CanvasProps> = ({
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
         <ZoomLevel target={reactFlowWrapper} />
         <Moving target={reactFlowWrapper} />
+        {metroOn && <MetroLayer target={reactFlowWrapper} />}
         <CustomControls
           history={history}
           onShowShortcuts={onShowShortcuts}

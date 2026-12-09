@@ -269,6 +269,36 @@
   font-size: 14px;
 }
 
+/* Zoomed far out as a metro map (MetroLayer): it draws the steps and their lines; their boxes
+   stay, to click and drag, but aren't drawn. Folded groups and frames are drawn as ever. */
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__edges {
+  visibility: hidden;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-groupFold) {
+  /* Its station is clicked instead; the map pans anywhere else. */
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow sets it on each node itself. */
+  pointer-events: none !important;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-branchLane):not(.react-flow__node-groupFold)::after {
+  background: transparent;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node-branchLane {
+  opacity: 0.5;
+}
+/* A group's name on one line just above its frame, as a line's name on a map: over no station. */
+.canvas-zoom[data-metro][data-zoom="far"] .group-frame-title {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  /* biome-ignore lint/complexity/noImportantStyles: GroupNodes sets it to keep the name in its frame. */
+  max-width: none !important;
+  transform-origin: bottom left;
+  translate: 0 -100%;
+}
+/* A name that would run over a larger group's (frameTitles.ts): shown when zoomed in closer. */
+.canvas-zoom[data-metro][data-zoom="far"] .group-frame-title[data-crowded] {
+  visibility: hidden;
+}
+
 /* While the view pans or zooms (Canvas.tsx, Moving): solid lines, as dashes
    are slow to draw again at each step of the movement. */
 .canvas-zoom[data-moving] .react-flow__edge path {
@@ -304,6 +334,11 @@
 /* Many lines into one input, through hidden channel code: faint, so they read as one bundle. */
 .react-flow__edge.bundled:not(.path-on):not(:hover) .react-flow__edge-path {
   stroke-opacity: 0.35;
+}
+
+/* A line between steps far apart (canvasViews.ts, markDistant): faint, so the steps' own lines read first. */
+.react-flow__edge.distant:not(.path-on):not(:hover) .react-flow__edge-path {
+  stroke-opacity: 0.18;
 }
 
 /* What Find a step went to (#316): outlined for a moment. */

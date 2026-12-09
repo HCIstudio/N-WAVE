@@ -5,7 +5,7 @@ import { lineOwners } from "../analysis/scriptLines";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { generateNextflowScriptWithNames } from "../generators/core/generateNextflowScript";
 import { importNextflowScript } from "../workflows/import/importScript";
-import { codeConnections, groupFrames, isDrawnNode, keepUnchanged, unconnectedCode, withReason } from "./canvasViews";
+import { codeConnections, DISTANT, DISTANT_CLASS, markDistant, groupFrames, isDrawnNode, keepUnchanged, unconnectedCode, withReason } from "./canvasViews";
 
 const connectionsOf = (nodes: Node<NodeData>[], edges: Edge[]) => {
   const { script, names } = generateNextflowScriptWithNames(
@@ -233,5 +233,22 @@ describe("imported code that makes no channel", () => {
     expect(labels("    //\n    // Check the config\n    //\n    checkConfigProvided()")).toContain("Check the config");
     expect(labels("    validateInputParameters()")).toContain("validateInputParameters()");
     expect(labels("    def ch_later")).toContain("Declares ch_later");
+  });
+});
+
+describe("distant lines", () => {
+  const at = (id: string, x: number): Node => ({ id, type: "process", position: { x, y: 0 }, data: {} });
+  it("are marked faint between steps far apart, the same edges where nothing changes", () => {
+    const nodes = [at("a", 0), at("b", 400), at("c", DISTANT + 1000)];
+    const edges: Edge[] = [
+      { id: "ab", source: "a", target: "b" },
+      { id: "ac", source: "a", target: "c", className: "path-on" },
+    ];
+    const marked = markDistant(edges, nodes);
+    expect(marked[0]).toBe(edges[0]);
+    expect(marked[1].className).toBe(`path-on ${DISTANT_CLASS}`);
+    expect(markDistant(marked, nodes)).toBe(marked);
+    // Moved close: no longer distant.
+    expect(markDistant(marked, [at("a", 0), at("b", 400), at("c", 600)])[1].className).toBe("path-on");
   });
 });
