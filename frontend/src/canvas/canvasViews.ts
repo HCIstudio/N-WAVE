@@ -226,15 +226,18 @@ export const groupFrames = (
   // Around its Branch nodes too.
   const groups = drawnGroupsOf(nodes);
   const colors = groupColorsOf(groups);
-  const frameOf = (group: string, members: Node[], id: string, title: string): Node<GroupNodeData> => {
+  return [...groups].flatMap(([group, all]) => {
+    if (shown && !shown(group)) return [];
+    const members = skip?.size ? all.filter((member) => !skip.has(member.id)) : all;
+    if (members.length === 0) return [];
     const padding = 20;
     const header = 30;
     const left = Math.min(...members.map((member) => member.position.x)) - padding;
     const top = Math.min(...members.map((member) => member.position.y)) - padding - header;
     const right = Math.max(...members.map((member) => member.position.x + sizeOf(member).width)) + padding;
     const bottom = Math.max(...members.map((member) => member.position.y + sizeOf(member).height)) + padding;
-    return {
-      id,
+    const frame: Node<GroupNodeData> = {
+      id: `frame:${group}`,
       type: "groupFrame",
       position: { x: left, y: top },
       style: { width: right - left, height: bottom - top },
@@ -246,29 +249,11 @@ export const groupFrames = (
       connectable: false,
       deletable: false,
       focusable: false,
-      data: { group, title, steps: stepLabels(members.filter((member) => !isBranchNode(member))), members: members.map((member) => member.id), color: colors.get(group) ?? 0 },
+      data: { group, title: groupTitle(group), steps: stepLabels(members.filter((member) => !isBranchNode(member))), members: members.map((member) => member.id), color: colors.get(group) ?? 0 },
     };
-  };
-  return [...groups].flatMap(([group, all]) => {
-    if (shown && !shown(group)) return [];
-    const members = skip?.size ? all.filter((member) => !skip.has(member.id)) : all;
-    if (members.length === 0) return [];
-    // Its channel code laid out below all steps (a large workflow's): a frame of its own there.
-    const code = members.filter(isChannelCode);
-    const steps = members.filter((member) => !isChannelCode(member));
-    const stepsEnd = Math.max(...steps.map((member) => member.position.y + sizeOf(member).height));
-    if (code.length > 0 && steps.length > 0 && code.every((member) => member.position.y > stepsEnd + 100)) {
-      return [
-        frameOf(group, steps, `frame:${group}`, groupTitle(group)),
-        frameOf(group, code, `frame:${group}${CODE_FRAME}`, `${groupTitle(group)}: channel code`),
-      ];
-    }
-    return [frameOf(group, members, `frame:${group}`, groupTitle(group))];
+    return [frame];
   });
 };
-
-/** The end of the id of the frame around a group's channel code, where it is laid out apart. */
-export const CODE_FRAME = ":code";
 
 /** What a branch's lane shows: one arm of the branch, around its steps. */
 export interface BranchLaneData extends Record<string, unknown> {
@@ -296,11 +281,7 @@ export const branchLanes = (nodes: Node[]): Node<BranchLaneData>[] => {
   return [...branchesOf(typed)].flatMap(([id, branch]) =>
     branch.arms.flatMap((arm) => {
       // The arm's nodes, those of its nested branches included.
-      const all = typed.filter((node) => chains.get(node.id)?.some((link) => link.id === id && link.arm === arm));
-      // Its channel code laid out below all steps (a large workflow's): the lane is around its steps.
-      const steps = all.filter((node) => !isChannelCode(node));
-      const stepsEnd = Math.max(...steps.map((node) => node.position.y + sizeOf(node).height));
-      const members = all.filter((node) => !(isChannelCode(node) && node.position.y > stepsEnd + 100));
+      const members = typed.filter((node) => chains.get(node.id)?.some((link) => link.id === id && link.arm === arm));
       if (members.length === 0) return [];
       // Tight: two arms one row apart don't overlap.
       const side = 14;
@@ -449,6 +430,31 @@ export interface ThroughData extends Record<string, unknown> {
   /** Of this many lines into the same step (BUNDLED or more), and where they meet: drawn as one bundle. */
   bundle?: { count: number; y: number };
 }
+
+/** A line across more of the canvas than this (px) is distant: drawn faint (index.css), but on a selected step's path or hovered. */
+export const DISTANT = 2400;
+export const DISTANT_CLASS = "distant";
+
+/**
+ * Marks the lines between steps far apart: a long workflow, laid out in one
+ * line, has lines from early steps (a genome prepared) to late ones that run
+ * across everything between. Faint, the steps' own lines read first. The
+ * same edges where nothing changes.
+ */
+export const markDistant = <E extends Edge>(edges: E[], nodes: Node[]): E[] => {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  let changed = false;
+  const marked = edges.map((edge) => {
+    const from = byId.get(edge.source);
+    const to = byId.get(edge.target);
+    const classes = (edge.className ?? "").split(" ").filter(Boolean);
+    const far = Boolean(from && to && !edge.hidden) && Math.abs((to as Node).position.x - ((from as Node).position.x + ((from as Node).measured?.width ?? 200))) > DISTANT;
+    if (far === classes.includes(DISTANT_CLASS)) return edge;
+    changed = true;
+    return { ...edge, className: (far ? [...classes, DISTANT_CLASS] : classes.filter((name) => name !== DISTANT_CLASS)).join(" ") || undefined };
+  });
+  return changed ? marked : edges;
+};
 
 /** Lines into one step from this many are drawn as one bundle: a fan of them crosses the canvas. */
 export const BUNDLED = 6;

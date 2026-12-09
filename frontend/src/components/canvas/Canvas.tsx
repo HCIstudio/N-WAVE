@@ -103,6 +103,16 @@ const useFitViewWhenMeasured = () => {
     fitted.current = true;
     void fitView();
   }, [nodesInitialized, fitView]);
+  // A large workflow draws only the nodes in view (onlyRenderVisibleElements): where none is in the
+  // first view, none is measured. Fitted by where they are, they come into view and are measured.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (fitted.current) return;
+      fitted.current = true;
+      void fitView();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [fitView]);
 };
 
 import { FAR_ZOOM } from "./zoomLevel";
@@ -194,7 +204,7 @@ const Canvas: FC<CanvasProps> = ({
         deleteKeyCode={["Backspace", "Delete"]}
         className="bg-background"
         // Imported pipelines can have hundreds of steps: fit them all.
-        minZoom={0.05}
+        minZoom={0.01}
         // A large pipeline zooms and pans faster with only what is in view in
         // the page. Not for small ones: a step added out of view should be there.
         onlyRenderVisibleElements={nodes.length > LARGE_WORKFLOW}

@@ -336,6 +336,11 @@
   stroke-opacity: 0.35;
 }
 
+/* A line between steps far apart (canvasViews.ts, markDistant): faint, so the steps' own lines read first. */
+.react-flow__edge.distant:not(.path-on):not(:hover) .react-flow__edge-path {
+  stroke-opacity: 0.18;
+}
+
 /* What Find a step went to (#316): outlined for a moment. */
 .react-flow__node.find-flash {
   outline: 3px solid #0dc09d;

@@ -85,6 +85,9 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     steps far out are plain blocks (steps bright, channel code dim) and connections thin lines.
 - **Large workflows** (more than 150 nodes) keep only what is in view in the page, and while
   the view moves, dashed lines are drawn solid: zooming and panning stay smooth.
+- **Long connections**, between steps far apart (an index prepared at the start and used near
+  the end), are faint, so the lines between neighboring steps read first. On a selected step's
+  path, or with the mouse on them, they are drawn in full.
 - **Minimap**: a small map of the whole canvas sits at the bottom left, above the zoom
   buttons, colored like the legend, each group in its color. During and after a run
   it colors the steps by what they did: running, done, failed, reused from the cache, or not run

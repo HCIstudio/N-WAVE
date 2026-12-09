@@ -129,7 +129,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
         into.set(line.to, (into.get(line.to) ?? 0) + 1);
         out.set(line.from, (out.get(line.from) ?? 0) + 1);
       }
-      const routes: Array<{ path: Path2D; color: string; dim: boolean; code: boolean; thin: boolean; flowing: boolean }> = [];
+      const routes: Array<{ path: Path2D; color: string; dim: boolean; code: boolean; thin: boolean; far: boolean; flowing: boolean }> = [];
       for (const line of current.lines) {
         const from = current.stations.get(line.from) as Station;
         const to = current.stations.get(line.to) as Station;
@@ -151,15 +151,16 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
           color: line.color,
           dim: line.dim && !touched,
           code: line.code,
-          thin: line.transfer && !lit,
-          flowing: !still && !line.code && !(line.dim && !touched) && (lit || running || (!large && !line.transfer)),
+          thin: (line.transfer || line.distant) && !lit,
+          far: line.distant && !lit,
+          flowing: !still && !line.code && !(line.dim && !touched) && (lit || running || (!large && !line.transfer && !line.distant)),
         });
       }
       paint.lineCap = "round";
       paint.lineJoin = "round";
       // Transfers first, under the groups' own lines; faint, so a group's own line reads first.
       for (const route of [...routes].sort((left, right) => Number(right.thin) - Number(left.thin))) {
-        paint.globalAlpha = route.dim ? 0.1 : route.thin ? 0.22 : 0.95;
+        paint.globalAlpha = route.dim ? 0.1 : route.far ? 0.1 : route.thin ? 0.22 : 0.95;
         paint.strokeStyle = route.color;
         paint.lineWidth = route.code || route.thin ? Math.max(1.5, lineWidth / 3) : lineWidth;
         paint.setLineDash(route.code ? [6, 5] : []);

@@ -20,6 +20,7 @@ import {
   codeConnections,
   groupFrames,
   keepUnchanged,
+  markDistant,
   throughChannelCode,
   unconnectedCode,
   withReason,
@@ -158,9 +159,11 @@ export const useCanvasView = (
       ...branchLanes(visible),
       ...folded.folds,
     ]);
+    // Lines between steps far apart: faint.
+    const finalEdges = markDistant(folded.edges, folded.nodes);
     return {
       nodes: frames.length > 0 ? [...frames, ...folded.nodes] : folded.nodes,
-      edges: folded.edges === allEdges ? allEdges : keepFolded(folded.edges),
+      edges: finalEdges === allEdges ? allEdges : keepFolded(finalEdges),
     };
   }, [nodes, edges, shown, stepIn, groups, hideChannelCode, keepFrames, keepDrawn, keepConditional, keepFolded]);
 

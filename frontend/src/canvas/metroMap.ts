@@ -62,6 +62,8 @@ export interface MetroLine {
   code: boolean;
   /** Between two groups (or a group and the workflow's own steps): a transfer, drawn thin. */
   transfer: boolean;
+  /** Between steps far apart (canvasViews.ts, markDistant): drawn thin too. */
+  distant: boolean;
   dim: boolean;
 }
 
@@ -147,7 +149,7 @@ export const metroScene = (nodes: SceneNode[], edges: SceneEdge[]): MetroScene =
     if (kind === "branch" || kind === "branch-params") continue;
     const code = kind === "code";
     const color = code ? CODE_COLOR : (from.color ?? to.color ?? NO_GROUP_COLOR);
-    lines.push({ id: edge.id, from: from.id, to: to.id, color, code, transfer: from.color !== to.color, dim: (edge.className ?? "").includes("path-dim") });
+    lines.push({ id: edge.id, from: from.id, to: to.id, color, code, transfer: from.color !== to.color, distant: (edge.className ?? "").split(" ").includes("distant"), dim: (edge.className ?? "").includes("path-dim") });
     from.degree += 1;
     to.degree += 1;
     for (const end of [from.id, to.id]) colorsAt.set(end, (colorsAt.get(end) ?? new Set()).add(color));
