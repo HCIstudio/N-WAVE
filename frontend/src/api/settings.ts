@@ -56,6 +56,8 @@ export interface Features {
   hideChannelCode: boolean;
   /** A selected step's path highlighted, the rest dimmed (#317). */
   stepPath: boolean;
+  /** Zoomed far out, a large workflow drawn as a metro map: steps as stations, data flowing along lines. */
+  metroMap: boolean;
   workflowCheck: WorkflowCheckMode;
   failureExplanations: boolean;
   glossary: boolean;
@@ -84,6 +86,7 @@ export const DEFAULT_FEATURES: Features = {
   groups: true,
   hideChannelCode: true,
   stepPath: true,
+  metroMap: true,
   workflowCheck: "block",
   failureExplanations: true,
   glossary: true,

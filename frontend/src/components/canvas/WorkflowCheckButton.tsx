@@ -1,10 +1,12 @@
 // The workflow check in the bottom bar: how many problems there are, and the
-// list of them (each one can show its node).
+// list of them (each one can show its node). A long list comes in sections,
+// by kind or by group (#321), each opened to see its findings.
 
-import { AlertTriangle, CheckCircle2, Loader, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Loader, RefreshCw, XCircle } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EXPLAINED, howExplainedUrl } from "../../docs/links";
+import { byGroup, byKind, type CheckSection } from "../../pages/workflow/checkSections";
 import { demoUnavailable } from "../common/ui/NeedsInstall";
 
 export interface CheckProblem {
@@ -25,7 +27,35 @@ interface WorkflowCheckButtonProps {
   isChecking: boolean;
   /** Whether problems keep the workflow from running (false: they only warn). */
   blocking?: boolean;
+  /** The group each step is in, by node ID: findings can be listed by group. */
+  nodeGroups?: Record<string, string>;
+  /** Opens the check at a group's findings (a count on its frame was clicked); `at` tells clicks apart. */
+  focusGroup?: { group: string; at: number } | null;
 }
+
+/** Up to this many findings come as one list; more, in sections. */
+const FLAT_LIMIT = 5;
+
+type View = "kind" | "group";
+
+const Counts: React.FC<{ errors: number; warnings: number }> = ({ errors, warnings }) => (
+  <span className="ml-auto flex shrink-0 items-center gap-2 text-xs font-normal">
+    {errors > 0 && (
+      <span className="flex items-center gap-0.5 text-red-600">
+        <XCircle className="h-3.5 w-3.5" aria-hidden />
+        {errors}
+        <span className="sr-only">{errors === 1 ? " error" : " errors"}</span>
+      </span>
+    )}
+    {warnings > 0 && (
+      <span className="flex items-center gap-0.5 text-yellow-700">
+        <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+        {warnings}
+        <span className="sr-only">{warnings === 1 ? " warning" : " warnings"}</span>
+      </span>
+    )}
+  </span>
+);
 
 const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
   problems,
@@ -34,11 +64,30 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
   onRecheck,
   isChecking,
   blocking = true,
+  nodeGroups = {},
+  focusGroup = null,
 }) => {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<View>("kind");
+  // The sections opened, by view and key.
+  const [opened, setOpened] = useState<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
   const errors = problems.filter((problem) => problem.level === "error").length;
   const warnings = problems.length - errors;
+  const grouped = problems.some((problem) => problem.nodeId && nodeGroups[problem.nodeId]);
+  const sections = useMemo<CheckSection[] | null>(() => {
+    if (problems.length <= FLAT_LIMIT) return null;
+    return view === "group" && grouped ? byGroup(problems, (id) => nodeGroups[id] ?? null) : byKind(problems);
+  }, [problems, view, grouped, nodeGroups]);
+  const shownView: View = view === "group" && grouped ? "group" : "kind";
+
+  // A group's count clicked: the check opens at that group's findings.
+  useEffect(() => {
+    if (!focusGroup) return;
+    setOpen(true);
+    setView("group");
+    setOpened((current) => new Set([...current, `group:${focusGroup.group}`]));
+  }, [focusGroup]);
 
   // Closes on Escape and on a click elsewhere.
   useEffect(() => {
@@ -67,6 +116,11 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
         ]
           .filter(Boolean)
           .join(", ");
+
+  const showNode = (nodeId: string) => {
+    onShowNode(nodeId);
+    setOpen(false);
+  };
 
   return (
     <div ref={containerRef} className="relative">
@@ -125,35 +179,60 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
                     ? "The problems marked red will likely make the run fail, but you can run anyway."
                     : "The workflow can run; these may not be what you want."}
               </p>
-              <ul className="max-h-72 space-y-1.5 overflow-y-auto">
-                {problems.map((problem) => (
-                  <li
-                    key={problem.id}
-                    className="flex items-start gap-2 rounded-md bg-accent/50 p-2 text-sm"
-                  >
-                    {problem.level === "error" ? (
-                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" aria-label="Problem" />
-                    ) : (
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-yellow-500" aria-label="Warning" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p>{problem.message}</p>
-                      {problem.nodeId && nodeLabels[problem.nodeId] !== undefined && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onShowNode(problem.nodeId as string);
-                            setOpen(false);
+              {sections && (
+                <fieldset className="mb-2 flex gap-1 border-0 p-0 text-xs">
+                  <legend className="sr-only">List the findings</legend>
+                  {(["kind", "group"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={shownView === option}
+                      disabled={option === "group" && !grouped}
+                      onClick={() => setView(option)}
+                      title={option === "group" && !grouped ? "No finding is about a step in a group" : undefined}
+                      className={`rounded-md px-2 py-0.5 ${shownView === option ? "bg-accent font-medium text-text" : "text-text-light hover:bg-accent/60"} disabled:opacity-50`}
+                    >
+                      {option === "kind" ? "By kind" : "By group"}
+                    </button>
+                  ))}
+                </fieldset>
+              )}
+              <div className="max-h-[min(28rem,60vh)] overflow-y-auto">
+                {sections ? (
+                  <div className="space-y-1">
+                    {sections.map((entry) => {
+                      const key = `${shownView}:${entry.key}`;
+                      return (
+                        <details
+                          key={key}
+                          open={opened.has(key)}
+                          onToggle={(event) => {
+                            const isOpen = event.currentTarget.open;
+                            setOpened((current) => {
+                              if (current.has(key) === isOpen) return current;
+                              const next = new Set(current);
+                              if (isOpen) next.add(key);
+                              else next.delete(key);
+                              return next;
+                            });
                           }}
-                          className="mt-1 text-xs text-nextflow-green hover:underline"
+                          data-section={key}
+                          className="group/section rounded-md border border-panel-border"
                         >
-                          Show “{nodeLabels[problem.nodeId]}”
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1.5 text-sm font-medium hover:bg-accent/50">
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-open/section:rotate-90" aria-hidden />
+                            <span className="min-w-0 truncate">{entry.title}</span>
+                            <Counts errors={entry.errors} warnings={entry.warnings} />
+                          </summary>
+                          {opened.has(key) && <ProblemList problems={entry.problems} nodeLabels={nodeLabels} onShow={showNode} />}
+                        </details>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <ProblemList problems={problems} nodeLabels={nodeLabels} onShow={showNode} />
+                )}
+              </div>
               <a
                 href={howExplainedUrl(EXPLAINED.check)}
                 target="_blank"
@@ -169,5 +248,36 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
     </div>
   );
 };
+
+/** Findings, each with a button to its node. */
+const ProblemList: React.FC<{
+  problems: CheckProblem[];
+  nodeLabels: Record<string, string>;
+  onShow: (nodeId: string) => void;
+}> = ({ problems, nodeLabels, onShow }) => (
+  <ul className="space-y-1.5 p-1">
+    {problems.map((problem) => (
+      <li key={problem.id} className="flex items-start gap-2 rounded-md bg-accent/50 p-2 text-sm">
+        {problem.level === "error" ? (
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" aria-label="Problem" />
+        ) : (
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-yellow-500" aria-label="Warning" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p>{problem.message}</p>
+          {problem.nodeId && nodeLabels[problem.nodeId] !== undefined && (
+            <button
+              type="button"
+              onClick={() => onShow(problem.nodeId as string)}
+              className="mt-1 text-xs text-nextflow-green hover:underline"
+            >
+              Show “{nodeLabels[problem.nodeId]}”
+            </button>
+          )}
+        </div>
+      </li>
+    ))}
+  </ul>
+);
 
 export default WorkflowCheckButton;

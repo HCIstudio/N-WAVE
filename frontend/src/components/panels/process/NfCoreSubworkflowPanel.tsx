@@ -4,6 +4,7 @@ import type { Node } from "@xyflow/react";
 import { useWorkflowContext } from "../../../context/WorkflowContext";
 import { useCopySubworkflow } from "../../../workflows/copySubworkflowWorkflow";
 import type { NfCoreSubworkflowTake } from "../../../registry/nfcore/subworkflow";
+import { runsNoTasks } from "../../../registry/nfcore/runsNoTasks";
 import type { NodeData } from "../../nodes/BaseNode";
 import NfCoreValueInputs from "./NfCoreValueInputs";
 import SaveOutputsToggle from "./SaveOutputsToggle";
@@ -128,6 +129,7 @@ const NfCoreSubworkflowPanel: React.FC<NfCoreSubworkflowPanelProps> = ({
           defaultValue: take.defaultValue,
         }))}
         values={values}
+        expressions={node.data.nfcoreExpressions as string[] | undefined}
         onChange={(nfcoreValues) => onSave(node.id, { nfcoreValues })}
         legend="Values"
         hint="Values passed to the subworkflow's value inputs."
@@ -159,7 +161,15 @@ const NfCoreSubworkflowPanel: React.FC<NfCoreSubworkflowPanelProps> = ({
         />
       </div>
 
-      {components && (
+      {components && runsNoTasks(components) && (
+        <p className="border-t border-accent pt-4 text-xs text-text-light">
+          Runs no tasks: it includes no module, only Nextflow code that sets
+          up or reports on the run, such as checking the parameters, printing
+          the help and a summary, or checking the Nextflow version. So it has
+          no steps inside, and often nothing connected to it.
+        </p>
+      )}
+      {components && !runsNoTasks(components) && (
         <div className="space-y-1 border-t border-accent pt-4 text-xs text-text-light">
           <h4 className="text-sm font-semibold text-text">Includes</h4>
           {components.modules.length > 0 && (

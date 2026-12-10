@@ -36,12 +36,17 @@ export const FEATURE_SWITCHES: FeatureSwitch[] = [
   {
     id: "hideChannelCode",
     label: "Hiding channel code",
-    off: "Channel code is always drawn: no Channel code: shown / hidden on the canvas.",
+    off: "Channel code is always drawn: no Channel code switch on the canvas.",
   },
   {
     id: "stepPath",
     label: "Path of a selected step",
     off: "Selecting a step no longer highlights what it depends on and affects, and nothing is dimmed.",
+  },
+  {
+    id: "metroMap",
+    label: "Metro map zoomed out",
+    off: "Zoomed far out, steps are drawn as plain boxes and connections as thin lines, not as a metro map.",
   },
   {
     id: "failureExplanations",

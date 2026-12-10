@@ -20,7 +20,10 @@ import {
   codeConnections,
   groupFrames,
   keepUnchanged,
+  markDistant,
   throughChannelCode,
+  unconnectedCode,
+  withReason,
 } from "./canvasViews";
 import { foldedGroups, foldedView } from "../groups/folding";
 import { groupOf } from "../groups/groups";
@@ -123,10 +126,13 @@ export const useCanvasView = (
       ? keepConditional(edges.map((edge) => conditionalEdge(edge, nodes)))
       : edges;
     const allEdges = drawn.length > 0 ? [...shownEdges, ...drawn] : shownEdges;
+    // Channel code nothing connects to: says why (it makes no channel, or nothing reads it).
+    const unconnected = unconnectedCode(nodes, allEdges);
+    const own = unconnected.size > 0 ? nodes.map((node) => withReason(node, unconnected.get(node.id))) : nodes;
     // Channel code hidden: its nodes and their connections, steps connected through it instead.
     const through = hideChannelCode ? throughChannelCode(nodes, edges, shown) : null;
     const code = through?.hidden ?? NO_IDS;
-    const base = code.size > 0 ? nodes.map((node) => (code.has(node.id) ? { ...node, hidden: true } : node)) : nodes;
+    const base = code.size > 0 ? own.map((node) => (code.has(node.id) ? { ...node, hidden: true } : node)) : own;
     const baseEdges =
       code.size > 0 && through
         ? [
@@ -153,9 +159,11 @@ export const useCanvasView = (
       ...branchLanes(visible),
       ...folded.folds,
     ]);
+    // Lines between steps far apart: faint.
+    const finalEdges = markDistant(folded.edges, folded.nodes);
     return {
       nodes: frames.length > 0 ? [...frames, ...folded.nodes] : folded.nodes,
-      edges: folded.edges === allEdges ? allEdges : keepFolded(folded.edges),
+      edges: finalEdges === allEdges ? allEdges : keepFolded(finalEdges),
     };
   }, [nodes, edges, shown, stepIn, groups, hideChannelCode, keepFrames, keepDrawn, keepConditional, keepFolded]);
 

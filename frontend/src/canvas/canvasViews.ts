@@ -8,11 +8,11 @@
 
 import type { Edge, Node } from "@xyflow/react";
 import { armStyle } from "../branches/armStyles";
-import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, paramsRead } from "../branches/branches";
+import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, isBranchNode, paramsRead } from "../branches/branches";
 import { getNodeParameters } from "../registry/params";
 import type { LineOwners } from "../analysis/scriptLines";
 import { groupColorsOf } from "../groups/groupColors";
-import { groupsOf, groupTitle } from "../groups/groups";
+import { drawnGroupsOf, groupTitle } from "../groups/groups";
 import { maskSource, topLevelItems } from "../workflows/import/nextflowSource";
 
 export type CanvasView = "editor" | "specification" | "dependencies";
@@ -67,6 +67,24 @@ export const codeConnections = (
     const when = (edge.data as { when?: { id?: unknown } } | undefined)?.when;
     if (typeof when?.id === "string") connected.add(`${when.id}|${edge.source}`).add(`${edge.source}|${when.id}`);
   }
+  // Channel code the script writes into the step it feeds: what it reads, that step reads.
+  const hasCode = new Set(nodes.filter((node) => String((node.data as { channelOperatorCode?: unknown } | undefined)?.channelOperatorCode ?? "").trim()).map((node) => node.id));
+  for (const into of edges) {
+    if (!hasCode.has(into.target)) continue;
+    for (const out of edges) {
+      if (out.source === into.target) connected.add(`${into.source}|${out.target}`).add(`${out.target}|${into.source}`);
+    }
+  }
+  // A step's setting written as code (`pre_help_text`) reads that channel: shown in its settings.
+  for (const node of nodes) {
+    const data = node.data as { nfcoreExpressions?: string[]; nfcoreValues?: Record<string, unknown> };
+    for (const setting of data.nfcoreExpressions ?? []) {
+      for (const [name] of String(data.nfcoreValues?.[setting] ?? "").matchAll(/(?<![.\w$])[A-Za-z_]\w*/g)) {
+        const other = byName.get(name);
+        if (other) connected.add(`${node.id}|${other}`).add(`${other}|${node.id}`);
+      }
+    }
+  }
   const found = new Map<string, CodeConnection>();
   // Masked (no strings or comments), with the script's own line breaks:
   // masking blanks those inside multi-line strings.
@@ -76,21 +94,58 @@ export const codeConnections = (
   )
     .join("")
     .split("\n");
-  // A process's own code (its inputs, its script) names nothing of the canvas.
+  // A process's own code (its inputs, its script) names nothing of the canvas;
+  // nor does a subworkflow's that is one step (its takes and steps are its own),
+  // a function's (it can't see the workflow's channels) or an include.
+  const stepNames = new Set(names.values());
   const inProcess = new Set<number>();
+  const groupWorkflows = new Set<string>();
   for (const item of topLevelItems(script)) {
-    if (item.kind !== "process") continue;
+    if (item.kind === "workflow" && item.name && !stepNames.has(item.name)) groupWorkflows.add(item.name);
+    const own = item.kind === "process" || item.kind === "function" || item.kind === "include" || (item.kind === "workflow" && item.name && stepNames.has(item.name));
+    if (!own) continue;
     const first = script.slice(0, item.start).split("\n").length;
     const last = script.slice(0, item.end).split("\n").length;
     for (let line = first; line <= last; line += 1) inProcess.add(line);
   }
-  for (const [line, owner] of owners) {
+  const written = script.split("\n");
+  const labelOf = new Map(nodes.map((node) => [node.id, String((node.data as { label?: unknown } | undefined)?.label ?? "")]));
+  const codeOf = new Map(nodes.map((node) => [node.id, String((node.data as { channelOperatorCode?: unknown }).channelOperatorCode ?? "")]));
+  // A closure's parameters (`{ meta, file -> …}`) are its own, whatever node has the name.
+  const params = new Map<string, Set<string>>();
+  for (const [line, lineOwner] of owners) {
+    for (const closure of (lines[line - 1] ?? "").matchAll(/\{\s*([A-Za-z_][\w\s,]*?)\s*->/g)) {
+      const own = params.get(lineOwner) ?? new Set<string>();
+      for (const name of closure[1].split(",")) own.add(name.trim());
+      params.set(lineOwner, own);
+    }
+  }
+  for (const [line, lineOwner] of owners) {
     if (inProcess.has(line)) continue;
     const text = lines[line - 1] ?? "";
+    // A group's workflow called: its connections are the canvas's lines into the group.
+    const called = text.match(/^\s*([A-Za-z_]\w*)\s*\(/);
+    if (called && groupWorkflows.has(called[1])) continue;
+    // `x = …`: x's node's code; `x = a.concat(b)`, x no node's and the line not in the
+    // owner's code, is what N-WAVE writes to join channels after an if/else: nobody's code.
+    const assigned = text.match(/^\s*([A-Za-z_]\w*)\s*=(?!=)/)?.[1];
+    const assignedTo = assigned ? byName.get(assigned) : undefined;
+    const join = /^\s*[A-Za-z_]\w*\s*=\s*[A-Za-z_][\w.]*(\s*\.\s*(concat|mix)\(\s*[A-Za-z_][\w.]*\s*\))*\s*$/.test(text);
+    if (join && assigned && !assignedTo && !(codeOf.get(lineOwner) ?? "").includes((written[line - 1] ?? "").trim())) continue;
+    const owner = assignedTo ?? lineOwner;
     for (const match of text.matchAll(/(?<![.\w$])([A-Za-z_]\w*)(\s*\()?/g)) {
       const other = byName.get(match[1]);
       if (!other || other === owner || connected.has(`${owner}|${other}`))
         continue;
+      const after = text.slice((match.index ?? 0) + match[0].length);
+      // A named argument (`sort: true`), a closure's parameter, a function called by a channel code's name.
+      if (!match[2] && /^\s*:(?!:)/.test(after) && /(^\s*|[(,[]\s*)$/.test(text.slice(0, match.index))) continue;
+      if (params.get(lineOwner)?.has(match[1])) continue;
+      if (match[2] && hasCode.has(other)) continue;
+      // `x = x_2` where both are the one channel (set in an if/else's arms): N-WAVE's join.
+      if (join && labelOf.get(other) === labelOf.get(owner)) continue;
+      // `x = …` sets the variable another node also sets: it reads nothing of it.
+      if (!match[2] && /^\s*=(?!=)/.test(text.slice((match.index ?? 0) + match[0].length))) continue;
       // `B(…)` in A's code: A's code feeds B. `B.out`, B's channel: B feeds A.
       const calls = Boolean(match[2]);
       const connection: CodeConnection = calls
@@ -148,6 +203,8 @@ export interface GroupNodeData extends Record<string, unknown> {
   group: string;
   title: string;
   steps: string[];
+  /** Its steps' node IDs: the frame counts what the workflow check found on them. */
+  members: string[];
   /** Which of the group colors it has: groups side by side look different. */
   color: number;
 }
@@ -166,7 +223,8 @@ export const groupFrames = (
   /** Steps not drawn (hidden channel code): the frame is around the others. */
   skip?: Set<string>,
 ): Node<GroupNodeData>[] => {
-  const groups = groupsOf(nodes);
+  // Around its Branch nodes too.
+  const groups = drawnGroupsOf(nodes);
   const colors = groupColorsOf(groups);
   return [...groups].flatMap(([group, all]) => {
     if (shown && !shown(group)) return [];
@@ -191,7 +249,7 @@ export const groupFrames = (
       connectable: false,
       deletable: false,
       focusable: false,
-      data: { group, title: groupTitle(group), steps: stepLabels(members), color: colors.get(group) ?? 0 },
+      data: { group, title: groupTitle(group), steps: stepLabels(members.filter((member) => !isBranchNode(member))), members: members.map((member) => member.id), color: colors.get(group) ?? 0 },
     };
     return [frame];
   });
@@ -317,6 +375,49 @@ export const conditionalEdge = (edge: Edge, nodes: Node[]): Edge => {
   };
 };
 
+/**
+ * Above this many steps, a workflow is large: its channel code is hidden until
+ * shown (#315), so its tools and how they connect stand out.
+ */
+export const LARGE_WORKFLOW_STEPS = 60;
+
+/**
+ * Channel code nothing connects to, with why: code that makes no channel
+ * (a check, logging, a handler) runs on its own; a channel nothing reads (in
+ * an imported pipeline, often a start value set again before it is read).
+ */
+export const unconnectedCode = (nodes: Node[], edges: Edge[]): Map<string, string> => {
+  const connected = new Set(edges.flatMap((edge) => [edge.source, edge.target]));
+  // A step's setting written as code (`pre_help_text`) reads a channel by its name.
+  const readers = new Map<string, string>();
+  for (const node of nodes) {
+    const data = node.data as { label?: unknown; nfcoreExpressions?: string[]; nfcoreValues?: Record<string, unknown> };
+    for (const setting of data.nfcoreExpressions ?? []) {
+      for (const [name] of String(data.nfcoreValues?.[setting] ?? "").matchAll(/(?<![.\w$])[A-Za-z_]\w*/g)) {
+        if (!readers.has(name)) readers.set(name, String(data.label ?? node.id));
+      }
+    }
+  }
+  const reasons = new Map<string, string>();
+  for (const node of nodes) {
+    if (node.type !== "channelOperator" || connected.has(node.id)) continue;
+    const data = node.data as { inputs?: unknown[]; outputs?: { name: string }[] };
+    if ((data.inputs?.length ?? 0) > 0) continue;
+    const reader = (data.outputs ?? []).map((output) => readers.get(output.name)).find(Boolean);
+    reasons.set(
+      node.id,
+      reader ? `Read in the settings of ${reader}` : (data.outputs?.length ?? 0) === 0 ? "Makes no channel: runs on its own" : "Nothing reads this channel",
+    );
+  }
+  return reasons;
+};
+
+/** The node with why nothing connects to it (unconnectedCode), shown under its name. */
+export const withReason = (node: Node, reason: string | undefined): Node =>
+  reason === undefined || (node.data as { unconnected?: string }).unconnected === reason
+    ? node
+    : { ...node, data: { ...node.data, unconnected: reason } };
+
 /** Channel code: what hiding it (#315) leaves out of the canvas. */
 export const isChannelCode = (node: Pick<Node, "type">): boolean => node.type === "channelOperator";
 
@@ -326,7 +427,42 @@ export interface ThroughData extends Record<string, unknown> {
   label: string;
   /** The channel code it goes through: ids and labels, in order. */
   via: Array<{ id: string; label: string }>;
+  /** Of this many lines into the same step (BUNDLED or more), and where they meet: drawn as one bundle, this one `lane` (px) above or below its middle. */
+  bundle?: { count: number; y: number; lane: number };
 }
+
+/** A line across more of the canvas than this (px) is distant: drawn faint (index.css), but on a selected step's path or hovered. */
+export const DISTANT = 2400;
+export const DISTANT_CLASS = "distant";
+
+/**
+ * Marks the lines between steps far apart: a long workflow, laid out in one
+ * line, has lines from early steps (a genome prepared) to late ones that run
+ * across everything between. Faint, the steps' own lines read first. The
+ * same edges where nothing changes.
+ */
+export const markDistant = <E extends Edge>(edges: E[], nodes: Node[]): E[] => {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  let changed = false;
+  const marked = edges.map((edge) => {
+    const from = byId.get(edge.source);
+    const to = byId.get(edge.target);
+    const classes = (edge.className ?? "").split(" ").filter(Boolean);
+    const far = Boolean(from && to && !edge.hidden) && Math.abs((to as Node).position.x - ((from as Node).position.x + ((from as Node).measured?.width ?? 200))) > DISTANT;
+    if (far === classes.includes(DISTANT_CLASS)) return edge;
+    changed = true;
+    return { ...edge, className: (far ? [...classes, DISTANT_CLASS] : classes.filter((name) => name !== DISTANT_CLASS)).join(" ") || undefined };
+  });
+  return changed ? marked : edges;
+};
+
+/** Lines into one step from this many are drawn as one bundle: a fan of them crosses the canvas. */
+export const BUNDLED = 6;
+/** A bundle's lines (index.css): faint, so they read as one, but on a selected step's path or hovered. */
+export const BUNDLED_CLASS = "bundled";
+/** How far apart a bundle's lines run (px), and how wide it is at most. */
+const LANE = 6;
+const LANES_WIDE = 240;
 
 /**
  * Channel code hidden (#315): its nodes, and one dashed connection from each
@@ -408,6 +544,28 @@ export const throughChannelCode = (
           }
         }
       }
+    }
+  }
+  const into = new Map<string, Set<string>>();
+  for (const edge of derived.values()) into.set(edge.target, (into.get(edge.target) ?? new Set()).add(edge.source));
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const middleOf = (id: string) => {
+    const node = byId.get(id);
+    return node ? node.position.y + (node.measured?.height ?? node.height ?? 90) / 2 : 0;
+  };
+  const lines = new Map<string, Array<Edge<ThroughData>>>();
+  for (const edge of derived.values()) {
+    const count = into.get(edge.target)?.size ?? 0;
+    if (count < BUNDLED || !edge.data || !byId.has(edge.target)) continue;
+    lines.set(edge.target, [...(lines.get(edge.target) ?? []), edge]);
+  }
+  for (const [target, bundle] of lines) {
+    // Side by side, level with the step's middle, ordered by where they come from: none crosses another.
+    bundle.sort((left, right) => middleOf(left.source) - middleOf(right.source) || left.id.localeCompare(right.id));
+    const step = Math.min(LANE, LANES_WIDE / Math.max(1, bundle.length - 1));
+    for (const [index, edge] of bundle.entries()) {
+      (edge.data as ThroughData).bundle = { count: into.get(target)?.size ?? 0, y: middleOf(target), lane: (index - (bundle.length - 1) / 2) * step };
+      edge.className = BUNDLED_CLASS;
     }
   }
   return { hidden, edges: [...derived.values()] };

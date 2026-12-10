@@ -242,7 +242,6 @@
   visibility: visible;
   position: relative;
   z-index: 1;
-  transform: scale(calc(0.9 / var(--canvas-zoom)));
   transform-origin: top left;
   background: rgba(17, 24, 39, 0.85);
   color: #fff;
@@ -250,6 +249,10 @@
 }
 .canvas-zoom[data-zoom="far"] .react-flow__edge path {
   stroke-opacity: 0.35;
+  /* Too small to see this far out, and slow to draw: hundreds of long dashed
+     lines take the browser seconds after each change of a large pipeline. */
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow and the edges set the dashes on each path. */
+  stroke-dasharray: none !important;
 }
 .canvas-zoom[data-zoom="far"] .react-flow__node-branchLane header,
 .canvas-zoom[data-zoom="far"] .group-frame-edit {
@@ -261,10 +264,64 @@
   z-index: 2000 !important;
 }
 .canvas-zoom[data-zoom="far"] .group-frame-title {
-  transform: scale(calc(0.9 / var(--canvas-zoom)));
   transform-origin: top left;
   background: rgba(17, 24, 39, 0.85);
   font-size: 14px;
+}
+
+/* Into and out of the map, the steps and their edges fade as the map fades in (MetroLayer, FADE):
+   a short crossfade shows that the view changes. */
+.canvas-zoom[data-metro] .react-flow__edges,
+.canvas-zoom[data-metro] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-groupFold) > * {
+  transition: opacity 250ms ease, visibility 0s;
+}
+/* Zoomed far out as a metro map (MetroLayer): it draws the steps and their lines; their boxes
+   stay, to click and drag, but aren't drawn. Folded groups and frames are drawn as ever. */
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__edges {
+  visibility: hidden;
+  opacity: 0;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__edges,
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-groupFold) > * {
+  transition: opacity 250ms ease, visibility 0s 250ms;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-branchLane):not(.react-flow__node-groupFold) > * {
+  opacity: 0;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-groupFold) {
+  /* Its station is clicked instead; the map pans anywhere else. */
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow sets it on each node itself. */
+  pointer-events: none !important;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-branchLane):not(.react-flow__node-groupFold)::after {
+  background: transparent;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node-branchLane {
+  opacity: 0.5;
+}
+/* A group's name on one line just above its frame, as a line's name on a map: over no station. */
+.canvas-zoom[data-metro][data-zoom="far"] .group-frame-title {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  /* biome-ignore lint/complexity/noImportantStyles: GroupNodes sets it to keep the name in its frame. */
+  max-width: none !important;
+  transform-origin: bottom left;
+  /* Moved along its frame where it would cover steps (frameTitles.ts). */
+  translate: var(--title-shift, 0px) -100%;
+}
+/* A name that would run over a larger group's or cover steps (frameTitles.ts): shown when zoomed in closer. */
+.canvas-zoom[data-metro][data-zoom="far"] .group-frame-title[data-crowded] {
+  visibility: hidden;
+}
+
+/* While the view pans or zooms (Canvas.tsx, Moving): solid lines, as dashes
+   are slow to draw again at each step of the movement. */
+.canvas-zoom[data-moving] .react-flow__edge path {
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow and the edges set the dashes on each path. */
+  stroke-dasharray: none !important;
+}
+.canvas-zoom[data-moving] .react-flow__node-branchLane > section {
+  border-style: solid;
 }
 
 /* What a tutorial step points at (TutorialCallout). */
@@ -287,6 +344,16 @@
 }
 .react-flow__edge.path-dim {
   opacity: 0.12;
+}
+
+/* Many lines into one input, through hidden channel code: side by side (DerivedEdge), a little faint, so they read as one bundle. */
+.react-flow__edge.bundled:not(.path-on):not(:hover) .react-flow__edge-path {
+  stroke-opacity: 0.6;
+}
+
+/* A line between steps far apart (canvasViews.ts, markDistant): faint, so the steps' own lines read first. */
+.react-flow__edge.distant:not(.path-on):not(:hover) .react-flow__edge-path {
+  stroke-opacity: 0.18;
 }
 
 /* What Find a step went to (#316): outlined for a moment. */

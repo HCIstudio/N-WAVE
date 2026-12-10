@@ -129,3 +129,14 @@ export const exportAs = async (page: Page, action: string): Promise<void> => {
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("dialog", { name: "Export workflow" }).getByRole("button", { name: action }).click();
 };
+
+/** What the import couldn't do as written: among the workflow check's Import notes (#321). Closes the check again. */
+export const expectImportNote = async (page: Page, text: string | RegExp): Promise<void> => {
+  const list = page.getByRole("region", { name: "Workflow check" });
+  if ((await list.count()) === 0) await page.getByRole("button", { name: /^Workflow check:/ }).click();
+  const section = list.locator('[data-section="kind:import"]');
+  if ((await section.count()) > 0 && (await section.getAttribute("open")) === null) await section.locator("summary").click();
+  await expect(list.getByText(text)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+};

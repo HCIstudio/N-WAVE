@@ -88,3 +88,25 @@ describe("export project, import project, export", () => {
     });
   }
 });
+
+describe("export of an imported if block", () => {
+  it("writes a channel read inside the block before the block, wherever its step was moved", () => {
+    const script = [
+      "process QC {", "    input:", "    path reads", "    output:", "    path 'v.yml', emit: versions", "    script:", '    "touch v.yml"', "}",
+      "process REPORT {", "    input:", "    path files", "    output:", "    path 'r.html'", "    script:", '    "touch r.html"', "}",
+      "workflow {",
+      "    QC(channel.fromPath('*.fq'))",
+      "    QC.out.versions.collectFile(name: 'all.yml').set { ch_collated }",
+      "    if (!params.skip_report) {",
+      "        REPORT(ch_collated)",
+      "    }",
+      "}",
+    ].join("\n");
+    const { nodes, edges } = importNextflowScript(script);
+    // Moved to the right of the if block: the canvas's order alone would write it after.
+    const moved = nodes.map((node) => (node.data.label === "ch_collated" ? { ...node, position: { x: 5000, y: 0 } } : node));
+    const exported = generateNextflowScript(moved, edges, "wf", "results");
+    expect(exported.indexOf("set { ch_collated }")).toBeGreaterThan(-1);
+    expect(exported.indexOf("set { ch_collated }")).toBeLessThan(exported.indexOf("if (!params.skip_report)"));
+  });
+});

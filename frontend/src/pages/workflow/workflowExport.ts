@@ -146,18 +146,23 @@ export const exportProject = async (source: WorkflowSource): Promise<string> => 
 };
 
 /** What a diagram shows: the editor's canvas, or a graph view of the code (as the view switch names them). */
-export type DiagramSource = "editor" | "specification" | "dependencies";
+export type DiagramSource = "editor" | "metro" | "specification" | "dependencies";
 
 /** The diagrams there are: the editor, and with a current analysis the two graph views. */
-export const diagramSources = (bioflow: BioflowResult | null): Array<{ id: DiagramSource; label: string }> => [
+export const diagramSources = (
+  bioflow: BioflowResult | null,
+  metro = false,
+): Array<{ id: DiagramSource; label: string; formats?: DiagramFormat[] }> => [
   { id: "editor", label: "Editor: the canvas as drawn" },
+  // Drawn by the canvas (metroPicture.ts): a picture only.
+  ...(metro ? [{ id: "metro" as const, label: "Metro map: the simplified overview", formats: ["png" as const] }] : []),
   ...(bioflow?.specification
     ? [{ id: "specification" as const, label: "Specification graph: every process, operation and channel" }]
     : []),
   ...(bioflow ? [{ id: "dependencies" as const, label: "Process dependency graph: which process depends on which" }] : []),
 ];
 
-const diagramOf = (source: WorkflowSource, which: DiagramSource, bioflow: BioflowResult | null): Diagram | null => {
+const diagramOf = (source: WorkflowSource, which: Exclude<DiagramSource, "metro">, bioflow: BioflowResult | null): Diagram | null => {
   if (which === "editor") return canvasDiagram(source.nodes, source.edges);
   const model = bioflow ? graphModel(bioflow, which) : null;
   return model ? graphDiagram(model) : null;
@@ -169,7 +174,15 @@ export const downloadDiagram = async (
   which: DiagramSource,
   format: DiagramFormat,
   bioflow: BioflowResult | null,
+  metro: (() => Promise<Blob>) | null = null,
 ): Promise<string> => {
+  if (which === "metro") {
+    if (!metro) throw new Error("There is no metro map to draw. Turn it on in the settings.");
+    const fileName = `${fileBaseName(source.workflowName)}.metro.png`;
+    downloadBlob(await metro(), fileName);
+    logActivity("workflow.exported", { kind: "diagram", source: which, format: "png" });
+    return fileName;
+  }
   const diagram = diagramOf(source, which, bioflow);
   if (!diagram) throw new Error("There is no analysis of this workflow to draw. Analyse it first.");
   const extension = DIAGRAM_FORMATS.find((entry) => entry.format === format)?.extension ?? "";

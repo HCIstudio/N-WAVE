@@ -511,6 +511,12 @@ const controlFlow = (): LintFixture[] =>
     return { name: `branch-${name}`, description: `Control flow imported from ${name}.nf`, nodes: imported.nodes, edges: imported.edges };
   });
 
+/** Tool versions collected a line at a time (one node), with an `if` that adds to them. */
+const collected = (): LintFixture => {
+  const imported = importNextflowScript(readFileSync(join(__dirname, "../../src/workflows/import/fixtures/collected-versions.nf"), "utf8"));
+  return { name: "collected-versions", description: "Versions collected after each step, as one mix", nodes: imported.nodes, edges: imported.edges };
+};
+
 export const buildLintFixtures = (): LintFixture[] => {
   const starSalmon = rnaseqStarSalmon as unknown as {
     nodes: Node<NodeData>[];
@@ -561,6 +567,7 @@ export const buildLintFixtures = (): LintFixture[] => {
     dawModelSkeleton(),
     branched(),
     ...controlFlow(),
+    collected(),
     grouped(nfCoreSubworkflowChain(), "grouped-subworkflow-chain", "nf-core subworkflows in groups", {
       INDEX: ["nf-core/bwa/index"],
       TRIM_AND_ALIGN: ["nf-core/subworkflows/fastq_trim_fastp_fastqc", "nf-core/subworkflows/fastq_align_bwa"],
