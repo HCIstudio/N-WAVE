@@ -1,7 +1,8 @@
 // Zoomed far out, a group's name is drawn larger than the canvas's scale, on
 // one line above its frame (index.css, .group-frame-title). In a workflow with
-// many groups, names would run over each other: only those that fit are shown,
-// the larger groups' first. The others show when zoomed in closer.
+// many groups, names would run over each other or over steps: only those that
+// fit are shown, the larger groups' first, each moved along its frame's top
+// where it covers no step if it must. The others show when zoomed in closer.
 
 /** A frame, in the canvas's coordinates. */
 export interface TitledFrame {
@@ -20,9 +21,9 @@ export interface Box {
   height: number;
 }
 
-/** Where a frame's name is, on the screen's scale at this zoom: above the frame, on one line with its count of steps. */
-export const titleBox = (frame: Pick<TitledFrame, "title" | "x" | "y">, zoom: number): Box => ({
-  x: frame.x,
+/** Where a frame's name is, on the screen's scale at this zoom: above the frame (`shift` along it), on one line with its count of steps. */
+export const titleBox = (frame: Pick<TitledFrame, "title" | "x" | "y">, zoom: number, shift = 0): Box => ({
+  x: frame.x + shift,
   y: frame.y - 34 / zoom,
   width: ((frame.title.length + 10) * 10 + 30) / zoom,
   height: 36 / zoom,
@@ -30,16 +31,26 @@ export const titleBox = (frame: Pick<TitledFrame, "title" | "x" | "y">, zoom: nu
 
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-/** The frames whose names are shown at this zoom: the larger frames first, then each that fits. */
-export const shownTitles = (frames: TitledFrame[], zoom: number): Set<string> => {
-  const shown = new Set<string>();
+/**
+ * The frames whose names are shown at this zoom, and how far along its frame
+ * each is moved: the larger frames first, then each that fits, over no other
+ * name and no step (`steps`, their middles).
+ */
+export const shownTitles = (frames: TitledFrame[], zoom: number, steps: Array<[number, number]> = []): Map<string, number> => {
+  const shown = new Map<string, number>();
   const kept: Box[] = [];
+  const covers = (box: Box) => steps.some(([x, y]) => x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height);
   const order = [...frames].sort((a, b) => b.width * b.height - a.width * a.height || a.y - b.y || a.x - b.x);
   for (const frame of order) {
-    const box = titleBox(frame, zoom);
-    if (kept.some((other) => overlap(box, other))) continue;
-    kept.push(box);
-    shown.add(frame.id);
+    const room = frame.width - titleBox(frame, zoom).width;
+    const shifts = [0, ...[0.25, 0.5, 0.75, 1].map((part) => part * room).filter((shift) => shift > 0)];
+    const shift = shifts.find((option) => {
+      const box = titleBox(frame, zoom, option);
+      return !kept.some((other) => overlap(box, other)) && !covers(box);
+    });
+    if (shift === undefined) continue;
+    kept.push(titleBox(frame, zoom, shift));
+    shown.set(frame.id, shift);
   }
   return shown;
 };
@@ -72,12 +83,22 @@ export const titledFrames = (nodes: Iterable<FrameNode>): TitledFrame[] => {
   return frames;
 };
 
-let seen: { nodes: unknown; zoom: number; shown: Set<string> } | null = null;
+/** Not steps: what the canvas draws around or behind them. */
+const AROUND = new Set(["groupFrame", "groupFold", "branchLane", "note"]);
+
+let seen: { nodes: unknown; zoom: number; shown: Map<string, number> } | null = null;
 
 /** shownTitles for the canvas's nodes, worked out once for all its frames. */
-export const shownTitlesOf = (nodes: Map<string, FrameNode>, zoom: number): Set<string> => {
+export const shownTitlesOf = (nodes: Map<string, FrameNode>, zoom: number): Map<string, number> => {
   if (seen?.nodes === nodes && seen.zoom === zoom) return seen.shown;
-  const shown = shownTitles(titledFrames(nodes.values()), zoom);
+  const steps: Array<[number, number]> = [];
+  for (const node of nodes.values())
+    if (!node.hidden && !AROUND.has(node.type ?? ""))
+      steps.push([
+        node.internals.positionAbsolute.x + (node.measured?.width ?? node.width ?? 0) / 2,
+        node.internals.positionAbsolute.y + (node.measured?.height ?? node.height ?? 0) / 2,
+      ]);
+  const shown = shownTitles(titledFrames(nodes.values()), zoom, steps);
   seen = { nodes, zoom, shown };
   return shown;
 };
