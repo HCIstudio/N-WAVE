@@ -2,7 +2,7 @@ import type React from "react";
 import { memo } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { useFeature } from "../../settings/useFeatures";
-import { FIT_PADDING } from "../../canvas/metroLayout";
+import { useFitWhole } from "./useFitWhole";
 import { CircleHelp, Crosshair, Keyboard, Maximize, Redo2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 
 export interface HistoryControls {
@@ -21,7 +21,8 @@ const CustomControls: React.FC<{
   /** Zooms to the step that failed; none: nothing failed in the last run. */
   onZoomToFailed?: () => void;
 }> = ({ history, onShowShortcuts, onZoomToFailed }) => {
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const { zoomIn, zoomOut } = useReactFlow();
+  const fitWhole = useFitWhole();
   const glossaryOn = useFeature("glossary");
 
   return (
@@ -31,7 +32,7 @@ const CustomControls: React.FC<{
     >
       <button
         type="button"
-        onClick={() => fitView({ padding: FIT_PADDING })}
+        onClick={() => fitWhole()}
         aria-label="Fit view"
         title="Zoom to fit the whole workflow"
         className="p-2 bg-background border border-accent rounded-md shadow-xs text-text hover:bg-accent"
