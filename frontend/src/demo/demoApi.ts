@@ -49,15 +49,29 @@ const fail = (
 const normalize = (url: string): string =>
   url.replace(/^\/?api/, "").replace(/\?.*$/, "").replace(/\/+$/, "") || "/";
 
+/** Shown when the browser refuses to store more (localStorage or IndexedDB). */
+export const STORAGE_FULL_MESSAGE =
+  "The browser's storage for N-WAVE is full. Delete workflows you no longer need, or clear N-WAVE's storage in Global Settings.";
+
+const isQuotaError = (error: unknown): boolean => {
+  const name = (error as { name?: unknown } | null)?.name;
+  return name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED";
+};
+
+/** A store error as the axios-shaped error the backend would have sent. */
+const failWith = (error: unknown): Promise<never> => {
+  if (error instanceof DemoStoreError) {
+    return fail(error.status, error.message, error.details);
+  }
+  if (isQuotaError(error)) return fail(507, STORAGE_FULL_MESSAGE);
+  return fail(500, error instanceof Error ? error.message : "Demo store error");
+};
+
 const runStore = <T>(fn: () => T): Promise<DemoResponse<T>> => {
   try {
     return ok(fn());
   } catch (error) {
-    if (error instanceof DemoStoreError) {
-      return fail(error.status, error.message, error.details);
-    }
-    const message = error instanceof Error ? error.message : "Demo store error";
-    return fail(500, message);
+    return failWith(error);
   }
 };
 
@@ -109,18 +123,11 @@ const fetchPipelineWorkflowFile = async (name: string, version: string, file: st
 
 /** runStore for async handlers: store errors become axios-shaped errors. */
 const runAsync = <T>(fn: () => Promise<T>): Promise<DemoResponse<T>> =>
-  fn().then(
-    (data) => ({ data, status: 200 }),
-    (error: unknown) => {
-      if (error instanceof DemoStoreError) {
-        return fail(error.status, error.message);
-      }
-      return fail(
-        500,
-        error instanceof Error ? error.message : "Demo store error"
-      );
-    }
-  );
+  fn().then((data) => ({ data, status: 200 }), failWith);
+
+/** runStore for handlers that read or change the saved workflows. */
+const runWorkflows = <T>(fn: () => T): Promise<DemoResponse<T>> =>
+  runAsync(() => demoStore.transaction(fn));
 
 const DEMO_SETTINGS_KEY = "nwave-demo-run-defaults";
 
@@ -256,14 +263,15 @@ const demoApi = {
       );
     }
     if (path === "/workflows") {
-      return ok(demoStore.list() as T);
+      return runWorkflows(() => demoStore.list() as T);
     }
     const workflowMatch = path.match(/^\/workflows\/([^/]+)$/);
     if (workflowMatch) {
-      const workflow = demoStore.get(decodeURIComponent(workflowMatch[1]));
-      return workflow
-        ? ok(workflow as T)
-        : fail(404, "Workflow not found");
+      return runWorkflows(() => {
+        const workflow = demoStore.get(decodeURIComponent(workflowMatch[1]));
+        if (!workflow) throw new DemoStoreError(404, "Workflow not found");
+        return workflow as T;
+      });
     }
 
     // No backend runtime in the demo, so Docker/Nextflow are simply unavailable.
@@ -320,11 +328,11 @@ const demoApi = {
 
     if (path === "/workflows") {
       // Callers send the same bodies the real API validates.
-      return runStore(() => demoStore.create(data as WorkflowPayload) as T);
+      return runWorkflows(() => demoStore.create(data as WorkflowPayload) as T);
     }
     const duplicateMatch = path.match(/^\/workflows\/([^/]+)\/duplicate$/);
     if (duplicateMatch) {
-      return runStore(
+      return runWorkflows(
         () => demoStore.duplicate(decodeURIComponent(duplicateMatch[1])) as T
       );
     }
@@ -343,7 +351,8 @@ const demoApi = {
     }
 
     if (path === "/custom-nodes") {
-      return runStore(
+      // Saving a custom node also updates the workflows that use it.
+      return runWorkflows(
         () =>
           demoCustomNodes.save(
             (data as { node: Parameters<typeof demoCustomNodes.save>[0] }).node
@@ -404,7 +413,7 @@ const demoApi = {
     }
     const workflowMatch = path.match(/^\/workflows\/([^/]+)$/);
     if (workflowMatch) {
-      return runStore(
+      return runWorkflows(
         () =>
           demoStore.update(
             decodeURIComponent(workflowMatch[1]),
@@ -425,7 +434,7 @@ const demoApi = {
     }
     const workflowMatch = path.match(/^\/workflows\/([^/]+)$/);
     if (workflowMatch) {
-      return runStore(() => {
+      return runWorkflows(() => {
         demoStore.remove(decodeURIComponent(workflowMatch[1]));
         return { message: "Workflow deleted successfully" } as T;
       });
@@ -433,10 +442,11 @@ const demoApi = {
     const customNodeMatch = path.match(/^\/custom-nodes\/([^/]+)$/);
     if (customNodeMatch) {
       const id = decodeURIComponent(customNodeMatch[1]);
-      const workflows = demoCustomNodes.remove(id);
-      return workflows
-        ? ok({ id, updatedWorkflows: workflows.length, workflows } as T)
-        : fail(404, "Custom node not found");
+      return runWorkflows(() => {
+        const workflows = demoCustomNodes.remove(id);
+        if (!workflows) throw new DemoStoreError(404, "Custom node not found");
+        return { id, updatedWorkflows: workflows.length, workflows } as T;
+      });
     }
     return fail(404, `No demo handler for DELETE ${path}`);
   },
