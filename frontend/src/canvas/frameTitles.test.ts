@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shownTitles, type TitledFrame, titleBox } from "./frameTitles";
+import { farTitleZoom, shownTitles, type TitledFrame, titleBox, titlePlacementZoom } from "./frameTitles";
 
 const frame = (id: string, x: number, y: number, width = 2000, height = 1000): TitledFrame => ({ id, title: id, x, y, width, height });
 
@@ -33,5 +33,19 @@ describe("group names zoomed far out", () => {
     // A frame no wider than its name: nowhere to go.
     const narrow = frame("QC", 0, 0, atStart.width, 1000);
     expect(shownTitles([narrow], 0.1, [[atStart.x + 10, atStart.y + atStart.height / 2]]).has("QC")).toBe(false);
+  });
+});
+
+describe("far titles on a metro map", () => {
+  it("are drawn at the map's scale until the map stops growing, then at the canvas's", () => {
+    expect(farTitleZoom(0.05, 0.1)).toBe(0.1);
+    expect(farTitleZoom(0.15, 0.1)).toBe(0.1);
+    expect(farTitleZoom(0.32, 0.1)).toBeCloseTo(0.2);
+  });
+
+  it("are shown and placed as at the zoom the map is laid out for, however it is zoomed", () => {
+    for (const zoom of [0.05, 0.1, 0.2, 0.3]) expect(titlePlacementZoom(zoom, 0.1)).toBe(0.1);
+    // No map: at the canvas's own zoom.
+    expect(titlePlacementZoom(0.2, 0)).toBe(farTitleZoom(0.2, 0));
   });
 });

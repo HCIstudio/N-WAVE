@@ -102,7 +102,9 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     [workflow check](#the-workflow-check) has a red ring.
   - Each group's name is on one line above its frame: click it to zoom to the group. Where it
     would cover a step, it moves along the frame's top; where it would still cover one, or run
-    over a larger group's name, it is left out until you zoom in closer.
+    over a larger group's name, it is left out until you zoom in closer. On the metro map this is
+    worked out once, as the map is laid out: a name left out stays out until the steps are drawn,
+    so it never comes back over a station's name.
   - A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name on it,
     the lines ending at its sides.
   - Switched off in [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features),

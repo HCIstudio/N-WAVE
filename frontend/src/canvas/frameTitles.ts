@@ -4,6 +4,8 @@
 // fit are shown, the larger groups' first, each moved along its frame's top
 // where it covers no step if it must. The others show when zoomed in closer.
 
+import { GROW } from "./metroLayout";
+
 /** A frame, in the canvas's coordinates. */
 export interface TitledFrame {
   id: string;
@@ -102,3 +104,21 @@ export const shownTitlesOf = (nodes: Map<string, FrameNode>, zoom: number): Map<
   seen = { nodes, zoom, shown };
   return shown;
 };
+
+/**
+ * The zoom a far group's name is drawn for. On a metro map laid out for
+ * `reference` (metroView.ts), the map's own: the names grow and shrink with it,
+ * as part of it, and don't move about as it is zoomed. Else the canvas's, rounded.
+ */
+export const farTitleZoom = (zoom: number, reference: number): number => {
+  if (reference > 0) return zoom <= reference * GROW ? reference : zoom / GROW;
+  return 1.3 / (Math.round((1.3 / zoom) * 10) / 10);
+};
+
+/**
+ * The zoom which names are shown, and where along their frames, is worked out
+ * for. On a metro map, the one it is laid out for, however it is zoomed: its
+ * stations' names were put around these, and a name left out there would cover
+ * one if it came back zoomed in.
+ */
+export const titlePlacementZoom = (zoom: number, reference: number): number => (reference > 0 ? reference : farTitleZoom(zoom, reference));
