@@ -101,7 +101,7 @@ const useFitViewWhenMeasured = () => {
   useEffect(() => {
     if (!nodesInitialized || fitted.current) return;
     fitted.current = true;
-    void fitView();
+    void fitView({ padding: FIT_PADDING });
   }, [nodesInitialized, fitView]);
   // A large workflow draws only the nodes in view (onlyRenderVisibleElements): where none is in the
   // first view, none is measured. Fitted by where they are, they come into view and are measured.
@@ -109,12 +109,13 @@ const useFitViewWhenMeasured = () => {
     const timer = window.setTimeout(() => {
       if (fitted.current) return;
       fitted.current = true;
-      void fitView();
+      void fitView({ padding: FIT_PADDING });
     }, 600);
     return () => window.clearTimeout(timer);
   }, [fitView]);
 };
 
+import { FIT_PADDING } from "../../canvas/metroLayout";
 import { FAR_ZOOM } from "./zoomLevel";
 import MetroLayer from "./MetroLayer";
 

@@ -14,6 +14,8 @@ export interface TitledFrame {
   y: number;
   width: number;
   height: number;
+  /** How many steps it holds, written after its name. */
+  steps?: number;
 }
 
 export interface Box {
@@ -24,10 +26,12 @@ export interface Box {
 }
 
 /** Where a frame's name is, on the screen's scale at this zoom: above the frame (`shift` along it), on one line with its count of steps. */
-export const titleBox = (frame: Pick<TitledFrame, "title" | "x" | "y">, zoom: number, shift = 0): Box => ({
+export const titleBox = (frame: Pick<TitledFrame, "title" | "x" | "y" | "steps">, zoom: number, shift = 0): Box => ({
   x: frame.x + shift,
   y: frame.y - 34 / zoom,
-  width: ((frame.title.length + 10) * 10 + 30) / zoom,
+  // As wide as GroupNodes draws it (measured): its icon, name, count of steps, fold button and
+  // room for the badge of problems found on its steps, which the frame doesn't know of.
+  width: (frame.title.length * 10.5 + `${frame.steps ?? 10} steps`.length * 9 + 150) / zoom,
   height: 36 / zoom,
 });
 
@@ -76,6 +80,7 @@ export const titledFrames = (nodes: Iterable<FrameNode>): TitledFrame[] => {
     frames.push({
       id: node.id,
       title: String((node.data as { title?: unknown }).title ?? ""),
+      steps: ((node.data as { steps?: unknown }).steps as unknown[] | undefined)?.length,
       x: node.internals.positionAbsolute.x,
       y: node.internals.positionAbsolute.y,
       width: node.measured?.width ?? node.width ?? 0,

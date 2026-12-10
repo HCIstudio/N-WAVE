@@ -2,6 +2,7 @@ import type React from "react";
 import { memo } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { useFeature } from "../../settings/useFeatures";
+import { FIT_PADDING } from "../../canvas/metroLayout";
 import { CircleHelp, Crosshair, Keyboard, Maximize, Redo2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 
 export interface HistoryControls {
@@ -30,7 +31,7 @@ const CustomControls: React.FC<{
     >
       <button
         type="button"
-        onClick={() => fitView()}
+        onClick={() => fitView({ padding: FIT_PADDING })}
         aria-label="Fit view"
         title="Zoom to fit the whole workflow"
         className="p-2 bg-background border border-accent rounded-md shadow-xs text-text hover:bg-accent"

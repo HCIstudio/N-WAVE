@@ -59,7 +59,8 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   Clear the selection (click the empty canvas) to see everything again. While a run goes,
   nothing is dimmed, so its colors show. It can be switched off for everyone in
   [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features).
-- **Fit view** (the first button at the bottom left) zooms to fit the whole workflow; the
+- **Fit view** (the first button at the bottom left) zooms to fit the whole workflow, with room
+  at its sides for the names at its edges (more on the right, where names run); the
   buttons next to it zoom in and out. A workflow opens fitted.
 - **Far out**, as when a large workflow is seen whole, the workflow is drawn as a **metro
   map**: each step is a station, each group a line in its color, and the connections run level,

@@ -10,6 +10,7 @@ import BottomBar from "../components/canvas/BottomBar";
 import Canvas from "../components/canvas/Canvas";
 import DeleteDropZone from "../components/canvas/DeleteDropZone";
 import WorkflowCheckButton from "../components/canvas/WorkflowCheckButton";
+import { FIT_PADDING } from "../canvas/metroLayout";
 import {
   ConfirmDialog,
   ErrorBoundary,
@@ -266,7 +267,7 @@ const WorkflowPageContent: React.FC = () => {
     autoLayoutBranches(laidOut, edges, new Set(), { groups: groupsOn });
     setNodes(laidOut);
     if (!readOnly) setIsDirty(true);
-    window.setTimeout(() => void fitView({ duration: 300 }), 50);
+    window.setTimeout(() => void fitView({ duration: 300, padding: FIT_PADDING }), 50);
   }, [groupsOn, featuresLoaded, workflow.isLoading]);
   // Folding (#313) changes only what the canvas shows: saved, but no edit of the code.
   const foldGroups = useCallback(
@@ -450,7 +451,7 @@ const WorkflowPageContent: React.FC = () => {
       }
       void run.run(runSettings);
     },
-    onFitView: () => void fitView({ duration: 200 }),
+    onFitView: () => void fitView({ duration: 200, padding: FIT_PADDING }),
     onShowShortcuts: () => setShowShortcuts(true),
     onFind: canvasView.view === "editor" ? () => setFindOpen(true) : undefined,
     shown: selectShown,
@@ -826,7 +827,7 @@ const WorkflowPageContent: React.FC = () => {
               onFoldAll={(folded) => {
                 foldGroups(folded);
                 // The workflow takes another size: fit it.
-                window.setTimeout(() => void fitView({ duration: 300 }), 50);
+                window.setTimeout(() => void fitView({ duration: 300, padding: FIT_PADDING }), 50);
               }}
               onStepOut={() => changeStepIn(null)}
               channelCode={
