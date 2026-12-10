@@ -86,7 +86,8 @@ export const layoutMetro = (scene: MetroScene, reference: number, measure: (text
     if (!from || !to) throw new Error(`No station for ${line.id}`);
     return { id: line.id, from: line.from, to: line.to, start: onMap(endOf(from, [to.x, to.y])), end: onMap(endOf(to, [from.x, from.y])) };
   });
-  const { routes, lanes } = bundleLines(points, ends, SPACING, RADIUS);
+  const junctions = new Set([...scene.stations.values()].filter((station) => station.junction).map((station) => station.id));
+  const { routes, lanes } = bundleLines(points, ends, SPACING, RADIUS, junctions);
   const labels = placeLabels(
     [...scene.stations.values()]
       .filter((station) => station.kind !== "code" && station.kind !== "fold")

@@ -245,13 +245,14 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
     const onClick = (event: MouseEvent) => {
       const moved = down ? Math.hypot(event.clientX - down.x, event.clientY - down.y) > 4 : false;
       const id = moved ? null : stationAt(event);
-      if (!id) return;
+      // A junction (metroMap.ts) is no step: pointed at, its lines light up; nothing to select.
+      if (!id || sceneOf().stations.get(id)?.junction) return;
       event.stopPropagation();
       store.getState().addSelectedNodes([id]);
     };
     const onDoubleClick = (event: MouseEvent) => {
       const id = stationAt(event);
-      if (!id) return;
+      if (!id || sceneOf().stations.get(id)?.junction) return;
       event.stopPropagation();
       event.preventDefault();
       void fitView({ nodes: [{ id }], duration: 500, maxZoom: 1 });

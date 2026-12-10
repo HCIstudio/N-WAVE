@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupColor } from "../groups/groupColors";
-import { type BundleLine, bundleLines, labelSpots, metroScene, NO_GROUP_COLOR, placeLabels, type SceneEdge, type SceneNode, shortName } from "./metroMap";
+import { type BundleLine, bundleLines, labelSpots, type LabelBox, metroScene, NO_GROUP_COLOR, placeLabels, type SceneEdge, type SceneNode, shortName } from "./metroMap";
 
 /** Each run of a route: level, upright or at 45°. */
 const angles = (route: Array<[number, number]>) =>
@@ -90,6 +90,13 @@ describe("bundleLines", () => {
     for (const [x] of routes.get("a-b") as Array<[number, number]>) expect(x).toBeLessThanOrEqual(20 + 12);
   });
 
+  it("runs the lines into a junction to one point: no lanes there", () => {
+    const stations = at([["a", 0, 0], ["b", 0, 100], ["c", 0, 200], ["hub", 600, 100]]);
+    const { routes, lanes } = bundleLines(stations, ["a", "b", "c"].map((from) => line(stations, from, "hub")), 6, 5, new Set(["hub"]));
+    for (const from of ["a", "b", "c"]) expect(routes.get(`${from}-hub`)?.at(-1)).toEqual([600, 100]);
+    expect(lanes.get("hub") ?? [0, 0]).toEqual([0, 0]);
+  });
+
   it("packs lanes closer where the next station is near", () => {
     const stations = at([["a", 0, 0], ["b", 0, 50], ["c", 0, 100], ["hub", 600, 50], ["next", 600, 80]]);
     const { lanes } = bundleLines(stations, ["a", "b", "c"].map((from) => line(stations, from, "hub")), 10, 5);
@@ -150,6 +157,40 @@ describe("metroScene", () => {
     expect(scene.stations.get("run")?.kind).toBe("step");
   });
 
+  it("draws one line between two stations, however many channels run between them", () => {
+    const scene = metroScene([step("a"), step("b", { x: 400 })], [
+      { id: "e1", source: "a", target: "b" },
+      { id: "e2", source: "a", target: "b" },
+    ]);
+    expect(scene.lines).toHaveLength(1);
+    expect(scene.stations.get("a")?.degree).toBe(1);
+  });
+
+  it("runs lines through the same hidden code to many steps via one junction: n + m lines, not n × m", () => {
+    const sources = ["s1", "s2", "s3"];
+    const targets = ["t1", "t2", "t3", "t4"];
+    const nodes = [...sources.map((id, index) => step(id, { y: index * 200 })), ...targets.map((id, index) => step(id, { x: 2000, y: index * 200 }))];
+    const via = [{ id: "code", label: "Gather the references" }];
+    const edges = sources.flatMap((source) => targets.map((target) => ({ id: `${source}-${target}`, source, target, data: { kind: "through", via } })));
+    const scene = metroScene(nodes, edges);
+    const junction = scene.stations.get("junction:code");
+    expect(junction?.junction).toBe(true);
+    expect(junction?.label).toBe("Gather the references");
+    expect(junction?.kind).toBe("code");
+    expect(scene.lines).toHaveLength(sources.length + targets.length);
+    // Right of the steps it reads, off every station.
+    expect(junction?.x).toBeGreaterThan(200);
+    for (const station of scene.stations.values()) if (station !== junction) expect(Math.hypot(station.x - (junction?.x ?? 0), station.y - (junction?.y ?? 0))).toBeGreaterThan(50);
+    // Through code: thin.
+    expect(scene.lines.every((line) => line.transfer)).toBe(true);
+  });
+
+  it("keeps the lines of one step through code to one other as they are: a junction would save none", () => {
+    const scene = metroScene([step("a"), step("b", { x: 2000 })], [{ id: "a-b", source: "a", target: "b", data: { kind: "through", via: [{ id: "code", label: "map" }] } }]);
+    expect(scene.stations.has("junction:code")).toBe(false);
+    expect(scene.lines.map((line) => [line.from, line.to])).toEqual([["a", "b"]]);
+  });
+
   it("dims what is off a selected step's path", () => {
     const scene = metroScene([step("a", { selected: true }), step("b", { className: "path-dim" })], [{ ...edge("a", "b"), className: "path-dim" }]);
     expect(scene.stations.get("a")).toMatchObject({ selected: true, dim: false });
@@ -204,6 +245,34 @@ describe("placeLabels", () => {
     expect(spots[2].y + spots[2].height).toBeLessThan(100);
     const [label] = placeLabels([{ id: "a", x: 100, y: 100, label: "FASTQC", priority: 1 }], measure);
     expect(label.spot).toBe(0);
+  });
+
+  it("never puts a name past a neighbor's: zoomed in, stations move apart faster than names grow", () => {
+    // Two stations close above each other, a line out of the upper one to the right and into the
+    // lower one from the left, a group's name above them and another below.
+    const labels = placeLabels(
+      [
+        { id: "up", x: 100, y: 100, label: "UPPER", priority: 2 },
+        { id: "down", x: 100, y: 118, label: "LOWER", priority: 1 },
+      ],
+      measure,
+      {
+        radius: 8,
+        lineHeight: 15,
+        taken: [
+          { x: 0, y: 60, width: 400, height: 30 },
+          { x: 0, y: 128, width: 400, height: 40 },
+        ],
+        lines: [
+          { x: 100, y: 99, width: 300, height: 2 },
+          { x: -300, y: 117, width: 400, height: 2 },
+        ],
+      },
+    );
+    const up = labels.find((label) => label.id === "up") as LabelBox;
+    const down = labels.find((label) => label.id === "down");
+    // The lower one's name is not above the upper one's, beside it.
+    if (down && down.x < up.x + up.width && up.x < down.x + down.width) expect(down.y).toBeGreaterThanOrEqual(up.y + up.height);
   });
 
   it("cuts long names", () => {

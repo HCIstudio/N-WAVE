@@ -338,7 +338,10 @@ or has an issue that is explicitly moved to a later release.
       During a run the stations show running, done and failed. Lines into one station run side
       by side (the station as tall as they are), none through a station it doesn't stop at;
       station names never cover a station, group names move along their frame or wait.
-      Every connection is drawn (long ones thin and faint); no line passes through a station it
+      Every connection is drawn (long ones thin and faint); in sarek (channel code hidden) the
+      references meet at a junction right of Prepare Genome and fan out from it, and no bright
+      bands cross the map; hover the junction: its name and lines; zoomed in, no two station names
+      run over each other; no line passes through a station it
       isn't connected to (chipseq: GUNZIP_FASTA to CHROMAP_INDEX not through GFFREAD). Zoom in
       and out on the map: it only grows and shrinks, no line or name jumps. With channel code
       shown: no spikes or odd shapes in the lines. A banner says the view is simplified; going

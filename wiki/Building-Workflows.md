@@ -74,7 +74,13 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     1.6 times their size, then keep it). Nothing moves or is drawn again differently as you zoom.
   - **Every connection is drawn.** Long connections (between steps far apart) are thin and faint,
     fainter the more there are, so the groups' own lines read first; hover a station, or select
-    a step, and its connections are drawn in full on top. Channel code is a small amber station, an
+    a step, and its connections are drawn in full on top. Two steps have one line between them,
+    however many channels connect them.
+  - **Junctions.** With channel code hidden, data that goes from several steps through the same
+    channel code to several other steps (a pipeline's prepared references, read by most of its
+    steps) meets at a **junction**: a small dot just right of the steps it comes from, one thin
+    line in from each of them and one out to each step it reaches, instead of a line from every
+    step to every other. Hover a junction to see the code's name and light up its lines. Channel code is a small amber station, an
   [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
   diamond. Small dashes move along the lines, from each step to the next, as data flows (in a
   very large workflow only along a selected or hovered station's lines and into and out of
