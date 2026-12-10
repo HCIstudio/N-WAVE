@@ -71,7 +71,9 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   white, as an interchange; connections between groups are thin.
   - The map is **one view**: it is laid out once, for the zoom the whole workflow fits at, and
     zooming in or out only makes it larger or smaller (its lines, stations and names grow up to
-    1.6 times their size, then keep it). Nothing moves or is drawn again differently as you zoom.
+    1.6 times their size, then keep it). Nothing moves or is drawn again differently as you zoom,
+    except that stations of steps close together on the canvas are drawn smaller, so they don't
+    cover each other, and grow to their full size as zooming in makes room.
   - **Every connection is drawn.** Connections between groups, through channel code or between
     steps far apart are thin. Those out of a step that feeds more than four others, or into one
     that gathers from more than four (a reference read by many steps, a report collecting from
