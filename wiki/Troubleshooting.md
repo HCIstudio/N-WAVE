@@ -175,6 +175,13 @@ what needs a server (**Run**, **Resume**, the run cache, the home page's **Runs*
 out, with **Needs a full install of N-WAVE**. Export a project to run it elsewhere, or
 [install N-WAVE](https://github.com/HCIstudio/N-WAVE/wiki/Installation).
 
+### "The browser's storage for N-WAVE is full"
+
+The browser gives each site only so much room, and large imported pipelines take a lot of it.
+Nothing of the import or save that hit the limit was kept. Delete workflows you no longer
+need, or start afresh with **Clear N-WAVE's browser storage** in
+[Global Settings](https://github.com/HCIstudio/N-WAVE/wiki/Settings#browser-storage).
+
 ## Saving
 
 ### "This workflow was changed elsewhere"

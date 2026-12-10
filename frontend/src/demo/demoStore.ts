@@ -1,8 +1,11 @@
 // Browser-backed workflow store for the demo build.
 //
 // In the hosted GitHub Pages demo there is no backend/MongoDB, so workflows the
-// visitor creates live in localStorage ("ephemeral projects" — they stay in
-// that browser and vanish if storage is cleared). This module reproduces the
+// visitor creates live in the browser ("ephemeral projects" — they stay in
+// that browser and vanish if storage is cleared). They are kept in IndexedDB,
+// one record per workflow, since imported pipelines quickly outgrow the few
+// megabytes localStorage allows; localStorage remains the fallback where
+// IndexedDB is missing. This module reproduces the
 // slice of backend/src/controllers/workflowController.ts that the frontend
 // actually uses, returning the exact same WorkflowDescriptor shape.
 
@@ -16,6 +19,7 @@ import { DEFAULT_EXECUTION_SETTINGS } from "../pages/workflow/executionSettings"
 import { demoWorkflowSeed } from "./demoWorkflow";
 import { rnaseqExampleSeed } from "./rnaseqExample";
 import rnaseqStarSalmonExample from "./rnaseqStarSalmonExample.json";
+import { DEMO_DATABASE } from "../settings/browserStorage";
 
 const STORAGE_KEY = "nwave.demo.workflows";
 
@@ -53,28 +57,144 @@ const generateId = (): string => {
     .slice(2, 10)}`;
 };
 
-const readStore = (): StoredWorkflow[] => {
+const isStoredWorkflow = (workflow: unknown): workflow is StoredWorkflow =>
+  !!workflow &&
+  typeof workflow === "object" &&
+  typeof (workflow as StoredWorkflow)._id === "string";
+
+/** The workflows kept in localStorage (the fallback, and older versions' store). */
+const readLocalStore = (): StoredWorkflow[] => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     // Drop malformed entries so one bad record can't hide the whole library.
     return Array.isArray(parsed)
-      ? (parsed as unknown[]).filter(
-          (workflow): workflow is StoredWorkflow =>
-            !!workflow &&
-            typeof workflow === "object" &&
-            typeof (workflow as StoredWorkflow)._id === "string",
-        )
+      ? (parsed as unknown[]).filter(isStoredWorkflow)
       : [];
   } catch {
     return [];
   }
 };
 
-const writeStore = (workflows: StoredWorkflow[]): void => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
+// IndexedDB: one record per workflow, keyed by its id.
+const DB_NAME = DEMO_DATABASE;
+const DB_STORE = "workflows";
+
+const hasIndexedDb = (): boolean => typeof indexedDB !== "undefined";
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+const openDb = (): Promise<IDBDatabase> => {
+  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(DB_STORE, { keyPath: "_id" });
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      // Let a purge (deleteDatabase) or a newer tab's upgrade go ahead.
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error);
+    request.onblocked = () =>
+      reject(new Error("The workflow storage is blocked by another N-WAVE tab."));
+  }).catch((error: unknown) => {
+    dbPromise = null;
+    throw error;
+  });
+  return dbPromise;
 };
+
+const done = (transaction: IDBTransaction): Promise<void> =>
+  new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    // A full disk aborts the transaction with a QuotaExceededError.
+    transaction.onabort = () =>
+      reject(transaction.error ?? new Error("Saving the workflow was aborted."));
+    transaction.onerror = () => undefined;
+  });
+
+/** Every stored workflow, oldest first; moves an older localStorage store over. */
+const loadAll = async (): Promise<StoredWorkflow[]> => {
+  const db = await openDb();
+  const legacy = readLocalStore();
+  if (legacy.length > 0) {
+    const transaction = db.transaction(DB_STORE, "readwrite");
+    const store = transaction.objectStore(DB_STORE);
+    for (const workflow of legacy) store.put(workflow);
+    await done(transaction);
+  }
+  if (localStorage.getItem(STORAGE_KEY) !== null) {
+    localStorage.removeItem(STORAGE_KEY);
+  }
+  const transaction = db.transaction(DB_STORE, "readonly");
+  const request = transaction.objectStore(DB_STORE).getAll();
+  await done(transaction);
+  return (request.result as unknown[])
+    .filter(isStoredWorkflow)
+    .sort(
+      (a, b) =>
+        (a.createdAt ?? "").localeCompare(b.createdAt ?? "") ||
+        a._id.localeCompare(b._id),
+    );
+};
+
+/** Writes the changed records and deletes the removed ones, all or nothing. */
+const saveChanges = async (
+  puts: Map<string, StoredWorkflow>,
+  deletes: Set<string>,
+): Promise<void> => {
+  if (puts.size === 0 && deletes.size === 0) return;
+  const db = await openDb();
+  const transaction = db.transaction(DB_STORE, "readwrite");
+  const store = transaction.objectStore(DB_STORE);
+  for (const id of deletes) store.delete(id);
+  for (const workflow of puts.values()) store.put(workflow);
+  await done(transaction);
+};
+
+/**
+ * The workflows of the running transaction (see demoStore.transaction), with
+ * the records it changed. Null outside one: the store then reads and writes
+ * localStorage directly (the fallback without IndexedDB).
+ */
+let current: {
+  workflows: StoredWorkflow[];
+  puts: Map<string, StoredWorkflow>;
+  deletes: Set<string>;
+} | null = null;
+
+const readStore = (): StoredWorkflow[] =>
+  current ? [...current.workflows] : readLocalStore();
+
+/** Saves `workflows`; `changed` and `removed` name the records that differ. */
+const writeStore = (
+  workflows: StoredWorkflow[],
+  changed: StoredWorkflow[],
+  removed: string[] = [],
+): void => {
+  if (!current) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
+    return;
+  }
+  current.workflows = workflows;
+  for (const workflow of changed) {
+    current.puts.set(workflow._id, workflow);
+    current.deletes.delete(workflow._id);
+  }
+  for (const id of removed) {
+    current.puts.delete(id);
+    current.deletes.add(id);
+  }
+};
+
+/** Transactions run one after another, so each sees the one before. */
+let queue: Promise<unknown> = Promise.resolve();
 
 /** Mirrors backend materializeWorkflow(): a stored record -> API descriptor. */
 const materialize = (stored: StoredWorkflow): WorkflowDescriptor => ({
@@ -158,6 +278,31 @@ const getBuiltin = (id: string): WorkflowDescriptor | undefined =>
 const isBuiltinId = (id: string): boolean => getBuiltin(id) !== undefined;
 
 export const demoStore = {
+  /**
+   * Runs `work` against the stored workflows and saves what it changed. The
+   * store's methods are synchronous, so the workflows are loaded first; with
+   * IndexedDB every request runs in one of these (see demoApi). If saving
+   * fails (e.g. the browser's storage is full), nothing of `work` is kept.
+   */
+  transaction<T>(work: () => T): Promise<T> {
+    const run = async (): Promise<T> => {
+      if (!hasIndexedDb()) return work();
+      const loaded = { workflows: await loadAll(), puts: new Map(), deletes: new Set<string>() };
+      current = loaded;
+      let result: T;
+      try {
+        result = work();
+      } finally {
+        current = null;
+      }
+      await saveChanges(loaded.puts, loaded.deletes);
+      return result;
+    };
+    const result = queue.then(run, run);
+    queue = result.catch(() => undefined);
+    return result;
+  },
+
   /** GET /workflows — built-ins first, then the visitor's saved workflows. */
   list(): WorkflowDescriptor[] {
     return [...getBuiltinDescriptors(), ...readStore().map(materialize)];
@@ -189,7 +334,7 @@ export const demoStore = {
       createdAt: now,
       updatedAt: now,
     };
-    writeStore([...readStore(), stored]);
+    writeStore([...readStore(), stored], [stored]);
     return materialize(stored);
   },
 
@@ -230,7 +375,7 @@ export const demoStore = {
       revision: revision + 1,
     };
     workflows[index] = updated;
-    writeStore(workflows);
+    writeStore(workflows, [updated]);
     return materialize(updated);
   },
 
@@ -242,7 +387,11 @@ export const demoStore = {
         "Built-in workflows cannot be deleted. Duplicate the workflow to create an editable copy."
       );
     }
-    writeStore(readStore().filter((workflow) => workflow._id !== id));
+    writeStore(
+      readStore().filter((workflow) => workflow._id !== id),
+      [],
+      [id],
+    );
   },
 
   /** POST /workflows/:id/duplicate */

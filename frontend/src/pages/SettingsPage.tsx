@@ -7,13 +7,14 @@ import PageLayout from "../components/layout/PageLayout";
 import { useFeature } from "../settings/useFeatures";
 import { buildInfo } from "../utils/buildInfo";
 import AllCachesSettings from "./settings/AllCachesSettings";
+import BrowserStorageSettings from "./settings/BrowserStorageSettings";
 import FeatureSettings from "./settings/FeatureSettings";
 import VerboseSettings from "./settings/VerboseSettings";
 import IoMonitorSettings from "./settings/IoMonitorSettings";
 import NotificationSettings from "./settings/NotificationSettings";
 import RunDefaultsSettings from "./settings/RunDefaultsSettings";
 
-/** Global Settings: notifications, the limits and profile every run uses, the cache, features. */
+/** Global Settings: notifications, the limits and profile every run uses, the cache, features, browser storage. */
 const SettingsPage: React.FC = () => {
   const headingId = useId();
   const notificationsOn = useFeature("notifications");
@@ -45,6 +46,7 @@ const SettingsPage: React.FC = () => {
         <NeedsInstall>
           <IoMonitorSettings />
         </NeedsInstall>
+        <BrowserStorageSettings />
 
         <section aria-label="About" className="rounded-lg border border-panel-border p-5 text-sm text-text-light">
           <h2 className="flex items-center gap-2 text-lg font-semibold text-text">

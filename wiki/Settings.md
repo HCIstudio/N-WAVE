@@ -204,3 +204,13 @@ test** when done: the events in between carry the test's id and can be exported 
 The events are kept by N-WAVE in `activity.jsonl` in its data folder, for the whole
 installation; in the browser demo, in this browser's local storage. While verbose mode is off,
 nothing is kept.
+
+## Browser storage
+
+**Clear N-WAVE's browser storage** removes everything N-WAVE keeps in this browser, after you
+confirm, and reloads the page. In an installation, that is only this browser's own choices
+(notifications, course progress, the clipboard, panel sizes, what each workflow shows);
+workflows, settings and runs are kept by N-WAVE and stay. In the
+[browser demo](https://hcistudio.github.io/N-WAVE/), it is all your work there: workflows,
+custom nodes, installed nf-core modules, settings, the activity log and course progress.
+Other sites' data in the browser is left alone.

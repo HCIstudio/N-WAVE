@@ -1,5 +1,6 @@
 import type React from "react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { XCircle, Info, CheckCircle, AlertTriangle } from "lucide-react";
 import clsx from "clsx";
 
@@ -49,10 +50,12 @@ const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
 
   const { icon, accentClass } = toastConfig[type];
 
-  return (
+  // On the page's top layer, so a message about what a dialog did shows over the dialog and the
+  // darkened page behind it (Modal is z-[70], a course card z-[75]).
+  return createPortal(
     <div
       className={clsx(
-        "fixed top-5 left-1/2 -translate-x-1/2 min-w-[300px] max-w-md rounded-lg border border-panel-border border-l-4 bg-panel-background text-text shadow-lg transition-all duration-300 z-50",
+        "fixed top-5 left-1/2 -translate-x-1/2 min-w-[300px] max-w-md rounded-lg border border-panel-border border-l-4 bg-panel-background text-text shadow-lg transition-all duration-300 z-[90]",
         accentClass,
         visible ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-10"
       )}
@@ -61,7 +64,8 @@ const Toast: React.FC<ToastProps> = ({ message, type, onClose }) => {
         <div className="shrink-0 text-xl">{icon}</div>
         <div className="text-sm">{message}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 
