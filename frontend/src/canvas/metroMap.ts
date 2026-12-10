@@ -30,6 +30,8 @@ export interface Station {
   selected: boolean;
   /** Off a selected step's path (#317). */
   dim: boolean;
+  /** Where lines through hidden channel code meet (junctionsOf): no step of its own, so not to select. */
+  junction?: boolean;
 }
 
 export interface MetroLine {
@@ -118,27 +120,131 @@ export const metroScene = (nodes: SceneNode[], edges: SceneEdge[]): MetroScene =
       dim: (node.className ?? "").includes("path-dim"),
     });
   }
-  const lines: MetroLine[] = [];
-  const colorsAt = new Map<string, Set<string>>();
-  for (const edge of edges) {
-    const from = stations.get(edge.source);
-    const to = stations.get(edge.target);
-    if (edge.hidden || !from || !to || from === to) continue;
+  const shown = edges.filter((edge) => {
     const kind = (edge.data as { kind?: unknown } | undefined)?.kind;
     // A branch's lines to its arms' steps and from its parameters: no data runs along them.
-    if (kind === "branch" || kind === "branch-params") continue;
-    const code = kind === "code";
+    return !edge.hidden && edge.source !== edge.target && stations.has(edge.source) && stations.has(edge.target) && kind !== "branch" && kind !== "branch-params";
+  });
+  const junctions = junctionsOf(stations, shown);
+  for (const junction of junctions.stations) stations.set(junction.id, junction);
+  // One line between two stations, however many channels run between them, as on a map.
+  const byPair = new Map<string, MetroLine>();
+  const colorsAt = new Map<string, Set<string>>();
+  const add = (id: string, from: Station, to: Station, code: boolean, distant: boolean, dim: boolean) => {
+    const pair = `${from.id}>${to.id}>${code}`;
+    const known = byPair.get(pair);
+    if (known) {
+      known.distant &&= distant;
+      known.dim &&= dim;
+      return;
+    }
     const color = code ? CODE_COLOR : (from.color ?? to.color ?? NO_GROUP_COLOR);
-    lines.push({ id: edge.id, from: from.id, to: to.id, color, code, transfer: from.color !== to.color, distant: (edge.className ?? "").split(" ").includes("distant"), dim: (edge.className ?? "").includes("path-dim") });
+    // Through a junction, a connection through code: thin, as between groups.
+    const transfer = from.color !== to.color || Boolean(from.junction || to.junction);
+    byPair.set(pair, { id, from: from.id, to: to.id, color, code, transfer, distant, dim });
     from.degree += 1;
     to.degree += 1;
     for (const end of [from.id, to.id]) colorsAt.set(end, (colorsAt.get(end) ?? new Set()).add(color));
+  };
+  for (const edge of shown) {
+    const from = stations.get(edge.source) as Station;
+    const to = stations.get(edge.target) as Station;
+    const code = (edge.data as { kind?: unknown } | undefined)?.kind === "code";
+    const distant = (edge.className ?? "").split(" ").includes("distant");
+    const dim = (edge.className ?? "").includes("path-dim");
+    const junction = stations.get(junctions.through.get(edge.id) ?? "");
+    if (!junction) {
+      add(edge.id, from, to, code, distant, dim);
+      continue;
+    }
+    // Into the junction, and out of it: the code they go through.
+    add(`${edge.id}|in`, from, junction, code, distant, dim);
+    add(`${edge.id}|out`, junction, to, code, distant, dim);
   }
+  const lines = [...byPair.values()];
+  for (const junction of junctions.stations) junction.dim = lines.every((line) => (line.from !== junction.id && line.to !== junction.id) || line.dim);
   for (const [id, colors] of colorsAt) {
     const station = stations.get(id);
     if (station) station.interchange = colors.size > 1;
   }
   return { stations, lines };
+};
+
+/** How far right of the steps it reads a junction is drawn (canvas px), and how far apart it is kept from a station. */
+const JUNCTION_GAP = 160;
+const JUNCTION_SIZE = 40;
+
+/**
+ * With channel code hidden, a step's data reaching other steps through code
+ * is a line from each step to each (canvasViews.ts, throughChannelCode): n
+ * steps through one piece of code to m steps are n × m lines, as when a
+ * pipeline's prepared references go to every step that uses one. Where that
+ * is more than n + m, the lines meet at a junction for that code instead, a
+ * small station without a name (hover it to see the code's): n lines into it,
+ * m out of it. Each connection is still there, as on a metro map: change at
+ * the junction. Of the code a line goes through, the junction saving the most
+ * lines is taken. It is drawn just right of the steps it reads, level with them.
+ */
+export const junctionsOf = (stations: Map<string, Station>, edges: SceneEdge[]): { stations: Station[]; through: Map<string, string> } => {
+  const via = new Map<string, Array<{ id: string; label: string }>>();
+  for (const edge of edges) {
+    const data = edge.data as { kind?: unknown; via?: unknown } | undefined;
+    if (data?.kind === "through" && Array.isArray(data.via)) via.set(edge.id, data.via as Array<{ id: string; label: string }>);
+  }
+  const ends = new Map<string, { label: string; from: Set<string>; to: Set<string> }>();
+  for (const edge of edges)
+    for (const code of via.get(edge.id) ?? []) {
+      const known = ends.get(code.id) ?? { label: code.label, from: new Set<string>(), to: new Set<string>() };
+      known.from.add(edge.source);
+      known.to.add(edge.target);
+      ends.set(code.id, known);
+    }
+  const saving = (id: string) => {
+    const known = ends.get(id);
+    return known ? known.from.size * known.to.size - known.from.size - known.to.size : 0;
+  };
+  const through = new Map<string, string>();
+  const used = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    const best = (via.get(edge.id) ?? []).reduce<string | null>((most, code) => (saving(code.id) > (most ? saving(most) : 0) ? code.id : most), null);
+    if (!best) continue;
+    through.set(edge.id, `junction:${best}`);
+    used.set(best, (used.get(best) ?? new Set()).add(edge.source));
+  }
+  const junctions: Station[] = [];
+  const boxes = [...stations.values()];
+  const clear = (x: number, y: number) =>
+    boxes.every((box) => Math.abs(box.x - x) > box.width / 2 + JUNCTION_GAP / 2 || Math.abs(box.y - y) > box.height / 2 + JUNCTION_GAP / 2);
+  for (const [code, sources] of used) {
+    const from = [...sources].map((id) => stations.get(id)).filter((station): station is Station => Boolean(station));
+    if (from.length === 0) continue;
+    const x = Math.max(...from.map((station) => station.x + station.width / 2)) + JUNCTION_GAP;
+    const middle = from.reduce((sum, station) => sum + station.y, 0) / from.length;
+    // Off any station: a little lower or higher, as near as it can be.
+    const offsets = Array.from({ length: 41 }, (_, index) => (index % 2 ? 1 : -1) * Math.ceil(index / 2) * (JUNCTION_SIZE + 20));
+    const y = middle + (offsets.find((offset) => clear(x, middle + offset)) ?? 0);
+    const counts = new Map<string, number>();
+    for (const station of from) if (station.color) counts.set(station.color, (counts.get(station.color) ?? 0) + 1);
+    const color = [...counts].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null;
+    const junction: Station = {
+      id: `junction:${code}`,
+      x,
+      y,
+      width: JUNCTION_SIZE,
+      height: JUNCTION_SIZE,
+      label: ends.get(code)?.label ?? "",
+      kind: "code",
+      color,
+      interchange: false,
+      degree: 0,
+      selected: false,
+      dim: false,
+      junction: true,
+    };
+    junctions.push(junction);
+    boxes.push(junction);
+  }
+  return { stations: junctions, through };
 };
 
 /** Where a line leaves or reaches a station: its middle; a folded group's side. */
@@ -229,16 +335,31 @@ export const placeLabels = (
     ...stations.map(({ x, y, lanes: [top, bottom] = [0, 0] }) => ({ x: x - radius, y: y + top - radius, width: 2 * radius, height: bottom - top + 2 * radius })),
   ]);
   const runs = grid(lines);
+  // Zoomed in, stations move apart faster than their names grow (metroLayout.ts, GROW): two names
+  // clear of each other stay so only where each is on its own station's side of the other.
+  const named: Array<Box & { at: Point }> = [];
+  const keepsApart = (box: Box, [x, y]: Point) =>
+    named.every((other) => {
+      const [ox, oy] = other.at;
+      const left = box.x + box.width <= other.x && x <= ox + 1;
+      const right = other.x + other.width <= box.x && ox <= x + 1;
+      const above = box.y + box.height <= other.y && y <= oy + 1;
+      const below = other.y + other.height <= box.y && oy <= y + 1;
+      const near = box.x < other.x + other.width + box.width && other.x < box.x + box.width * 2 && box.y < other.y + other.height * 3 && other.y < box.y + box.height * 3;
+      return !near || left || right || above || below;
+    });
   const placed: LabelBox[] = [];
   for (const station of [...stations].sort((left, right) => right.priority - left.priority)) {
     if (!station.label) continue;
     const text = shortName(station.label);
     const width = measure(text) + 4;
     const spots = labelSpots(station.x, station.y, station.lanes ?? [0, 0], width, radius, lineHeight);
-    const spot = spots.findIndex((box) => solid.free(box) && runs.free(box));
-    const chosen = spot >= 0 ? spot : spots.findIndex((box) => solid.free(box));
+    const fits = (box: Box) => solid.free(box) && keepsApart(box, [station.x, station.y]);
+    const spot = spots.findIndex((box) => fits(box) && runs.free(box));
+    const chosen = spot >= 0 ? spot : spots.findIndex(fits);
     if (chosen < 0) continue;
     solid.add(spots[chosen]);
+    named.push({ ...spots[chosen], at: [station.x, station.y] });
     placed.push({ id: station.id, text, spot: chosen, ...spots[chosen] });
   }
   return placed;
@@ -277,7 +398,14 @@ const TRACKS = 14;
  * keeps a line clear of every station, the one through the fewest is taken.
  * `spacing` is how far apart lanes and tracks are; `radius` a station's.
  */
-export const bundleLines = (stations: Map<string, Point>, lines: BundleLine[], spacing: number, radius: number): Bundled => {
+export const bundleLines = (
+  stations: Map<string, Point>,
+  lines: BundleLine[],
+  spacing: number,
+  radius: number,
+  /** Stations the lines meet at in one point, no lanes: junctions (junctionsOf). */
+  points: ReadonlySet<string> = new Set(),
+): Bundled => {
   const into = new Map<string, BundleLine[]>();
   const outOf = new Map<string, BundleLine[]>();
   for (const line of lines) {
@@ -308,6 +436,10 @@ export const bundleLines = (stations: Map<string, Point>, lines: BundleLine[], s
   const endY = new Map<string, number>();
   const assign = (groups: Map<string, BundleLine[]>, other: (line: BundleLine) => Point, ys: Map<string, number>, at: (line: BundleLine) => Point) => {
     for (const [id, group] of groups) {
+      if (points.has(id)) {
+        for (const line of group) ys.set(line.id, at(line)[1]);
+        continue;
+      }
       group.sort((left, right) => other(left)[1] - other(right)[1] || other(left)[0] - other(right)[0] || left.id.localeCompare(right.id));
       const step = group.length > 1 ? Math.min(spacing, (room.get(id) ?? SPREAD) / (group.length - 1)) : 0;
       const [top, bottom] = lanes.get(id) ?? [0, 0];
