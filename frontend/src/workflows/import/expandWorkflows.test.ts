@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
 import { findExtraConnections } from "../../registry/portArity";
 import { expandWorkflows } from "./expandWorkflows";
-import { FOLD_ABOVE_STEPS, importNextflowScript, splitArguments } from "./importScript";
+import { importNextflowScript, splitArguments } from "./importScript";
 import { closureParameterAt, hoistStepCalls, joinOutputReferences, maskSource, splitWorkflowStatements } from "./nextflowSource";
 
 const process = (name: string, output = "out.txt") =>
@@ -117,8 +117,8 @@ describe("group subworkflows (#314)", () => {
     expect(flat.edges).toHaveLength(grouped.edges.length);
   });
 
-  it("folds the groups of a large pipeline", () => {
-    const steps = Array.from({ length: FOLD_ABOVE_STEPS + 1 }, (_, index) => `STEP_${index}`);
+  it("opens a large pipeline with its groups unfolded", () => {
+    const steps = Array.from({ length: 61 }, (_, index) => `STEP_${index}`);
     const script = [
       ...steps.map((name) => process(name)),
       "workflow MANY {",
@@ -137,10 +137,7 @@ describe("group subworkflows (#314)", () => {
     const imported = importNextflowScript(script);
     const members = imported.nodes.filter((node) => node.data.group === "MANY");
     expect(members.length).toBeGreaterThanOrEqual(steps.length);
-    expect(members.every((node) => node.data.groupFolded === true)).toBe(true);
-    // A small one stays unfolded.
-    const small = importNextflowScript(project["main.nf"], { files: project, path: "main.nf" });
-    expect(small.nodes.some((node) => node.data.groupFolded)).toBe(false);
+    expect(imported.nodes.some((node) => node.data.groupFolded)).toBe(false);
   });
 });
 

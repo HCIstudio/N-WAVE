@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { BRANCHES_SCRIPT, STRUCTURE_SCRIPT } from "../src/courses/courseWorkflows";
-import { addNode, canvasSettled, connectHandles, exportAs, expect, test } from "./fixtures";
+import { addNode, canvasSettled, connectHandles, exportAs, expect, test, expectImportNote } from "./fixtures";
 
 // An imported if/else: a Branch node, its arms' steps in lanes, the dashed
 // lines from its parameter and to its steps, and the preview of which arm runs.
@@ -34,7 +34,8 @@ test("an if/else imports as a branch that the parameter switches", async ({ page
   );
 
   // The other aligner.
-  await page.locator('.react-flow__node[data-id="n-params"]').dblclick();
+  // Where the layout puts it, the minimap can be in front: the double click goes to the node itself.
+  await page.locator('.react-flow__node[data-id="n-params"]').dispatchEvent("dblclick");
   await page.getByLabel("Value").first().fill("hisat2");
   await expect(branch).toHaveAttribute("data-branch-now", "else");
   await expect(runs("n-align_star")).toHaveAttribute("data-runs", "false");
@@ -85,7 +86,7 @@ test("else if and switch import as one branch with an arm each", async ({ page }
   await page.getByRole("button", { name: "Close Panel" }).click();
 
   await importScript(page, "switch.nf", await fixture("switch.nf"));
-  await expect(page.getByText("Nextflow's strict syntax has no switch")).toBeVisible();
+  await expectImportNote(page, "Nextflow's strict syntax has no switch");
   await expect(page.locator("[data-branch] [data-arm]")).toHaveCount(3);
   await expect(page.locator("[data-branch]")).toContainText("params.aligner == 'hisat2' || params.aligner == 'hisat'");
 });

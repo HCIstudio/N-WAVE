@@ -764,17 +764,34 @@ const groupedOrder = (
     const clusterOf = new Map<string, string>();
     for (const [key, members] of clusters) for (const member of members) clusterOf.set(member.id, key);
     const ids = new Set(scopeNodes.map((node) => node.id));
+    const members = new Set([...clusters.values()].flat().map((node) => node.id));
     const seen = new Set<string>();
     const contracted: Edge[] = [];
-    for (const edge of ordered) {
-      if (!ids.has(edge.source) || !ids.has(edge.target)) continue;
+    const contract = (edge: Edge) => {
       const source = clusterOf.get(edge.source) ?? edge.source;
       const target = clusterOf.get(edge.target) ?? edge.target;
-      if (source === target || seen.has(`${source}|${target}`)) continue;
-      seen.add(`${source}|${target}`);
-      contracted.push({ ...edge, id: `${source}|${target}`, source, target });
+      return source === target || seen.has(`${source}|${target}`) ? null : { ...edge, id: `${source}|${target}`, source, target };
+    };
+    for (const edge of ordered) {
+      if (!ids.has(edge.source) || !ids.has(edge.target)) continue;
+      const kept = contract(edge);
+      if (!kept) continue;
+      seen.add(kept.id);
+      contracted.push(kept);
     }
     const cycle = findCycle(contracted);
+    // A connection to or from a step inside a branch orders the branch too, where it can (it
+    // doesn't loop back: an imported pipeline's channels are sometimes joined across branches).
+    if (!cycle) {
+      for (const edge of ordered) {
+        if (!(members.has(edge.source) || members.has(edge.target))) continue;
+        if (!(ids.has(edge.source) || members.has(edge.source)) || !(ids.has(edge.target) || members.has(edge.target))) continue;
+        const kept = contract(edge);
+        if (!kept || findCycle([...contracted, kept])) continue;
+        seen.add(kept.id);
+        contracted.push(kept);
+      }
+    }
     if (cycle) {
       const looped = cycle.find((id) => clusters.has(id)) ?? "";
       if (looped.startsWith("branch:") || scope !== null) {

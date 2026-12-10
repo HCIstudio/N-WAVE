@@ -36,11 +36,11 @@ const NfCoreModulePanel: React.FC<NfCoreModulePanelProps> = ({
   const [overrideResources, setOverrideResources] = useState(
     Boolean(node.data.overrideResources)
   );
-  const valueInputs: NfCoreValueInput[] = Array.isArray(
-    node.data.nfcoreValueInputs
-  )
-    ? node.data.nfcoreValueInputs
-    : [];
+  // A value input with a port of its own (an imported pipeline gives it a channel) is set by its connection.
+  const ports = new Set((node.data.inputs ?? []).map((input) => input.name));
+  const valueInputs: NfCoreValueInput[] = (Array.isArray(node.data.nfcoreValueInputs) ? node.data.nfcoreValueInputs : []).filter(
+    (input: NfCoreValueInput) => !ports.has(input.name),
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: node.data is only read to compare; saving changes it.
   React.useEffect(() => {
@@ -108,6 +108,7 @@ const NfCoreModulePanel: React.FC<NfCoreModulePanelProps> = ({
       <NfCoreValueInputs
         inputs={valueInputs}
         values={node.data.nfcoreValues ?? {}}
+        expressions={node.data.nfcoreExpressions as string[] | undefined}
         onChange={(nfcoreValues) => onSave(node.id, { nfcoreValues })}
       />
 

@@ -7,7 +7,7 @@
 // steps outside read its outputs as `GROUP.out.<emit>`
 // (generateNextflowScript.ts). Its name is the workflow's name in the code.
 
-import { branchOf } from "../branches/branches";
+import { branchChain, branchOf, isBranchNode } from "../branches/branches";
 import type { Edge, Node } from "@xyflow/react";
 import { placementOf } from "../generators/core/placement";
 import { upperSnake } from "../generators/core/naming";
@@ -35,6 +35,48 @@ export const groupsOf = <T extends AnyNode>(nodes: T[]): Map<string, T[]> => {
   for (const node of nodes) {
     const group = groupOf(node);
     if (group) groups.set(group, [...(groups.get(group) ?? []), node]);
+  }
+  return groups;
+};
+
+/**
+ * The group each Branch node is drawn in: the one all the steps of its arms
+ * (its nested branches' too) are in, when they are only some of its steps. Only
+ * for the canvas (frames, folding, moving): the code writes a branch with its
+ * steps either way.
+ */
+export const branchGroupsOf = (nodes: AnyNode[]): Map<string, string> => {
+  if (!nodes.some(isBranchNode)) return new Map();
+  const found = new Map<string, string | null>();
+  const steps = new Map<string, number>();
+  const sizes = new Map<string, number>();
+  for (const node of nodes) {
+    if (!isGroupable(node)) continue;
+    const group = groupOf(node);
+    if (group) sizes.set(group, (sizes.get(group) ?? 0) + 1);
+    for (const link of branchChain(node, nodes)) {
+      const before = found.get(link.id);
+      // A step outside any group, or in another one: the branch is in none.
+      found.set(link.id, before === undefined ? group : before === group ? group : null);
+      steps.set(link.id, (steps.get(link.id) ?? 0) + 1);
+    }
+  }
+  // A branch around all of a group's steps chooses whether the group runs: outside it.
+  return new Map(
+    [...found].filter(
+      (entry): entry is [string, string] => entry[1] !== null && (steps.get(entry[0]) ?? 0) < (sizes.get(entry[1]) ?? 0),
+    ),
+  );
+};
+
+/** Each group's steps and the Branch nodes drawn in it (branchGroupsOf), by its name. */
+export const drawnGroupsOf = <T extends AnyNode>(nodes: T[]): Map<string, T[]> => {
+  const groups = groupsOf(nodes);
+  const branches = branchGroupsOf(nodes);
+  if (branches.size === 0) return groups;
+  for (const node of nodes) {
+    const group = isBranchNode(node) ? branches.get(node.id) : undefined;
+    if (group && groups.has(group)) groups.get(group)?.push(node);
   }
   return groups;
 };

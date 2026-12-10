@@ -17,7 +17,7 @@ export interface ExportActions {
   /** Download the workflow as a DAW model (the metamodel's JSON). */
   onExportDawModel?: () => void;
   /** The diagrams there are (the canvas; the analysis's graphs once analysed). */
-  diagramSources?: Array<{ id: string; label: string }>;
+  diagramSources?: Array<{ id: string; label: string; formats?: DiagramFormat[] }>;
   /** Download a diagram of one source in one format. */
   onDiagram?: (source: string, format: DiagramFormat) => void;
 }
@@ -117,8 +117,9 @@ const ExportDialog: React.FC<ExportActions & { isOpen: boolean; onClose: () => v
               <h3 className="text-sm font-medium text-text">Diagram</h3>
               <p className="mt-0.5 text-xs text-text-light">
                 A picture of the workflow for papers and slides (SVG, PNG), or as text that Mermaid
-                and Graphviz draw. Analyse the workflow to also get the specification graph and the
-                process dependency graph of its code.
+                and Graphviz draw. With the metro map on, its overview as a picture (PNG) too.
+                Analyse the workflow to also get the specification graph and the process dependency
+                graph of its code.
               </p>
               {diagramSources.length > 1 && (
                 <label htmlFor={sourceId} className="mt-2 block text-xs text-text-light">
@@ -139,7 +140,7 @@ const ExportDialog: React.FC<ExportActions & { isOpen: boolean; onClose: () => v
               )}
             </div>
             <div className="grid w-44 shrink-0 grid-cols-2 gap-1">
-              {DIAGRAM_FORMATS.map(({ format, label }) => (
+              {DIAGRAM_FORMATS.filter(({ format }) => diagramSources.find((source) => source.id === diagramSource)?.formats?.includes(format) ?? true).map(({ format, label }) => (
                 <button
                   key={format}
                   type="button"

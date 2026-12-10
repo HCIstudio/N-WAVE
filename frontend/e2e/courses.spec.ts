@@ -156,23 +156,60 @@ test.describe("courses", () => {
     await expect(card).toContainText("You wrote a step of your own");
   });
 
-  test("large workflows: the overview, a subworkflow's steps, and a group", async ({ page }) => {
+  test("large workflows: the overview, finding a step and its path, a subworkflow's steps, a folded group, channel code", async ({ page }) => {
+    test.slow();
     await page.goto("./courses");
     await page.getByRole("listitem", { name: "Large workflows" }).getByRole("button", { name: "Start" }).click();
     await expect(page).toHaveURL(/\/workflow\//);
     await expect(page).not.toHaveURL(/builtin:/);
     const card = page.getByRole("region", { name: "Course" });
+    const node = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
     await expect(card).toContainText("Demo 3");
     await card.getByRole("button", { name: "Next" }).click();
     await expect(card).toContainText("Fit view");
     await page.locator("[data-canvas-controls]").getByRole("button", { name: "Fit view" }).click();
+
+    await expect(card).toContainText("Find a step");
+    await page.getByRole("button", { name: "Find a step" }).click();
+    await page.getByRole("combobox", { name: "Find a step" }).fill("salmon");
+    await page.getByRole("option", { name: /Salmon quantification/ }).click();
+    await card.getByRole("button", { name: "Next" }).click();
+
+    await expect(card).toContainText("Click Salmon quantification");
+    await node("salmon_quant").click();
     await expect(card).toContainText("Step in");
+    // Found, the canvas is zoomed in on Salmon quantification: the whole workflow again.
+    await page.locator("[data-canvas-controls]").getByRole("button", { name: "Fit view" }).click();
     await page.getByRole("button", { name: /^Step in/ }).first().click();
     await expect(card).toContainText("Copy into new workflow");
     await card.getByRole("button", { name: "Skip this step" }).or(card.getByRole("button", { name: "Next" })).click();
+    await page.keyboard.press("Escape");
+
     await expect(card).toContainText("Group into subworkflow");
-    await card.getByRole("button", { name: "Leave course" }).click();
-    await expect(card).toHaveCount(0);
+    await node("fastqc_raw").click();
+    await page.keyboard.down("ControlOrMeta");
+    await node("trim_galore").click();
+    await page.keyboard.up("ControlOrMeta");
+    await page.getByRole("toolbar", { name: "Selected steps" }).getByRole("button", { name: "Group into subworkflow…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Group into a subworkflow" });
+    await dialog.getByLabel("Name").fill("Reads");
+    await dialog.getByRole("button", { name: "Group", exact: true }).click();
+
+    await expect(card).toContainText("Fold it");
+    await page.getByRole("toolbar", { name: "Canvas" }).getByRole("button", { name: "Fold all groups" }).click();
+    await expect(page.getByRole("button", { name: "Unfold group “Reads”" })).toBeVisible();
+    await expect(card).toContainText("Group subworkflows");
+    await card.getByRole("button", { name: "Next" }).click();
+
+    await expect(card).toContainText("Collect QC reports");
+    const channelCode = page.getByRole("switch", { name: "Channel code" });
+    await channelCode.click();
+    await expect(channelCode).not.toBeChecked();
+    await expect(node("qc_reports")).toHaveCount(0);
+    await expect(card).toContainText("by group");
+    await card.getByRole("button", { name: "Next" }).click();
+    await expect(card).toContainText("That's finding your way");
+    await expect(card.getByRole("button", { name: "Next course: Choices in a workflow" })).toBeVisible();
   });
 
   test("choices in a workflow: a Branch from the + menu lets a parameter choose the aligner", async ({ page }) => {

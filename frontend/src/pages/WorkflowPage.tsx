@@ -10,6 +10,7 @@ import BottomBar from "../components/canvas/BottomBar";
 import Canvas from "../components/canvas/Canvas";
 import DeleteDropZone from "../components/canvas/DeleteDropZone";
 import WorkflowCheckButton from "../components/canvas/WorkflowCheckButton";
+import { useFitWhole } from "../components/canvas/useFitWhole";
 import {
   ConfirmDialog,
   ErrorBoundary,
@@ -52,6 +53,7 @@ import {
   useWorkflowDocument,
 } from "./workflow/useWorkflowDocument";
 import { useWorkflowCheck } from "./workflow/useWorkflowCheck";
+import type { WorkflowProblem } from "./workflow/workflowCheck";
 import { useWorkflowRun } from "./workflow/useWorkflowRun";
 import { useRunResume } from "./workflow/useRunResume";
 import { useCanvasActivity } from "./workflow/useCanvasActivity";
@@ -72,7 +74,7 @@ import GroupBar from "../components/canvas/GroupBar";
 import FindStep from "../components/canvas/FindStep";
 import type { FoundStep } from "../canvas/findSteps";
 import { ShowChannelCodeContext } from "../components/canvas/DerivedEdge";
-import { isChannelCode } from "../canvas/canvasViews";
+import { isChannelCode, LARGE_WORKFLOW_STEPS } from "../canvas/canvasViews";
 import { groupColor, groupColorsOf } from "../groups/groupColors";
 import { dimEdgeOffPath, dimOffPath, stepPath } from "../canvas/stepPath";
 import { useChannelCodeHidden } from "./workflow/useChannelCodeHidden";
@@ -124,6 +126,7 @@ const WorkflowPageContent: React.FC = () => {
   );
   const { id: workflowId } = useParams<{ id: string }>();
   const { screenToFlowPosition, getNodes, fitView, getZoom, getViewport, setViewport } = useReactFlow();
+  const fitWhole = useFitWhole();
 
   const workflow = useWorkflowDocument({
     workflowId,
@@ -234,7 +237,9 @@ const WorkflowPageContent: React.FC = () => {
   const groupsOn = useFeature("groups");
   // Channel code shown or hidden (#315): remembered per workflow; can be switched off for everyone.
   const channelCodeToggleOn = useFeature("hideChannelCode");
-  const [channelCodeChoice, setChannelCodeHidden] = useChannelCodeHidden(workflowId);
+  // A large workflow (an imported pipeline) starts with it hidden: its tools stand out.
+  const largeWorkflow = useMemo(() => nodes.filter(isGroupable).length > LARGE_WORKFLOW_STEPS, [nodes]);
+  const [channelCodeChoice, setChannelCodeHidden] = useChannelCodeHidden(workflowId, largeWorkflow);
   const hasChannelCode = useMemo(() => nodes.some(isChannelCode), [nodes]);
   const channelCodeHidden = channelCodeToggleOn && channelCodeChoice && hasChannelCode;
   const canvasView = useCanvasView(nodes, edges, workflowName, {
@@ -263,7 +268,7 @@ const WorkflowPageContent: React.FC = () => {
     autoLayoutBranches(laidOut, edges, new Set(), { groups: groupsOn });
     setNodes(laidOut);
     if (!readOnly) setIsDirty(true);
-    window.setTimeout(() => void fitView({ duration: 300 }), 50);
+    window.setTimeout(() => void fitWhole({ duration: 300 }), 50);
   }, [groupsOn, featuresLoaded, workflow.isLoading]);
   // Folding (#313) changes only what the canvas shows: saved, but no edit of the code.
   const foldGroups = useCallback(
@@ -275,9 +280,14 @@ const WorkflowPageContent: React.FC = () => {
     [setNodes, setIsDirty, readOnly],
   );
   const foldedCount = useMemo(() => foldedGroups(nodes).size, [nodes]);
+  // What the import couldn't do as written: findings of their own in the check (#321), not a banner.
+  const importNotes = useMemo(
+    () => workflow.importWarnings.map((message, index): WorkflowProblem => ({ id: `import:${index}`, level: "warning", message, advisory: true })),
+    [workflow.importWarnings],
+  );
   const extraProblems = useMemo(
-    () => [...canvasView.problems, ...(analysisOn ? analysis.problems : [])],
-    [canvasView.problems, analysisOn, analysis.problems],
+    () => [...canvasView.problems, ...(analysisOn ? analysis.problems : []), ...importNotes],
+    [canvasView.problems, analysisOn, analysis.problems, importNotes],
   );
   const check = useWorkflowCheck({
     nodes,
@@ -300,6 +310,13 @@ const WorkflowPageContent: React.FC = () => {
       ),
     [nodes]
   );
+  // The group each step is in: the check lists findings by group (#321).
+  const nodeGroups = useMemo(
+    () => Object.fromEntries(nodes.flatMap((node) => { const group = groupOf(node); return group ? [[node.id, group]] : []; })),
+    [nodes],
+  );
+  // A count on a group clicked: the check opens at that group's findings.
+  const [checkFocus, setCheckFocus] = useState<{ group: string; at: number } | null>(null);
   // Stepping into a group shows its steps; stepping out, the view as it was.
   const viewBeforeStepIn = useRef<ReturnType<typeof getViewport> | null>(null);
   const changeStepIn = useCallback(
@@ -435,7 +452,7 @@ const WorkflowPageContent: React.FC = () => {
       }
       void run.run(runSettings);
     },
-    onFitView: () => void fitView({ duration: 200 }),
+    onFitView: () => void fitWhole({ duration: 200 }),
     onShowShortcuts: () => setShowShortcuts(true),
     onFind: canvasView.view === "editor" ? () => setFindOpen(true) : undefined,
     shown: selectShown,
@@ -703,6 +720,7 @@ const WorkflowPageContent: React.FC = () => {
       ungroup: (group: string) => void grouping.ungroup(group),
       fold: (group: string, folded: boolean) => foldGroups(folded, [group]),
       stepIn: stepIntoGroup,
+      showProblems: (group: string) => setCheckFocus({ group, at: Date.now() }),
       editable: !isRunning,
     }),
     [grouping.startRename, grouping.ungroup, foldGroups, stepIntoGroup, isRunning],
@@ -810,7 +828,7 @@ const WorkflowPageContent: React.FC = () => {
               onFoldAll={(folded) => {
                 foldGroups(folded);
                 // The workflow takes another size: fit it.
-                window.setTimeout(() => void fitView({ duration: 300 }), 50);
+                window.setTimeout(() => void fitWhole({ duration: 300 }), 50);
               }}
               onStepOut={() => changeStepIn(null)}
               channelCode={
@@ -902,7 +920,6 @@ const WorkflowPageContent: React.FC = () => {
             isRunning={isRunning}
             missingNfCoreComponents={missingNfCoreComponents}
             onNfCoreInstalled={reloadInstalledNfCore}
-            importWarnings={workflow.importWarnings}
           />
           <DeleteDropZone
             isDragging={deletion.isDragging}
@@ -964,6 +981,8 @@ const WorkflowPageContent: React.FC = () => {
                 onRecheck={() => void check.recheck()}
                 isChecking={check.isChecking}
                 blocking={check.mode === "block"}
+                nodeGroups={nodeGroups}
+                focusGroup={checkFocus}
               />
             )
           }

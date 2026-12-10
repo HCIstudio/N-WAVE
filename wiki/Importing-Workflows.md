@@ -17,27 +17,36 @@ For a project, N-WAVE reads `main.nf` (or, without one, the top-most script with
 | --- | --- |
 | A process the script defines or includes from the project | A step that keeps its code: open it to read or edit it, its inputs and outputs are ports |
 | A named workflow (subworkflow) the script defines or includes from the project | Its steps, each a node of its own (see [Pipelines made of subworkflows](#pipelines-made-of-subworkflows)) |
-| An nf-core module or subworkflow (`modules/nf-core/…`) | The nf-core node, with its settings from `nextflow.config` (`ext.args`, …) |
+| An nf-core module or subworkflow (`modules/nf-core/…`) | The nf-core node, with its settings from `nextflow.config` (`ext.args`, …). A value the call gives as code (`params.skip_qc \|\| !params.fasta`, a variable) is kept as that code: its setting is a Groovy expression. A value that is a channel set in an if/else (a genome size a step works out, or the parameter's value) gets an input on the node, connected to where it is set in each arm. A variable set in several places in another way, or in another workflow, can't be read there: the setting keeps its text and the import notes say which to check. An nf-core subworkflow that takes values only (no channels) runs on its own |
 | A step from your node library, unchanged | That custom node |
 | `STEP(ch_reads)`, `STEP.out.reads` | Connections between steps |
 | `if` / `else if` / `else` and `switch` whose arms call steps | A **Branch** node with each arm's steps, connected as the code reads (see [Branches and loops](#branches-and-loops)) |
 | `for` and `while` loops | Code nodes, with a warning (see [Branches and loops](#branches-and-loops)) |
 | Other channel code (`channel.fromPath(…)`, `.map { … }`, `.branch { … }`, `.view()`) | Channel operator nodes, one per block of code, with the script's variable names |
+| A channel collected a line at a time (`ch_versions = ch_versions.mix(FASTQC.out.versions)` after each step) | One channel operator node, `ch_versions = ….mix(…)`, with an input for each step it collects from (see below) |
 | `params.x = 5`, `'text'`, `true` | A Parameters node |
 | File Input, Samplesheet, Filter lines, Change text, Join files and Display Output code N-WAVE wrote | Those nodes again, with their settings and, from a project, their files |
 | Comments above a step, `/* Note: … */` | Kept with the step; notes |
 | Everything else: functions, plugin includes, params set from code, a `params { }` block, the `output { }` block, `publish:`, `onComplete:` and `onError:` | **Code nodes** that keep the code as written and say where in the script it goes |
 
+Pipelines collect from many steps into one channel, a line at a time: tool versions, or
+MultiQC's files. When every line after the first only adds to the channel (`x = x.mix(…)`, or
+all `x = x.concat(…)`) and nothing reads it before the last one, the lines import as one node,
+written back as one `mix` (or `concat`) where the last line was. An `if` that only adds to the
+channel stays a branch, and its arm's steps connect to that node. Where something reads the
+channel in between, or an assignment does more than add, the lines stay as they are.
+
 Nothing is dropped: when N-WAVE has no node for something, it keeps the code. A call to a
 process N-WAVE can't read (its file wasn't part of the import) stays as channel code, and the
-banner above the canvas says which.
+workflow check lists it under **Import notes**.
 
 ## Pipelines made of subworkflows
 
 Most pipelines, and all nf-core pipelines, are made of subworkflows in several files:
 `main.nf` calls a workflow in `workflows/`, which calls subworkflows in `subworkflows/local/`,
 which run the modules. Import the **whole project folder** (or a zip of it) to see their steps;
-`main.nf` on its own can only show the calls, and the banner says which files are missing.
+`main.nf` on its own can only show the calls, and the workflow check's **Import notes** say
+which files are missing.
 
 On import, each call of the project's own subworkflows is written out as the steps it runs:
 
@@ -56,16 +65,22 @@ The nf-core pipelines rnaseq, chipseq, atacseq and sarek import this way with ev
 call as a node, in a few seconds for sarek's 340 steps.
 
 **Group subworkflows**, in the import dialog, is on by default: each subworkflow's steps come in
-as a group, and a pipeline with more than 60 steps opens with its groups
-[folded](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in),
-each one node. Switch it off to get every step side by side, as one flat workflow without groups
+as a group you can
+[fold](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in)
+into one node. The pipeline opens unfolded, and with more than 60 steps its
+[channel code hidden](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code). Switch it off to get every step side by side, as one flat workflow without groups
 (the same steps, written without subworkflows). With
 [Groups and folding](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features) switched off, the
 option isn't shown.
 
-Unfolded, such a pipeline opens fitted: far out, each group is a frame in its color with its name readable,
-its steps plain blocks. Click a group's name to zoom to its steps (see
+Unfolded, such a pipeline opens fitted: far out, it is a metro map, each group a line in its color with its
+name readable above its frame. Click a station to select its step, double-click it or click a group's name to
+zoom in (see
 [Finding your way on a large canvas](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas)).
+
+However long the pipeline, it is laid out in one line, left to right: its inputs on the left, its
+outputs on the right, and every connection running to the right (see [Positions](#positions)). Zoom
+out to see it whole, or zoom in on a part.
 **Fold all groups**, at the top left, shows each subworkflow as one node; **Step in** on one
 shows and edits its steps (see
 [Folding a group, and stepping in](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in)).
@@ -107,8 +122,17 @@ page.
 Scripts N-WAVE wrote end with one comment line, `// N-WAVE layout: …`, with each step's place
 and label. Import puts the steps back there. Without that line, steps are laid out left to
 right in the order they run: each group's steps together in its box, each branch arm's steps
-together in its lane, and next to what feeds them. A long pipeline goes on in rows, one below
-the other, so it fits a screen.
+together in its lane, and next to what feeds them. An input goes just before the step that
+reads it, not at the far left. Each step moves as far left as what feeds it allows, so a wide
+node doesn't leave a gap next to the narrow ones in its column, and a node gets the room its
+longest line of text takes.
+
+A long pipeline stays one line, however wide: it isn't wrapped into rows, and no step is placed
+above or below to save room, so data always runs to the right. Each step is level with the
+steps it connects to where there is room, so a chain of steps is a straight line. Where data
+leaves a group and comes back into it, the group goes where most of its data is, and the line
+that comes back runs to the left. Code that nothing connects (code run for its effect, a check
+of the parameters) is in rows below the pipeline.
 
 ## Import, export, import
 

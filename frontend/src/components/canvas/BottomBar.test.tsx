@@ -165,6 +165,26 @@ describe("BottomBar", () => {
       expect(onDiagram).toHaveBeenCalledWith("steps", "svg");
     });
 
+    it("offers only the formats a diagram has: the metro map as a picture", async () => {
+      const onDiagram = vi.fn();
+      show({
+        exports: {
+          onDownload: vi.fn(),
+          onDiagram,
+          diagramSources: [
+            { id: "canvas", label: "The canvas, as drawn" },
+            { id: "metro", label: "Metro map", formats: ["png"] },
+          ],
+        },
+      });
+      const user = userEvent.setup();
+      await user.click(button("Export"));
+      await user.selectOptions(screen.getByLabelText("Of"), "metro");
+      expect(screen.queryByRole("button", { name: "Download diagram as SVG" })).toBeNull();
+      await user.click(button("Download diagram as PNG"));
+      expect(onDiagram).toHaveBeenCalledWith("metro", "png");
+    });
+
     it("offers only the exports it has handlers for", async () => {
       show();
       await userEvent.setup().click(button("Export"));

@@ -2,7 +2,7 @@ import type { Edge, Node } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { DEFAULT_EXECUTION_SETTINGS } from "./executionSettings";
-import { type CheckContext, checkWorkflow, memoryBytes } from "./workflowCheck";
+import { type CheckContext, checkWorkflow, connectedInCode, memoryBytes } from "./workflowCheck";
 
 const node = (id: string, type: string, data: Partial<NodeData> = {}): Node<NodeData> => ({
   id,
@@ -181,9 +181,33 @@ describe("memoryBytes", () => {
 describe("code placed outside the workflow block", () => {
   it("isn't flagged as unconnected: it is part of the script as it is", () => {
     const code = node("code", "channelOperator", { placement: "script", code: "params.reads = \"${projectDir}/reads.txt\"" });
-    const loose = node("loose", "channelOperator", { code: "channel.of(1).view()" });
+    const loose = node("loose", "channelOperator", { code: "input.reads.view()", inputs: [{ name: "reads" }] });
     const ids = checkWorkflow([code, loose], [], context()).map((problem) => problem.id);
     expect(ids).toContain("loose:unconnected");
     expect(ids).not.toContain("code:unconnected");
+  });
+});
+
+describe("channel code that reads no channel", () => {
+  it("isn't flagged as unconnected: it runs as written (a check, a log message)", () => {
+    const check = node("check", "channelOperator", { code: "validateInputParameters()", inputs: [] });
+    expect(checkWorkflow([check], [], context()).map((problem) => problem.id)).not.toContain("check:unconnected");
+  });
+});
+
+describe("a step that reads no channel", () => {
+  it("isn't flagged as unconnected: it runs on its own (a subworkflow taking values only)", () => {
+    const step = node("step", "process", { inputs: [] });
+    expect(checkWorkflow([step], [], context()).map((problem) => problem.id)).not.toContain("step:unconnected");
+  });
+});
+
+describe("a step that code calls", () => {
+  it("isn't flagged as unconnected: the dashed line connects it", () => {
+    const step = node("step", "process", { inputs: [{ name: "reads" }] });
+    const own = checkWorkflow([step], [], context());
+    expect(own.map((problem) => problem.id)).toContain("step:unconnected");
+    const dashed = { id: "code:caller->step", level: "warning" as const, message: "", nodeId: "caller" };
+    expect(connectedInCode(own, [dashed]).map((problem) => problem.id)).not.toContain("step:unconnected");
   });
 });

@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import type { BioflowResult } from "../../analysis/bioflow";
+import { useMetroExporter } from "../../canvas/metroView";
 import type { ExportActions } from "../../components/canvas/ExportDialog";
 import type { DiagramFormat } from "../../export/diagrams";
 import { getApiErrorMessage } from "../../utils/errors";
@@ -29,6 +30,8 @@ export const useWorkflowExports = (
   showToast: ShowToast,
 ): { exports: ExportActions; isExporting: boolean } => {
   const [isExporting, setIsExporting] = useState(false);
+  // The canvas's metro map, when it has one: drawn as a picture too.
+  const metro = useMetroExporter();
 
   /** Run an export; say what it made (`done`), or why it failed. */
   const attempt = async <T>(run: () => T | Promise<T>, done: (result: T) => string | null, failed: string) => {
@@ -62,10 +65,10 @@ export const useWorkflowExports = (
           (fileName) => `Exported ${fileName}: the workflow as a DAW model. Import it in N-WAVE to get this canvas back.`,
           "Failed to export the DAW model.",
         ),
-      diagramSources: diagramSources(analysed),
+      diagramSources: diagramSources(analysed, metro !== null),
       onDiagram: (which: string, format: DiagramFormat) =>
         void attempt(
-          () => downloadDiagram(source, which as DiagramSource, format, analysed),
+          () => downloadDiagram(source, which as DiagramSource, format, analysed, metro),
           (fileName) => `Exported ${fileName}.`,
           "Couldn't draw the diagram.",
         ),
