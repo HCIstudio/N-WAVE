@@ -81,9 +81,10 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     however many channels connect them.
   - **Junctions.** With channel code hidden, data that goes from several steps through the same
     channel code to several other steps (a pipeline's prepared references, read by most of its
-    steps) meets at a **junction**: a small dot just right of the steps it comes from, one thin
-    line in from each of them and one out to each step it reaches, instead of a line from every
-    step to every other. Hover a junction to see the code's name and light up its lines. Channel code is a small amber station, an
+    steps) meets at a **junction**: a small dot just right of the steps it comes from (never past
+    the middle of the steps it reaches), one thin line in from each of them and one out to each
+    step it reaches, instead of a line from every step to every other. A junction's lines share
+    a few tracks, as trunks, and branch off near their steps. Hover a junction to see the code's name and light up its lines. Channel code is a small amber station, an
   [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
   diamond. Small dashes move along the lines, from each step to the next, as data flows (in a
   very large workflow only along a selected or hovered station's lines and into and out of
