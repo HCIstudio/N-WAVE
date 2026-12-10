@@ -338,7 +338,13 @@ or has an issue that is explicitly moved to a later release.
       During a run the stations show running, done and failed. Lines into one station run side
       by side (the station as tall as they are), none through a station it doesn't stop at;
       station names never cover a station, group names move along their frame or wait.
-      Long connections are only fading stubs at both ends; hover MultiQC: all its inputs drawn
+      Every connection is drawn (long ones thin and faint); no line passes through a station it
+      isn't connected to (chipseq: GUNZIP_FASTA to CHROMAP_INDEX not through GFFREAD). Zoom in
+      and out on the map: it only grows and shrinks, no line or name jumps. With channel code
+      shown: no spikes or odd shapes in the lines. A banner says the view is simplified; going
+      in and out of the map, it and the steps fade. Export → Diagram → Metro map: a PNG of the
+      map with group frames and names. chipseq's Pipeline Initialisation steps are dim stations,
+      "runs no tasks" on the step and in its panel. Hover MultiQC: all its inputs drawn
       side by side into it. Zoomed in on MultiQC (channel code hidden): its many lines run
       side by side, then into its input.
 - [ ] Each v1.8 switch in Global Settings → Features (Groups and folding, Hiding channel code,

@@ -269,10 +269,24 @@
   font-size: 14px;
 }
 
+/* Into and out of the map, the steps and their edges fade as the map fades in (MetroLayer, FADE):
+   a short crossfade shows that the view changes. */
+.canvas-zoom[data-metro] .react-flow__edges,
+.canvas-zoom[data-metro] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-groupFold) > * {
+  transition: opacity 250ms ease, visibility 0s;
+}
 /* Zoomed far out as a metro map (MetroLayer): it draws the steps and their lines; their boxes
    stay, to click and drag, but aren't drawn. Folded groups and frames are drawn as ever. */
 .canvas-zoom[data-metro][data-zoom="far"] .react-flow__edges {
   visibility: hidden;
+  opacity: 0;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__edges,
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-groupFold) > * {
+  transition: opacity 250ms ease, visibility 0s 250ms;
+}
+.canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-branchLane):not(.react-flow__node-groupFold) > * {
+  opacity: 0;
 }
 .canvas-zoom[data-metro][data-zoom="far"] .react-flow__node:not(.react-flow__node-groupFrame):not(.react-flow__node-groupFold) {
   /* Its station is clicked instead; the map pans anywhere else. */
