@@ -243,8 +243,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Some runner images have no Ubuntu archive for apt, only Microsoft's, so Playwright's
+      # system packages (fonts) can't be installed there. The images already have what Chrome
+      # needs: then only the browser is installed.
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium
 
       - name: Run Playwright tests
         run: pnpm test:e2e
