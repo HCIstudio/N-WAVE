@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROW, layoutMetro, referenceZoom, sizeAt } from "./metroLayout";
+import { GROW, layoutMetro, referenceZoom, sizeAt, stationRoom } from "./metroLayout";
 import { metroScene, type SceneNode } from "./metroMap";
 
 const step = (id: string, x: number, y: number): SceneNode => ({ id, type: "process", x, y, width: 200, height: 80, data: { label: id } });
@@ -35,5 +35,16 @@ describe("metro layout", () => {
       expect(Math.abs(y - (station?.y ?? 0))).toBeLessThan(80);
     }
     expect([...layout.labels.values()].map((label) => label.text).sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("knows how close each station is to the next: across, or up or down past their lanes", () => {
+    const close = metroScene([step("a", 0, 0), step("b", 250, 0), step("c", 0, 1000)], []);
+    // c is 1000 below a, but a's lanes reach 30 down and c's 20 up.
+    const room = stationRoom(close, new Map([["a", [-10, 30]], ["c", [-20, 0]]]));
+    expect(room.get("a")).toBe(250);
+    expect(room.get("b")).toBe(250);
+    expect(room.get("c")).toBe(1000 - 30 - 20);
+    // Laid out, each station's room is there for the painter.
+    expect(layoutMetro(close, 0.05, measure).room.get("a")).toBe(250);
   });
 });

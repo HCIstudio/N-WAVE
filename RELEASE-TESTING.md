@@ -337,7 +337,8 @@ or has an issue that is explicitly moved to a later release.
       path lights up; double-click: zoomed to the step; drag anywhere: the map pans smoothly.
       During a run the stations show running, done and failed. Lines into one station run side
       by side (the station as tall as they are), none through a station it doesn't stop at;
-      station names never cover a station, group names move along their frame or wait.
+      station names never cover a station, no station covers another (sarek's
+      Cram Qc No Md row and reference indexes: small, apart, full size zoomed in), group names move along their frame or wait.
       Every connection is drawn (between groups thin, into or out of a step with more than four
       faint); sarek's calling steps (MUTECT2_PAIRED, MSISENSORPRO_MSISOMATIC) are visibly connected, and in sarek (channel code hidden) the
       references meet at a junction right of Prepare Genome and run out of it on a few trunks,

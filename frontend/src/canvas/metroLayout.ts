@@ -28,6 +28,8 @@ export interface MetroLayout {
   lanes: Map<string, [number, number]>;
   /** The stations named, and where their names go (labelSpots). */
   labels: Map<string, { text: string; spot: number }>;
+  /** How far each station is from the nearest other, past their lanes, on the canvas (stationRoom). */
+  room: Map<string, number>;
 }
 
 /** How large lines, stations and names are drawn at a zoom: as the map until GROW times its size. */
@@ -48,6 +50,37 @@ export const referenceZoom = (scene: MetroScene, width: number, height: number, 
   if (!Number.isFinite(left) || width <= 0 || height <= 0) return most;
   const fit = 0.9 * Math.min(width / Math.max(1, right - left), height / Math.max(1, bottom - top));
   return Math.max(0.002, Math.min(most, fit));
+};
+
+/**
+ * How far each station is from its nearest neighbor, on the canvas: across, or up or down past
+ * both their lanes, whichever is more. Where steps sit close on the canvas, their stations are
+ * drawn smaller at the zoom the whole map fits (drawMetro), so they don't cover each other.
+ */
+export const stationRoom = (scene: MetroScene, lanes: Map<string, [number, number]>): Map<string, number> => {
+  const stations = [...scene.stations.values()].filter((station) => station.kind !== "fold");
+  const room = new Map<string, number>();
+  // By column, to look only at the stations near each.
+  const CELL = 400;
+  const columns = new Map<number, typeof stations>();
+  for (const station of stations) {
+    const key = Math.floor(station.x / CELL);
+    columns.set(key, [...(columns.get(key) ?? []), station]);
+  }
+  for (const station of stations) {
+    const [top, bottom] = lanes.get(station.id) ?? [0, 0];
+    let nearest = Number.POSITIVE_INFINITY;
+    const key = Math.floor(station.x / CELL);
+    for (let column = key - 1; column <= key + 1; column += 1)
+      for (const other of columns.get(column) ?? []) {
+        if (other === station) continue;
+        const [otherTop, otherBottom] = lanes.get(other.id) ?? [0, 0];
+        const down = other.y > station.y ? other.y + otherTop - (station.y + bottom) : station.y + top - (other.y + otherBottom);
+        nearest = Math.min(nearest, Math.max(Math.abs(other.x - station.x), down));
+      }
+    room.set(station.id, nearest);
+  }
+  return room;
 };
 
 /** Where the lines run, in small boxes: the stations' names go elsewhere if they can. */
@@ -104,10 +137,12 @@ export const layoutMetro = (scene: MetroScene, reference: number, measure: (text
     },
   );
   const toCanvas = (value: number) => value / reference;
+  const onCanvas = new Map([...lanes].map(([id, [top, bottom]]) => [id, [toCanvas(top), toCanvas(bottom)] as [number, number]]));
   return {
     reference,
     routes: new Map([...routes].map(([id, route]) => [id, route.map(([x, y]) => [toCanvas(x), toCanvas(y)] as Point)])),
-    lanes: new Map([...lanes].map(([id, [top, bottom]]) => [id, [toCanvas(top), toCanvas(bottom)] as [number, number]])),
+    lanes: onCanvas,
     labels: new Map(labels.map((label) => [label.id, { text: label.text, spot: label.spot }])),
+    room: stationRoom(scene, onCanvas),
   };
 };

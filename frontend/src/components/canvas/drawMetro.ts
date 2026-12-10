@@ -121,7 +121,9 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
     const [top, bottom] = (layout.lanes.get(station.id) ?? [0, 0]).map((value) => value * zoom);
     // An interchange is white; a tall station (lines side by side) only outlined, or it would be a bar.
     const fill = (run && RUN_COLORS[run]) || (station.interchange && bottom - top < radius ? "#ffffff" : style.halo);
-    const r = station.kind === "code" || station.kind === "branch" ? radius * 0.55 : station.interchange || marked ? radius * 1.25 : radius;
+    const full = station.kind === "code" || station.kind === "branch" ? radius * 0.55 : station.interchange || marked ? radius * 1.25 : radius;
+    // Close to another: smaller, to keep clear of it, until zooming in makes room (not under a third of its size).
+    const r = Math.min(full, Math.max(full / 3, ((layout.room.get(station.id) ?? Number.POSITIVE_INFINITY) * zoom) / 2 - 1));
     // A branch: a small diamond, faint; what it chooses are its arms' steps.
     paint.globalAlpha = station.dim && !marked ? 0.25 : station.kind === "branch" && !marked ? 0.45 : 1;
     paint.beginPath();
