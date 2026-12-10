@@ -11,8 +11,7 @@ import { AlertTriangle, ArrowDownToDot, FoldVertical, Layers, Pencil, UnfoldVert
 import type React from "react";
 import { createContext, useContext } from "react";
 import type { GroupNodeData } from "../../canvas/canvasViews";
-import { shownTitlesOf } from "../../canvas/frameTitles";
-import { GROW } from "../../canvas/metroLayout";
+import { farTitleZoom, shownTitlesOf, titlePlacementZoom } from "../../canvas/frameTitles";
 import { useMetroReference } from "../../canvas/metroView";
 import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
 import { RunTasksContext } from "../../execution/RunTasksContext";
@@ -25,19 +24,11 @@ import { FAR_ZOOM } from "./zoomLevel";
  * stays readable (index.css). Read here, by the few names, not by a style
  * variable on the canvas: one there makes the browser restyle every node and
  * connection on each step of a zoom. Rounded: a name redraws only when its size changes.
- */
-/**
- * The zoom a far group's name is drawn for. On a metro map (metroView.ts), the map's own: the names
- * grow and shrink with it as part of it, and don't move about as it is zoomed. Else the canvas's, rounded.
- */
-const titleZoom = (zoom: number, reference: number): number => {
-  if (reference > 0) return zoom <= reference * GROW ? reference : zoom / GROW;
-  return 1.3 / (Math.round((1.3 / zoom) * 10) / 10);
-};
 
+ */
 const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
   const reference = useMetroReference();
-  const scale = useStore((state) => (state.transform[2] < FAR_ZOOM ? Math.round((1.3 / titleZoom(state.transform[2], reference)) * 100) / 100 : 0));
+  const scale = useStore((state) => (state.transform[2] < FAR_ZOOM ? Math.round((1.3 / farTitleZoom(state.transform[2], reference)) * 100) / 100 : 0));
   // No wider than its frame, drawn larger: a name doesn't run under the next frame's.
   return scale > 0 ? { transform: `scale(${scale})`, maxWidth: width ? width / scale : undefined } : undefined;
 };
@@ -45,15 +36,16 @@ const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
 /**
  * Zoomed far out, where the frame's name goes: how far along its frame's top,
  * or null when it would run over a larger group's or cover steps wherever it
- * went (index.css hides it then).
+ * went (index.css hides it then). On a metro map, as at the zoom the map is
+ * laid out for, however it is zoomed: the stations' names were put around
+ * these names, and a name left out there would cover one if it came back.
  */
 const useTitleShift = (id: string): number | null => {
   const reference = useMetroReference();
   return useStore((state) => {
     const zoom = state.transform[2];
     if (zoom >= FAR_ZOOM) return 0;
-    // As the name is drawn: at its scale.
-    return shownTitlesOf(state.nodeLookup, titleZoom(zoom, reference)).get(id) ?? null;
+    return shownTitlesOf(state.nodeLookup, titlePlacementZoom(zoom, reference)).get(id) ?? null;
   });
 };
 
