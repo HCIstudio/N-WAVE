@@ -5,16 +5,49 @@
 // Folded (#313), the group is one node, a stack of cards like an nf-core
 // subworkflow's, whose Step in shows its steps.
 
-import { Handle, type NodeProps, Position, useReactFlow } from "@xyflow/react";
+import { Handle, type NodeProps, Position, useReactFlow, useStore } from "@xyflow/react";
 import clsx from "clsx";
-import { ArrowDownToDot, FoldVertical, Layers, Pencil, UnfoldVertical } from "lucide-react";
+import { AlertTriangle, ArrowDownToDot, FoldVertical, Layers, Pencil, UnfoldVertical, XCircle } from "lucide-react";
 import type React from "react";
 import { createContext, useContext } from "react";
 import type { GroupNodeData } from "../../canvas/canvasViews";
+import { farTitleZoom, shownTitlesOf, titlePlacementZoom } from "../../canvas/frameTitles";
+import { useMetroReference } from "../../canvas/metroView";
 import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
 import { RunTasksContext } from "../../execution/RunTasksContext";
 import type { GroupFoldData } from "../../groups/folding";
 import { groupColor } from "../../groups/groupColors";
+import { FAR_ZOOM } from "./zoomLevel";
+
+/**
+ * Zoomed far out, a group's name is drawn larger than the canvas's scale so it
+ * stays readable (index.css). Read here, by the few names, not by a style
+ * variable on the canvas: one there makes the browser restyle every node and
+ * connection on each step of a zoom. Rounded: a name redraws only when its size changes.
+
+ */
+const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
+  const reference = useMetroReference();
+  const scale = useStore((state) => (state.transform[2] < FAR_ZOOM ? Math.round((1.3 / farTitleZoom(state.transform[2], reference)) * 100) / 100 : 0));
+  // No wider than its frame, drawn larger: a name doesn't run under the next frame's.
+  return scale > 0 ? { transform: `scale(${scale})`, maxWidth: width ? width / scale : undefined } : undefined;
+};
+
+/**
+ * Zoomed far out, where the frame's name goes: how far along its frame's top,
+ * or null when it would run over a larger group's or cover steps wherever it
+ * went (index.css hides it then). On a metro map, as at the zoom the map is
+ * laid out for, however it is zoomed: the stations' names were put around
+ * these names, and a name left out there would cover one if it came back.
+ */
+const useTitleShift = (id: string): number | null => {
+  const reference = useMetroReference();
+  return useStore((state) => {
+    const zoom = state.transform[2];
+    if (zoom >= FAR_ZOOM) return 0;
+    return shownTitlesOf(state.nodeLookup, titlePlacementZoom(zoom, reference)).get(id) ?? null;
+  });
+};
 
 export interface GroupActions {
   rename: (group: string) => void;
@@ -23,6 +56,8 @@ export interface GroupActions {
   fold: (group: string, folded: boolean) => void;
   /** Shows only the group's steps, to see and edit them. */
   stepIn: (group: string) => void;
+  /** Opens the workflow check at the group's findings. */
+  showProblems: (group: string) => void;
   /** Whether the workflow can be changed (not while it runs). */
   editable: boolean;
 }
@@ -32,6 +67,7 @@ export const GroupActionsContext = createContext<GroupActions>({
   ungroup: () => {},
   fold: () => {},
   stepIn: () => {},
+  showProblems: () => {},
   editable: false,
 });
 
@@ -39,10 +75,59 @@ export { GROUP_COLORS, groupColor } from "../../groups/groupColors";
 
 const stepCount = (steps: string[]) => `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/**
+ * What the workflow check found on a group's steps (#321): its errors and
+ * warnings, a button that opens the check at the group's findings. Nothing
+ * when it found nothing.
+ */
+const GroupProblems: React.FC<{ group: string; title: string; members: string[]; tone: "frame" | "fold" }> = ({
+  group,
+  title,
+  members,
+  tone,
+}) => {
+  const problems = useContext(NodeProblemsContext);
+  const { showProblems } = useContext(GroupActionsContext);
+  const found = members.flatMap((id) => problems[id] ?? []);
+  if (found.length === 0) return null;
+  const errors = found.filter((problem) => problem.level === "error").length;
+  const warnings = found.length - errors;
+  const summary = [errors > 0 && plural(errors, "error"), warnings > 0 && plural(warnings, "warning")].filter(Boolean).join(", ");
+  return (
+    <button
+      type="button"
+      onClick={() => showProblems(group)}
+      aria-label={`${summary} in group “${title}”: show them`}
+      title="Show them in the workflow check"
+      className={clsx(
+        "group-problems nodrag flex items-center gap-1.5 rounded-sm px-1 font-medium",
+        tone === "frame" ? "hover:bg-white/10" : "hover:bg-gray-100",
+      )}
+    >
+      {errors > 0 && (
+        <span className="flex items-center gap-0.5 text-red-600">
+          <XCircle className="h-3 w-3" aria-hidden />
+          {errors}
+        </span>
+      )}
+      {warnings > 0 && (
+        <span className="flex items-center gap-0.5 text-yellow-600">
+          <AlertTriangle className="h-3 w-3" aria-hidden />
+          {warnings}
+        </span>
+      )}
+    </button>
+  );
+};
+
 /** The frame around a group's steps; only its header takes clicks. */
-export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, positionAbsoluteY, width, height }) => {
-  const { group, title, steps, color } = data as GroupNodeData;
+export const GroupFrameNode: React.FC<NodeProps> = ({ id, data, positionAbsoluteX, positionAbsoluteY, width, height }) => {
+  const { group, title, steps, members, color } = data as GroupNodeData;
   const actions = useContext(GroupActionsContext);
+  const farTitle = useFarTitleStyle(width);
+  const shift = useTitleShift(id);
   const { fitBounds } = useReactFlow();
   const hue = groupColor(color ?? 0);
   return (
@@ -55,7 +140,9 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
     >
       <header
         title={`Subworkflow ${group} in the code`}
-        className="group-frame-title pointer-events-auto flex w-max items-center gap-1 whitespace-nowrap rounded-md px-1 py-0.5 text-xs"
+        style={shift ? ({ ...farTitle, "--title-shift": `${shift}px` } as React.CSSProperties) : farTitle}
+        data-crowded={shift === null ? "" : undefined}
+        className="group-frame-title pointer-events-auto flex w-max max-w-full flex-wrap items-center gap-x-1 rounded-md px-1 py-0.5 text-xs"
       >
         <button
           type="button"
@@ -67,13 +154,14 @@ export const GroupFrameNode: React.FC<NodeProps> = ({ data, positionAbsoluteX, p
           }
           aria-label={`Zoom to group “${title}”`}
           title="Zoom to this group"
-          className="nodrag flex items-center gap-1.5 rounded-sm px-1 font-semibold hover:bg-white/10"
+          className="nodrag flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left font-semibold hover:bg-white/10"
           style={{ color: hue }}
         >
           <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          {title}
+          <span className="break-words">{title}</span>
         </button>
-        <span className="text-text-light">{stepCount(steps)}</span>
+        <span className="whitespace-nowrap text-text-light">{stepCount(steps)}</span>
+        <GroupProblems group={group} title={title} members={members ?? []} tone="frame" />
         <button
           type="button"
           onClick={() => actions.fold(group, true)}
@@ -118,12 +206,9 @@ const useFoldRun = (members: string[]) => {
 export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
   const { group, title, steps, members, color, takes, emits } = data as GroupFoldData;
   const actions = useContext(GroupActionsContext);
+  const farTitle = useFarTitleStyle();
   const hue = groupColor(color ?? 0);
   const run = useFoldRun(members);
-  const problems = useContext(NodeProblemsContext);
-  const found = members.flatMap((id) => problems[id] ?? []);
-  const errors = found.filter((problem) => problem.level === "error").length;
-  const warnings = found.length - errors;
   const status = run.failed
     ? `${run.failed} failed`
     : run.running
@@ -159,11 +244,12 @@ export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
         )}
         style={{ borderColor: hue }}
       >
-        <header className="group-fold-title flex w-max max-w-full items-center gap-1 rounded-md px-2 pt-1.5">
+        <header style={farTitle} className="group-fold-title flex w-max max-w-full items-center gap-1 rounded-md px-2 pt-1.5">
           <Layers className="h-3.5 w-3.5 shrink-0" style={{ color: hue }} aria-hidden />
           <span className="truncate text-xs font-semibold" title={`Subworkflow ${group} in the code`}>
             {title}
           </span>
+          <GroupProblems group={group} title={title} members={members} tone="fold" />
           <button
             type="button"
             onClick={() => actions.fold(group, false)}
@@ -177,10 +263,6 @@ export const GroupFoldNode: React.FC<NodeProps> = ({ data, selected }) => {
         <p className="flex flex-wrap gap-x-1.5 px-2 text-[10px] text-gray-600">
           <span title={steps.join(", ")}>{stepCount(steps)}</span>
           {status && <span className={clsx("font-medium", run.failed > 0 && "text-red-700")}>· {status}</span>}
-          {errors > 0 && <span className="font-medium text-red-700">· {errors} {errors === 1 ? "error" : "errors"}</span>}
-          {warnings > 0 && (
-            <span className="font-medium text-yellow-700">· {warnings} {warnings === 1 ? "warning" : "warnings"}</span>
-          )}
         </p>
         <div className="relative mt-1 grow" style={{ minHeight: rows * 22 }}>
           {takes.map((take, index) => (

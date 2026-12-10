@@ -296,16 +296,30 @@ describe("the own steps course's tasks", () => {
 });
 
 describe("the large workflows course's tasks", () => {
-  const [, fit, stepIn, , group] = COURSE_STEPS["large-workflows"];
+  const [, fit, , path, stepIn, , group, fold, , channelCode] = COURSE_STEPS["large-workflows"];
 
-  it("follow the overview, the nested view and grouping", () => {
+  it("follow the overview, a step's path, the nested view, grouping, folding and channel code", () => {
     expect(fit.done?.(withClicks(["Fit view"]))).toBe(true);
+    expect(path.done?.(withClicks([], "/workflow/w1", [{ id: "salmon_quant", data: {} as NodeData }]))).toBe(false);
+    expect(
+      path.done?.(withClicks([], "/workflow/w1", [{ id: "salmon_quant", selected: true, data: {} as NodeData }])),
+    ).toBe(true);
     expect(stepIn.done?.(withClicks(["Step in: show the steps inside “BAM sort and stats”"]))).toBe(true);
     expect(stepIn.done?.(withClicks(["Fit view"]))).toBe(false);
     expect(group.done?.(withClicks([], "/workflow/w1", [{ id: "fastqc_raw", data: {} as NodeData }]))).toBe(false);
     expect(
       group.done?.(withClicks([], "/workflow/w1", [{ id: "fastqc_raw", data: { group: "QC" } as NodeData }])),
     ).toBe(true);
+    expect(fold.done?.(withClicks([], "/workflow/w1", [{ id: "fastqc_raw", data: { group: "QC" } as NodeData }]))).toBe(
+      false,
+    );
+    expect(
+      fold.done?.(
+        withClicks([], "/workflow/w1", [{ id: "fastqc_raw", data: { group: "QC", groupFolded: true } as NodeData }]),
+      ),
+    ).toBe(true);
+    expect(channelCode.done?.(withClicks(["Fit view"]))).toBe(false);
+    expect(channelCode.done?.(withClicks(["Channel code"]))).toBe(true);
   });
 });
 

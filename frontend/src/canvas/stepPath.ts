@@ -56,5 +56,10 @@ export const dimOffPath = <T extends Pick<Node, "id" | "type" | "className">>(no
     ? node
     : { ...node, className: [node.className, PATH_DIM_CLASS].filter(Boolean).join(" ") };
 
+/** On a selected step's path: drawn in full (a bundle's faint lines too). */
+export const PATH_ON_CLASS = "path-on";
+
 export const dimEdgeOffPath = (edge: Edge, path: StepPath | null): Edge =>
-  !path || path.edges.has(edge.id) ? edge : { ...edge, className: [edge.className, PATH_DIM_CLASS].filter(Boolean).join(" ") };
+  !path
+    ? edge
+    : { ...edge, className: [edge.className, path.edges.has(edge.id) ? PATH_ON_CLASS : PATH_DIM_CLASS].filter(Boolean).join(" ") };
