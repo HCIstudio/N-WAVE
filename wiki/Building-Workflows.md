@@ -66,17 +66,29 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   upright or at 45°. Lines into one step run **side by side** into it, ordered by where they come
   from, so none crosses another there, and the station is as tall as the lines meeting at it;
   lines out of a step leave it the same way. On their way, two lines never run over each other or
-  through a station they don't stop at. Where a group's line meets another color, the station is
-  drawn white, as an interchange; connections between groups are thin.
-  - **Long connections** (between steps far apart) are drawn only where they leave and where they
-    arrive: a short stub fading out, a stripe for each color. Hover a station, or select a step,
-    and its long connections are drawn in full, side by side into the station they go to. Channel code is a small amber station, an
+  through a station they don't stop at: no part of a line, level, upright or slanted, passes a
+  station it isn't connected to. Where a group's line meets another color, the station is drawn
+  white, as an interchange; connections between groups are thin.
+  - The map is **one view**: it is laid out once, for the zoom the whole workflow fits at, and
+    zooming in or out only makes it larger or smaller (its lines, stations and names grow up to
+    1.6 times their size, then keep it). Nothing moves or is drawn again differently as you zoom.
+  - **Every connection is drawn.** Long connections (between steps far apart) are thin and faint,
+    fainter the more there are, so the groups' own lines read first; hover a station, or select
+    a step, and its connections are drawn in full on top. Channel code is a small amber station, an
   [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
   diamond. Small dashes move along the lines, from each step to the next, as data flows (in a
   very large workflow only along a selected or hovered station's lines and into and out of
   running steps; not with reduced motion).
   - The names that fit are drawn beside their stations, the most connected first, never over a
     station and off the lines where there is room; hover a station to see its name.
+  - A small banner at the top says that the view is a simplified overview. Into and out of the
+    map, the map and the steps fade into each other, so it is clear the view changes.
+  - **Export → Diagram → Metro map** saves the map as a PNG, with the groups' frames and names
+    ([Exporting](https://github.com/HCIstudio/N-WAVE/wiki/Exporting-Projects)).
+  - An nf-core subworkflow that **runs no tasks** (such as the template's `UTILS_NFCORE_PIPELINE`
+    or `UTILS_NFVALIDATION_PLUGIN`, which check the parameters, print the help and a summary and
+    check the Nextflow version) is a small dim station without a name, as channel code is; its
+    step says "runs no tasks", and its panel explains why it has nothing inside.
   - Click a station to select its step (its [path](#finding-your-way-on-a-large-canvas) lights
     up); double-click it to zoom to the step. Drag anywhere else to pan.
   - During and after a run, each station shows its step's state: amber while running, green

@@ -6,6 +6,7 @@
 // the steps stay where they are, and zoomed in again they are the nodes as ever.
 
 import { groupColor } from "../groups/groupColors";
+import { runsNoTasks } from "../registry/nfcore/runsNoTasks";
 
 export type Point = [number, number];
 
@@ -108,7 +109,8 @@ export const metroScene = (nodes: SceneNode[], edges: SceneEdge[]): MetroScene =
       height: node.height,
       // A branch is drawn as a diamond, its name ("If") no help on a map.
       label: node.type === "branch" ? "" : String(data.title ?? data.label ?? ""),
-      kind: kindOf(node.type),
+      // A subworkflow that runs no tasks (it only sets up or reports on the run): drawn as code is.
+      kind: runsNoTasks(node.data.nfcoreSubworkflowComponents) ? "code" : kindOf(node.type),
       color: colorOf.get(node.id) ?? null,
       interchange: false,
       degree: 0,
@@ -150,6 +152,8 @@ export type Box = { x: number; y: number; width: number; height: number };
 export interface LabelBox {
   id: string;
   text: string;
+  /** Which of its station's places (labelSpots) it is in. */
+  spot: number;
   /** Its top left and size, on the screen. */
   x: number;
   y: number;
@@ -161,6 +165,21 @@ export interface LabelBox {
 const LONGEST = 30;
 
 export const shortName = (text: string): string => (text.length > LONGEST ? `${text.slice(0, LONGEST - 1)}…` : text);
+
+/** Where a station's name may go, in order: right of it, below, above, off its corners, left. */
+export const labelSpots = (x: number, y: number, [top, bottom]: [number, number], width: number, radius: number, lineHeight: number): Box[] => {
+  const gap = radius + 3;
+  return (
+    [
+      [x + gap, y - lineHeight / 2],
+      [x - width / 2, y + bottom + gap],
+      [x - width / 2, y + top - gap - lineHeight],
+      [x + gap - 2, y + top - gap - lineHeight + 2],
+      [x + gap - 2, y + bottom + gap - 2],
+      [x - gap - width, y - lineHeight / 2],
+    ] as Array<[number, number]>
+  ).map(([left, upper]) => ({ x: left, y: upper, width, height: lineHeight }));
+};
 
 /**
  * Which stations' names fit, and where: right of the station, else below,
@@ -211,28 +230,16 @@ export const placeLabels = (
   ]);
   const runs = grid(lines);
   const placed: LabelBox[] = [];
-  const spotsOf = (station: (typeof stations)[number], width: number): Array<[number, number]> => {
-    const gap = radius + 3;
-    const [top, bottom] = station.lanes ?? [0, 0];
-    const { x, y } = station;
-    return [
-      [x + gap, y - lineHeight / 2],
-      [x - width / 2, y + bottom + gap],
-      [x - width / 2, y + top - gap - lineHeight],
-      [x + gap - 2, y + top - gap - lineHeight + 2],
-      [x + gap - 2, y + bottom + gap - 2],
-      [x - gap - width, y - lineHeight / 2],
-    ];
-  };
   for (const station of [...stations].sort((left, right) => right.priority - left.priority)) {
     if (!station.label) continue;
     const text = shortName(station.label);
     const width = measure(text) + 4;
-    const spots = spotsOf(station, width).map(([x, y]) => ({ x, y, width, height: lineHeight }));
-    const box = spots.find((spot) => solid.free(spot) && runs.free(spot)) ?? spots.find((spot) => solid.free(spot));
-    if (!box) continue;
-    solid.add(box);
-    placed.push({ id: station.id, text, ...box });
+    const spots = labelSpots(station.x, station.y, station.lanes ?? [0, 0], width, radius, lineHeight);
+    const spot = spots.findIndex((box) => solid.free(box) && runs.free(box));
+    const chosen = spot >= 0 ? spot : spots.findIndex((box) => solid.free(box));
+    if (chosen < 0) continue;
+    solid.add(spots[chosen]);
+    placed.push({ id: station.id, text, spot: chosen, ...spots[chosen] });
   }
   return placed;
 };
@@ -244,8 +251,6 @@ export interface BundleLine {
   /** Where it leaves its station and reaches the other, on the screen (endOf). */
   start: Point;
   end: Point;
-  /** A long line (canvasViews.ts, markDistant): drawn whole only when lit, it takes no lane or track. */
-  long?: boolean;
 }
 
 export interface Bundled {
@@ -268,15 +273,14 @@ const TRACKS = 14;
  * of its own: its lane at the station it goes to, or at the one it comes
  * from, or the next track free, so no two lines run over each other and none
  * runs through a station it does not stop at. The short ones choose first.
- * Lines that go more down than across run upright, nested. A `long` line
- * takes no lane or track: it runs from the middle of one station to the other.
+ * Lines that go more down than across run upright, nested. Where no track
+ * keeps a line clear of every station, the one through the fewest is taken.
  * `spacing` is how far apart lanes and tracks are; `radius` a station's.
  */
 export const bundleLines = (stations: Map<string, Point>, lines: BundleLine[], spacing: number, radius: number): Bundled => {
   const into = new Map<string, BundleLine[]>();
   const outOf = new Map<string, BundleLine[]>();
   for (const line of lines) {
-    if (line.long) continue;
     into.set(line.to, [...(into.get(line.to) ?? []), line]);
     outOf.set(line.from, [...(outOf.get(line.from) ?? []), line]);
   }
@@ -316,13 +320,22 @@ export const bundleLines = (stations: Map<string, Point>, lines: BundleLine[], s
   assign(outOf, (line) => line.end, startY, (line) => line.start);
 
   const clear = radius + spacing / 2;
-  const throughStation = (level: boolean, track: number, low: number, high: number, line: BundleLine) => {
-    for (let key = Math.floor((track - clear) / ROW); key <= Math.floor((track + clear) / ROW); key += 1)
-      for (const [id, [x, y]] of (level ? rows : columns).get(key) ?? []) {
-        const [across, along] = level ? [y, x] : [x, y];
-        if (id !== line.from && id !== line.to && Math.abs(across - track) < clear && along > low && along < high) return true;
-      }
-    return false;
+  // How many stations a route runs through that it doesn't stop at.
+  const through = (points: Point[], line: BundleLine) => {
+    let count = 0;
+    for (let index = 1; index < points.length; index += 1) {
+      const [ax, ay] = points[index - 1];
+      const [bx, by] = points[index];
+      const length = Math.hypot(bx - ax, by - ay) || 1;
+      for (let key = Math.floor((Math.min(ay, by) - clear) / ROW); key <= Math.floor((Math.max(ay, by) + clear) / ROW); key += 1)
+        for (const [id, [x, y]] of rows.get(key) ?? []) {
+          if (id === line.from || id === line.to || x < Math.min(ax, bx) - clear || x > Math.max(ax, bx) + clear) continue;
+          // How far from the run: along it, then off it.
+          const along = Math.max(0, Math.min(length, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length));
+          if (Math.hypot(ax + ((bx - ax) * along) / length - x, ay + ((by - ay) * along) / length - y) < clear) count += 1;
+        }
+    }
+    return count;
   };
   // The runs taken, level and upright, by track.
   const taken = { level: new Map<number, Array<[number, number]>>(), upright: new Map<number, Array<[number, number]>>() };
@@ -348,12 +361,17 @@ export const bundleLines = (stations: Map<string, Point>, lines: BundleLine[], s
   }
 
   const routes = new Map<string, Point[]>();
-  const stub = spacing * 2;
-  const finish = (line: BundleLine, points: Point[]) =>
-    routes.set(
-      line.id,
-      points.filter((point, index) => index === 0 || point[0] !== points[index - 1][0] || point[1] !== points[index - 1][1]),
-    );
+  const clean = (points: Point[]) => points.filter((point, index) => index === 0 || point[0] !== points[index - 1][0] || point[1] !== points[index - 1][1]);
+  /** Of the options, in order, the first free and clear of stations; else the one through the fewest. */
+  const choose = <T>(options: T[], route: (option: T) => Point[], isFree: (option: T) => boolean, line: BundleLine): T => {
+    let best: { option: T; cost: number } | null = null;
+    for (const option of options) {
+      const cost = through(route(option), line) * 2 + (isFree(option) ? 0 : 1);
+      if (cost === 0) return option;
+      if (!best || cost < best.cost) best = { option, cost };
+    }
+    return (best as { option: T }).option;
+  };
   for (const line of [...lines].sort((left, right) => Math.abs(left.end[0] - left.start[0]) - Math.abs(right.end[0] - right.start[0]))) {
     const [sx] = line.start;
     const [tx] = line.end;
@@ -361,43 +379,55 @@ export const bundleLines = (stations: Map<string, Point>, lines: BundleLine[], s
     const ty = endY.get(line.id) ?? line.end[1];
     const dir = tx >= sx ? 1 : -1;
     const across = Math.abs(tx - sx);
-    const points: Point[] = [[sx, sy]];
-    if (across >= Math.abs(ty - sy) + 2 * stub) {
-      // Level, on a track: its lane at the end, at the start, or the nearest free.
+    if (across >= Math.abs(ty - sy) + 2 * spacing) {
+      // Level, on a track: its lane at the end, at the start, or the nearest free; out of and into its stations level, at 45° between.
       const candidates = [ty, sy];
       for (let k = 1; k <= TRACKS; k += 1) candidates.push(ty - k * spacing, ty + k * spacing, sy - k * spacing, sy + k * spacing);
-      const fits = (track: number) => Math.abs(sy - track) + Math.abs(track - ty) + 2 * stub <= across;
+      const turns = (track: number) => Math.abs(sy - track) + Math.abs(track - ty);
+      const stubOf = (track: number) => Math.min(spacing * 2, (across - turns(track)) / 2);
+      const route = (track: number): Point[] => {
+        const stub = stubOf(track);
+        return clean([
+          [sx, sy],
+          [sx + dir * stub, sy],
+          [sx + dir * (stub + Math.abs(sy - track)), track],
+          [tx - dir * (stub + Math.abs(track - ty)), track],
+          [tx - dir * stub, ty],
+          [tx, ty],
+        ]);
+      };
       const span = (track: number): [number, number] => {
-        const a = track === sy ? sx : sx + dir * (stub + Math.abs(sy - track));
-        const b = track === ty ? tx : tx - dir * (stub + Math.abs(track - ty));
+        const stub = stubOf(track);
+        const a = sx + dir * (stub + Math.abs(sy - track));
+        const b = tx - dir * (stub + Math.abs(track - ty));
         return [Math.min(a, b), Math.max(a, b)];
       };
-      const track = line.long
-        ? ty
-        : (candidates
-          .filter(fits)
-          .sort((left, right) => Math.abs(sy - left) + Math.abs(left - ty) - (Math.abs(sy - right) + Math.abs(right - ty)))
-          .find((option) => {
-            const [low, high] = span(option);
-            return free(true, option, low, high) && !throughStation(true, option, low, high, line);
-          }) ?? ty);
-      const [low, high] = span(track);
-      if (!line.long) take(true, track, low, high);
-      if (track !== sy) points.push([sx + dir * stub, sy], [sx + dir * (stub + Math.abs(sy - track)), track]);
-      if (track !== ty) points.push([tx - dir * (stub + Math.abs(track - ty)), track], [tx - dir * stub, ty]);
+      const options = candidates.filter((track) => turns(track) <= across).sort((left, right) => turns(left) - turns(right));
+      const track = choose(options, route, (option) => free(true, option, ...span(option)), line);
+      take(true, track, ...span(track));
+      routes.set(line.id, route(track));
     } else {
-      // Upright: out level, down (or up) a track of its own, level in.
+      // Upright: out level, down (or up) a track of its own between its stations, level in.
       const low = Math.min(sy, ty);
       const high = Math.max(sy, ty);
       const nested = turn.get(line.id) ?? 0;
+      const stub = Math.min(spacing * 2, across / 3);
       const candidates: number[] = [];
-      for (let k = 0; k <= TRACKS * 2; k += 1) candidates.push(sx + dir * (stub + (nested + k) * spacing));
-      const track = line.long ? candidates[0] : (candidates.find((option) => free(false, option, low, high) && !throughStation(false, option, low, high, line)) ?? candidates[0]);
-      if (!line.long) take(false, track, low, high);
-      points.push([track, sy], [track, ty]);
+      for (let k = 0; k <= TRACKS * 2; k += 1) {
+        const track = sx + dir * (stub + (nested + k) * spacing);
+        if (dir * (tx - track) < stub) break;
+        candidates.push(track);
+      }
+      // No room between: straight there, or beside them, to keep clear of the stations between.
+      if (candidates.length === 0) {
+        candidates.push((sx + tx) / 2);
+        for (let k = 1; k <= TRACKS; k += 1) candidates.push(Math.max(sx, tx) + stub + k * spacing, Math.min(sx, tx) - stub - k * spacing);
+      }
+      const route = (track: number): Point[] => clean([[sx, sy], [track, sy], [track, ty], [tx, ty]]);
+      const track = choose(candidates, route, (option) => free(false, option, low, high), line);
+      take(false, track, low, high);
+      routes.set(line.id, route(track));
     }
-    points.push([tx, ty]);
-    finish(line, points);
   }
 
   return { routes, lanes };

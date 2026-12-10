@@ -10,6 +10,7 @@ import type { NodeDefinition } from "../nodeDefinitions";
 import type { NodeGenerator } from "../nodeGeneration";
 import type { NfCoreAdapterManifest } from "../nfcoreModuleAdapters";
 import { includeFor } from "./include";
+import { runsNoTasks } from "./runsNoTasks";
 import { type NfCoreValueType, valueLiteral } from "./inputChannels";
 
 export interface NfCoreSubworkflowTake {
@@ -74,7 +75,7 @@ export const buildNfCoreSubworkflowManifest = (
   })),
   defaults: {
     label: entry.label,
-    subtitle: "nf-core subworkflow",
+    subtitle: runsNoTasks(entry.components) ? "nf-core subworkflow · runs no tasks" : "nf-core subworkflow",
     note: "Imported from nf-core catalog",
     nwaveExecutionBackend: "nf-core",
     nwaveNfCoreModuleId: entry.id,
@@ -213,7 +214,7 @@ export const createNodeDefinitionFromNfCoreSubworkflowManifest = (
     ...manifest.defaults,
     processType: manifest.processType,
     label: manifest.label,
-    subtitle: "nf-core subworkflow",
+    subtitle: runsNoTasks(manifest.components) ? "nf-core subworkflow · runs no tasks" : "nf-core subworkflow",
     inputs,
     outputs,
     nwaveExecutionBackend: "nf-core",

@@ -12,6 +12,8 @@ import type React from "react";
 import { createContext, useContext } from "react";
 import type { GroupNodeData } from "../../canvas/canvasViews";
 import { shownTitlesOf } from "../../canvas/frameTitles";
+import { GROW } from "../../canvas/metroLayout";
+import { useMetroReference } from "../../canvas/metroView";
 import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
 import { RunTasksContext } from "../../execution/RunTasksContext";
 import type { GroupFoldData } from "../../groups/folding";
@@ -24,8 +26,18 @@ import { FAR_ZOOM } from "./zoomLevel";
  * variable on the canvas: one there makes the browser restyle every node and
  * connection on each step of a zoom. Rounded: a name redraws only when its size changes.
  */
+/**
+ * The zoom a far group's name is drawn for. On a metro map (metroView.ts), the map's own: the names
+ * grow and shrink with it as part of it, and don't move about as it is zoomed. Else the canvas's, rounded.
+ */
+const titleZoom = (zoom: number, reference: number): number => {
+  if (reference > 0) return zoom <= reference * GROW ? reference : zoom / GROW;
+  return 1.3 / (Math.round((1.3 / zoom) * 10) / 10);
+};
+
 const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
-  const scale = useStore((state) => (state.transform[2] < FAR_ZOOM ? Math.round((1.3 / state.transform[2]) * 10) / 10 : 0));
+  const reference = useMetroReference();
+  const scale = useStore((state) => (state.transform[2] < FAR_ZOOM ? Math.round((1.3 / titleZoom(state.transform[2], reference)) * 100) / 100 : 0));
   // No wider than its frame, drawn larger: a name doesn't run under the next frame's.
   return scale > 0 ? { transform: `scale(${scale})`, maxWidth: width ? width / scale : undefined } : undefined;
 };
@@ -35,13 +47,15 @@ const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
  * or null when it would run over a larger group's or cover steps wherever it
  * went (index.css hides it then).
  */
-const useTitleShift = (id: string): number | null =>
-  useStore((state) => {
+const useTitleShift = (id: string): number | null => {
+  const reference = useMetroReference();
+  return useStore((state) => {
     const zoom = state.transform[2];
     if (zoom >= FAR_ZOOM) return 0;
-    // As the name is drawn: at its rounded scale.
-    return shownTitlesOf(state.nodeLookup, 1.3 / (Math.round((1.3 / zoom) * 10) / 10)).get(id) ?? null;
+    // As the name is drawn: at its scale.
+    return shownTitlesOf(state.nodeLookup, titleZoom(zoom, reference)).get(id) ?? null;
   });
+};
 
 export interface GroupActions {
   rename: (group: string) => void;
