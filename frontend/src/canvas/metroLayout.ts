@@ -35,7 +35,18 @@ export interface MetroLayout {
 /** How large lines, stations and names are drawn at a zoom: as the map until GROW times its size. */
 export const sizeAt = (layout: Pick<MetroLayout, "reference">, zoom: number): number => Math.min(zoom / layout.reference, GROW);
 
-/** The zoom a map of the scene is laid out for: the one the whole workflow fits a view of this size at. */
+/**
+ * The room a view fitted to the whole workflow leaves around it, as a part of its width and
+ * height: on the map, the names of the stations at its edges are beside them, and names and
+ * group names run to the right, so more on the right.
+ */
+export const FIT_LEFT = 0.1;
+export const FIT_RIGHT = 0.16;
+export const FIT_ENDS = 0.05;
+/** As React Flow's fitView takes it. */
+export const FIT_PADDING = { left: `${FIT_LEFT * 100}%`, right: `${FIT_RIGHT * 100}%`, y: `${FIT_ENDS * 100}%` } as const;
+
+/** The zoom a map of the scene is laid out for: the one the whole workflow fits a view of this size at (FIT_PADDING). */
 export const referenceZoom = (scene: MetroScene, width: number, height: number, most: number): number => {
   let left = Number.POSITIVE_INFINITY;
   let top = Number.POSITIVE_INFINITY;
@@ -48,7 +59,7 @@ export const referenceZoom = (scene: MetroScene, width: number, height: number, 
     bottom = Math.max(bottom, station.y + station.height / 2);
   }
   if (!Number.isFinite(left) || width <= 0 || height <= 0) return most;
-  const fit = 0.9 * Math.min(width / Math.max(1, right - left), height / Math.max(1, bottom - top));
+  const fit = Math.min((width * (1 - FIT_LEFT - FIT_RIGHT)) / Math.max(1, right - left), (height * (1 - 2 * FIT_ENDS)) / Math.max(1, bottom - top));
   return Math.max(0.002, Math.min(most, fit));
 };
 

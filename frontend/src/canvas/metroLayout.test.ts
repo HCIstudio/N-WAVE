@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROW, layoutMetro, referenceZoom, sizeAt, stationRoom } from "./metroLayout";
+import { FIT_ENDS, FIT_LEFT, FIT_RIGHT, GROW, layoutMetro, referenceZoom, sizeAt, stationRoom } from "./metroLayout";
 import { metroScene, type SceneNode } from "./metroMap";
 
 const step = (id: string, x: number, y: number): SceneNode => ({ id, type: "process", x, y, width: 200, height: 80, data: { label: id } });
@@ -46,5 +46,11 @@ describe("metro layout", () => {
     expect(room.get("c")).toBe(1000 - 30 - 20);
     // Laid out, each station's room is there for the painter.
     expect(layoutMetro(close, 0.05, measure).room.get("a")).toBe(250);
+  });
+
+  it("is laid out for a view with room for the names at its edges, as the canvas fits it", () => {
+    // The stations span 1400 × 480 (each 200 × 80 around its middle).
+    expect(referenceZoom(scene, 1000, 10000, 1) * 1400).toBeCloseTo(1000 * (1 - FIT_LEFT - FIT_RIGHT));
+    expect(referenceZoom(scene, 100000, 400, 1) * 480).toBeCloseTo(400 * (1 - 2 * FIT_ENDS));
   });
 });

@@ -12,6 +12,14 @@ describe("group names zoomed far out", () => {
     expect(far.width).toBeCloseTo(near.width * 3);
   });
 
+  it("take the room the canvas draws them in: name, count of steps and a badge of problems", () => {
+    // Measured on the canvas at its own scale: "Prepare Genome", 27 steps and a badge, 370 px.
+    const box = titleBox({ title: "Prepare Genome", x: 0, y: 0, steps: 27 }, 1);
+    expect(box.width).toBeGreaterThan(360);
+    expect(box.width).toBeLessThan(420);
+    expect(titleBox({ title: "Prepare Genome", x: 0, y: 0, steps: 127 }, 1).width).toBeGreaterThan(box.width);
+  });
+
   it("show all names that fit", () => {
     expect([...shownTitles([frame("QC", 0, 0), frame("ALIGN", 0, 5000)], 0.2).keys()]).toEqual(["QC", "ALIGN"]);
   });

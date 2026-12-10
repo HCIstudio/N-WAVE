@@ -6,7 +6,6 @@ import {
   BackgroundVariant,
   ConnectionMode,
   useNodesInitialized,
-  useReactFlow,
   useOnViewportChange,
   useStore,
 } from "@xyflow/react";
@@ -96,25 +95,26 @@ interface CanvasProps {
 const MEASURED = { includeHiddenNodes: true };
 const useFitViewWhenMeasured = () => {
   const nodesInitialized = useNodesInitialized(MEASURED);
-  const { fitView } = useReactFlow();
+  const fitWhole = useFitWhole();
   const fitted = useRef(false);
   useEffect(() => {
     if (!nodesInitialized || fitted.current) return;
     fitted.current = true;
-    void fitView();
-  }, [nodesInitialized, fitView]);
+    void fitWhole();
+  }, [nodesInitialized, fitWhole]);
   // A large workflow draws only the nodes in view (onlyRenderVisibleElements): where none is in the
   // first view, none is measured. Fitted by where they are, they come into view and are measured.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (fitted.current) return;
       fitted.current = true;
-      void fitView();
+      void fitWhole();
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [fitView]);
+  }, [fitWhole]);
 };
 
+import { useFitWhole } from "./useFitWhole";
 import { FAR_ZOOM } from "./zoomLevel";
 import MetroLayer from "./MetroLayer";
 
