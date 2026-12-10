@@ -69,7 +69,7 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
   const lineWidth = LINE * size;
   const radius = RADIUS * size;
 
-  // The lines: transfers and long ones first, under the groups' own; those of a hovered station or selected path last, over all.
+  // The lines: broadcasts and transfers first, under the groups' own; those of a hovered station or selected path last, over all.
   const routes: Array<{ path: Path2D; color: string; dim: boolean; code: boolean; faint: number; lit: boolean; flowing: boolean }> = [];
   for (const line of scene.lines) {
     const points = (layout.routes.get(line.id) ?? []).map(screen);
@@ -85,10 +85,11 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
       color: line.color,
       dim: line.dim && !touched,
       code: line.code,
-      // Long lines and transfers: thinner and fainter, so the groups' own lines read first.
-      faint: lit ? 0 : line.distant ? 2 : line.transfer ? 1 : 0,
+      // Lines out of a station feeding many or into one gathering from many: thin and faint, so the
+      // lines data flows along from step to step read first. Between groups, far or made in code: thinner.
+      faint: lit ? 0 : line.broadcast ? 2 : line.transfer || line.code || line.distant ? 1 : 0,
       lit: touched,
-      flowing: !style.still && !line.code && !(line.dim && !touched) && (lit || running || (!large && !line.transfer && !line.distant)),
+      flowing: !style.still && !line.code && !(line.dim && !touched) && (lit || running || (!large && !line.transfer && !line.broadcast)),
     });
   }
   paint.lineCap = "round";
@@ -97,7 +98,7 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
   const longLines = routes.filter((route) => route.faint === 2).length;
   const longAlpha = Math.max(0.1, Math.min(0.3, 0.3 * Math.sqrt(60 / Math.max(1, longLines))));
   for (const route of [...routes].sort((left, right) => right.faint - left.faint || Number(left.lit) - Number(right.lit))) {
-    paint.globalAlpha = route.dim ? 0.1 : route.faint === 2 ? longAlpha : route.faint === 1 ? 0.4 : 0.95;
+    paint.globalAlpha = route.dim ? 0.1 : route.faint === 2 ? longAlpha : route.faint === 1 ? 0.6 : 0.95;
     paint.strokeStyle = route.color;
     paint.lineWidth = route.code || route.faint ? Math.max(1, lineWidth / 2.5) : lineWidth;
     paint.setLineDash(route.code ? [6 * size, 5 * size] : []);

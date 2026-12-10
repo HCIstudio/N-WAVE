@@ -43,8 +43,14 @@ export interface MetroLine {
   code: boolean;
   /** Between two groups (or a group and the workflow's own steps): a transfer, drawn thin. */
   transfer: boolean;
-  /** Between steps far apart (canvasViews.ts, markDistant): drawn thin too. */
+  /** Between steps far apart (canvasViews.ts, markDistant). */
   distant: boolean;
+  /**
+   * Out of a station that feeds many, or into one that gathers from many (a
+   * prepared reference read by most steps, reports into MultiQC): drawn faint,
+   * so the lines data flows along from step to step read first.
+   */
+  broadcast: boolean;
   dim: boolean;
 }
 
@@ -52,6 +58,9 @@ export interface MetroScene {
   stations: Map<string, Station>;
   lines: MetroLine[];
 }
+
+/** A station with lines to (or from) more stations than this broadcasts (MetroLine.broadcast). */
+const BROADCAST = 4;
 
 /** The lines of the workflow's own steps (in no group). */
 export const NO_GROUP_COLOR = "#94a3b8";
@@ -141,7 +150,7 @@ export const metroScene = (nodes: SceneNode[], edges: SceneEdge[]): MetroScene =
     const color = code ? CODE_COLOR : (from.color ?? to.color ?? NO_GROUP_COLOR);
     // Through a junction, a connection through code: thin, as between groups.
     const transfer = from.color !== to.color || Boolean(from.junction || to.junction);
-    byPair.set(pair, { id, from: from.id, to: to.id, color, code, transfer, distant, dim });
+    byPair.set(pair, { id, from: from.id, to: to.id, color, code, transfer, distant, dim, broadcast: false });
     from.degree += 1;
     to.degree += 1;
     for (const end of [from.id, to.id]) colorsAt.set(end, (colorsAt.get(end) ?? new Set()).add(color));
@@ -162,6 +171,14 @@ export const metroScene = (nodes: SceneNode[], edges: SceneEdge[]): MetroScene =
     add(`${edge.id}|out`, junction, to, code, distant, dim);
   }
   const lines = [...byPair.values()];
+  const outs = new Map<string, number>();
+  const ins = new Map<string, number>();
+  for (const line of lines) {
+    outs.set(line.from, (outs.get(line.from) ?? 0) + 1);
+    ins.set(line.to, (ins.get(line.to) ?? 0) + 1);
+  }
+  // A group's own line, step to step, is never faded: only between groups (or through code) or far.
+  for (const line of lines) line.broadcast = (line.transfer || line.distant) && ((outs.get(line.from) ?? 0) > BROADCAST || (ins.get(line.to) ?? 0) > BROADCAST);
   for (const junction of junctions.stations) junction.dim = lines.every((line) => (line.from !== junction.id && line.to !== junction.id) || line.dim);
   for (const [id, colors] of colorsAt) {
     const station = stations.get(id);
