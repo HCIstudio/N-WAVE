@@ -7,9 +7,11 @@ writes the Nextflow script from it. What each node does is in the
 On the home page:
 
 - **New Workflow** offers an **Empty workflow**, the **QC of FASTQ files** template (FastQC on
-  two test samples and a MultiQC report), or an editable copy of a built-in demo.
+  two test samples and a MultiQC report), or an editable copy of a built-in demo. **Import
+  Workflow…** at its top opens the import instead.
 - **Import Workflow** reads a Nextflow script (`.nf`, pasted or from a file), a project zip or
-  a project folder and draws it on the canvas; warnings show above the canvas
+  a project folder and draws it on the canvas; what it couldn't import as written is listed
+  under **Import notes** in the workflow check
   ([Importing workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows)).
 - On a workflow card: **Edit** (name and description), **Duplicate** and **Delete**.
 
@@ -57,12 +59,71 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   Clear the selection (click the empty canvas) to see everything again. While a run goes,
   nothing is dimmed, so its colors show. It can be switched off for everyone in
   [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features).
-- **Fit view** (the first button at the bottom left) zooms to fit the whole workflow; the
+- **Fit view** (the first button at the bottom left) zooms to fit the whole workflow (where that
+  shows the metro map, with room at its sides for the names at its edges, more on the right,
+  where names run); the
   buttons next to it zoom in and out. A workflow opens fitted.
-- **Far out**, as when a large workflow is seen whole, its steps are plain blocks (steps
-  bright, channel code dim) and each group's name stays readable: click a name to zoom to the
-  group. A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name
-  on it.
+- **Far out**, as when a large workflow is seen whole, the workflow is drawn as a **metro
+  map**: each step is a station, each group a line in its color, and the connections run level,
+  upright or at 45°. Lines into one step run **side by side** into it, ordered by where they come
+  from, so none crosses another there, and the station is as tall as the lines meeting at it;
+  lines out of a step leave it the same way. On their way, two lines never run over each other or
+  through a station they don't stop at: no part of a line, level, upright or slanted, passes a
+  station it isn't connected to. Where a group's line meets another color, the station is drawn
+  white, as an interchange; connections between groups are thin.
+  - The map is **one view**: it is laid out once, for the zoom the whole workflow fits at, and
+    zooming in or out only makes it larger or smaller (its lines, stations and names grow up to
+    1.6 times their size, then keep it). Nothing moves or is drawn again differently as you zoom,
+    except that stations of steps close together on the canvas are drawn smaller, so they don't
+    cover each other, and grow to their full size as zooming in makes room.
+  - **Every connection is drawn.** Connections between groups, through channel code or between
+    steps far apart are thin. Those out of a step that feeds more than four others, or into one
+    that gathers from more than four (a reference read by many steps, a report collecting from
+    all), are also faint, fainter the more there are, so the lines data flows along from step to
+    step read first; a group's own lines are never faint. Hover a station, or select
+    a step, and its connections are drawn in full on top. Two steps have one line between them,
+    however many channels connect them.
+  - **Junctions.** With channel code hidden, data that goes from several steps through the same
+    channel code to several other steps (a pipeline's prepared references, read by most of its
+    steps) meets at a **junction**: a small dot just right of the steps it comes from (never past
+    the middle of the steps it reaches), one thin line in from each of them and one out to each
+    step it reaches, instead of a line from every step to every other. A junction's lines share
+    a few tracks, as trunks, and branch off near their steps. Hover a junction to see the code's name and light up its lines. Channel code is a small amber station, an
+  [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
+  diamond. Small dashes move along the lines, from each step to the next, as data flows (in a
+  very large workflow only along a selected or hovered station's lines and into and out of
+  running steps; not with reduced motion).
+  - The names that fit are drawn beside their stations, the most connected first, never over a
+    station and off the lines where there is room; hover a station to see its name.
+  - A small banner at the top says that the view is a simplified overview. Into and out of the
+    map, the map and the steps fade into each other, so it is clear the view changes.
+  - **Export → Diagram → Metro map** saves the map as a PNG, with the groups' frames and names
+    ([Exporting](https://github.com/HCIstudio/N-WAVE/wiki/Exporting-Projects)).
+  - An nf-core subworkflow that **runs no tasks** (such as the template's `UTILS_NFCORE_PIPELINE`
+    or `UTILS_NFVALIDATION_PLUGIN`, which check the parameters, print the help and a summary and
+    check the Nextflow version) is a small dim station without a name, as channel code is; its
+    step says "runs no tasks", and its panel explains why it has nothing inside.
+  - Click a station to select its step (its [path](#finding-your-way-on-a-large-canvas) lights
+    up); double-click it to zoom to the step. Drag anywhere else to pan.
+  - During and after a run, each station shows its step's state: amber while running, green
+    when done, red when failed. A step with an error from the
+    [workflow check](#the-workflow-check) has a red ring.
+  - Each group's name is on one line above its frame: click it to zoom to the group. Where it
+    would cover a step, it moves along the frame's top; where it would still cover one, or run
+    over a larger group's name, it is left out until you zoom in closer. On the metro map this is
+    worked out once, as the map is laid out: a name left out stays out until the steps are drawn,
+    so it never comes back over a station's name.
+  - A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name on it,
+    the lines ending at its sides.
+  - Switched off in [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features),
+    steps far out are plain blocks (steps bright, channel code dim) and connections thin lines.
+- **Large workflows** (more than 150 nodes) keep only what is in view in the page, and while
+  the view moves, dashed lines are drawn solid: zooming and panning stay smooth.
+- **Long connections**, between steps far apart (an index prepared at the start and used near
+  the end), are faint, so the lines between neighboring steps read first. On a selected step's
+  path, or with the mouse on them, they are drawn in full.
+- **Many lines into one input** (MultiQC collecting reports, with channel code hidden) run side by
+  side before the step, ordered by where they come from, and only then into the input.
 - **Minimap**: a small map of the whole canvas sits at the bottom left, above the zoom
   buttons, colored like the legend, each group in its color. During and after a run
   it colors the steps by what they did: running, done, failed, reused from the cache, or not run
@@ -87,11 +148,16 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 ### Hiding channel code
 
 Channel code (the nodes that reshape channels between steps: `map`, `mix`, `join`,
-`Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. **Channel code:
-shown**, at the top left of the canvas, hides it, to see how the tools connect:
+`Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. The **Channel
+code** switch, at the top left of the canvas, hides it when switched off, to see how the tools
+connect. A workflow with more than 60 steps opens with it off; the switch is remembered per
+workflow.
 
 - Hidden, the canvas draws the steps only. A step whose data reaches another through channel
   code is connected to it straight, by a grey dotted line **through channel code**.
+- A step that reads from six or more steps this way (a MultiQC report, for one) gets their lines
+  as one bundle: they meet just before it and spread to its inputs from there, drawn faint.
+  Hovering a line, or selecting a step on its path, draws it in full.
 - Click such a line to list the channel code it goes through, in order; **Show channel code**
   shows it again and goes to the first of it. A problem on hidden channel code, or **Zoom to
   the failing step**, shows it again too.
@@ -124,8 +190,21 @@ browser demo they are greyed out and say so.
 node's output that the canvas doesn't connect to it, for example an imported
 `if (params.trim) { TRIM(ch_reads) }`. N-WAVE finds these in the code it writes for the
 canvas, draws them dashed, and says so in the workflow check (a warning on the node whose code
-makes them). They work without a server, in the browser demo too, and follow the
+makes them). What the canvas already shows another way isn't one: channel code that N-WAVE
+writes into the step it feeds, the line that joins a channel set in an if/else's arms, a named
+argument (`sort: true`), a closure's parameters and a Nextflow function such as `file()`. They work without a server, in the browser demo too, and follow the
 **Connection hints** switch (Global Settings → Features).
+
+Channel code that nothing connects to says why under its name:
+
+- **Makes no channel: runs on its own**: code that only does something, such as a check of the
+  parameters, a log message or an `onError` handler. Imported, it is named by its first comment,
+  else by what it calls (`validateInputParameters()`).
+- **Nothing reads this channel**: a channel no step or code reads. In an imported pipeline this
+  is often a start value (`ch_logs = channel.empty()`) that every branch sets again before it is
+  read.
+- **Read in the settings of …**: a value a step's setting reads by name, written as code
+  (`pre_help_text` for a help message): the setting, not a connection, reads it.
 
 ## Groups of steps
 
@@ -164,7 +243,8 @@ never the code, and it is saved with the workflow.
   the steps outside read from it. Its connections are combined: one per input or output, however
   many steps inside use it. Drag the folded node to move all its steps.
 - It sums up its steps: how many, what the last run did in them (running, failed, done), and
-  how many errors and warnings the workflow check found on them.
+  how many errors and warnings the workflow check found on them. Click those counts to open the
+  check at the group's findings; a group's frame shows them next to its name too.
 - **Step in** (or a double-click on the folded node) shows only the group's steps, with a
   breadcrumb at the top left and, faded, the nodes outside the group that they connect to.
   Edit them as anywhere else: settings, connections, adding steps (a step added while stepped
@@ -239,6 +319,18 @@ carries a red (problem) or yellow (warning) mark.
   server allows.
 
 **Check again** asks the server again, for example after starting Docker.
+
+A large workflow can have many findings, often the same kind on different steps. Above five,
+the list comes in sections, each with its number of errors and warnings; click one to see its
+findings:
+
+- **By kind**: "Inputs to connect", "Not connected", "Connections made in code", and so on.
+- **By group**: the findings on each group's steps (its subworkflow), then those on steps in
+  no group or about the whole workflow.
+
+Each group's frame and folded node shows how many errors and warnings its steps have; a click
+on them opens the check at that group. What an import couldn't do as written is listed under
+**Import notes**.
 
 ## Undo, copy and paste, shortcuts
 

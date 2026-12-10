@@ -9,9 +9,9 @@ test.describe("diagrams", () => {
     const exportButton = page.getByRole("button", { name: "Export", exact: true });
     const dialog = page.getByRole("dialog", { name: "Export workflow" });
 
-    // Before an analysis, only the editor's canvas (a single choice: no list).
+    // Before an analysis, the editor's canvas and its metro map (a picture only).
     await exportButton.click();
-    await expect(dialog.getByLabel("Of")).toHaveCount(0);
+    await expect(dialog.getByLabel("Of").locator("option")).toHaveText(["Editor: the canvas as drawn", "Metro map: the simplified overview"]);
     let download = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "Download diagram as SVG" }).click();
     const svg = await download;
@@ -27,6 +27,15 @@ test.describe("diagrams", () => {
     const png = await readFile(await (await download).path());
     expect(png.subarray(1, 4).toString()).toBe("PNG");
 
+    await exportButton.click();
+    await dialog.getByLabel("Of").selectOption({ label: "Metro map: the simplified overview" });
+    await expect(dialog.getByRole("button", { name: /Download diagram as/ })).toHaveText(["PNG"]);
+    download = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Download diagram as PNG" }).click();
+    const metro = await download;
+    expect(metro.suggestedFilename()).toBe("Demo_1_-_Text_basics.metro.png");
+    expect((await readFile(await metro.path())).subarray(1, 4).toString()).toBe("PNG");
+
     // The demo's recorded analysis: the graphs of its code too.
     await page.getByRole("button", { name: "Analyse the workflow" }).click();
     const analysis = page.getByRole("dialog", { name: /Analysis of/ });
@@ -35,6 +44,7 @@ test.describe("diagrams", () => {
     await exportButton.click();
     await expect(dialog.getByLabel("Of").locator("option")).toHaveText([
       "Editor: the canvas as drawn",
+      "Metro map: the simplified overview",
       "Specification graph: every process, operation and channel",
       "Process dependency graph: which process depends on which",
     ]);

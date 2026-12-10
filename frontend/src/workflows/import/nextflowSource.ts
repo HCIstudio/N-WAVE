@@ -395,6 +395,8 @@ export interface Statement {
   blankBefore?: boolean;
   /** Comments right before it. */
   comments: string[];
+  /** A channel collected a line at a time, written as this one statement (collectors.ts). */
+  collects?: string;
 }
 
 /**

@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
+import catalog from "../../registry/nfcore/catalog.json";
+import { registerDynamicNodeDefinitions } from "../../registry/nodeDefinitions";
+import { importNextflowScript } from "./importScript";
+
+const script = (skip: string, before = "") => `include { FAA_SEQFU_SEQKIT } from './subworkflows/nf-core/faa_seqfu_seqkit/main'
+
+params.fasta = 'proteins.faa'
+params.skip_qc = false
+
+workflow {
+    ch_fasta = channel.fromPath(params.fasta).map { f -> [[id: f.baseName], f] }
+${before}    FAA_SEQFU_SEQKIT(ch_fasta, ${skip})
+}
+`;
+
+const roundTrip = (skip: string, before = "") => {
+  const imported = importNextflowScript(script(skip, before), { catalog: catalog as never });
+  registerDynamicNodeDefinitions(imported.definitions);
+  const step = imported.nodes.find((node) => node.data.label === "FAA_SEQFU_SEQKIT");
+  return { step, written: generateNextflowScript(imported.nodes, imported.edges, "wf", "results") };
+};
+
+describe("an nf-core subworkflow's value set by code", () => {
+  it("is written back as the code, not as its type's value", () => {
+    const { step, written } = roundTrip("params.skip_qc || !params.fasta");
+    expect(step?.data.nfcoreExpressions).toEqual(["skip_preprocessing"]);
+    expect(written).toMatch(/FAA_SEQFU_SEQKIT\(.*, params\.skip_qc \|\| !params\.fasta\)/);
+  });
+
+  it("reads a variable of the workflow when one node makes it", () => {
+    const { step, written } = roundTrip("skip_it", "    skip_it = params.skip_qc && params.fasta\n");
+    expect(step?.data.nfcoreExpressions).toEqual(["skip_preprocessing"]);
+    expect(written).toMatch(/FAA_SEQFU_SEQKIT\(.*, skip_it\)/);
+  });
+
+  it("reads a variable the workflow's code declares with def", () => {
+    const { step, written } = roundTrip("skip_it", "    println 'checking'\n    def Boolean skip_it = params.skip_qc\n");
+    expect(step?.data.nfcoreExpressions).toEqual(["skip_preprocessing"]);
+    expect(written).toMatch(/FAA_SEQFU_SEQKIT\(.*, skip_it\)/);
+  });
+
+  it("stays a setting when it reads a variable the workflow doesn't make (nothing undefined is written)", () => {
+    const { step, written } = roundTrip("nowhere_defined");
+    expect(step?.data.nfcoreExpressions).toBeUndefined();
+    expect(written).not.toMatch(/FAA_SEQFU_SEQKIT\(.*, nowhere_defined\)/);
+  });
+
+  it("is a value again when written as one", () => {
+    const { step, written } = roundTrip("true");
+    expect(step?.data.nfcoreExpressions).toBeUndefined();
+    expect(written).toMatch(/FAA_SEQFU_SEQKIT\(.*, true\)/);
+  });
+});
+
+describe("an nf-core module's value given as a channel", () => {
+  const macs = (setGsize: string) => `include { MACS3_CALLPEAK } from './modules/nf-core/macs3/callpeak/main'
+
+params.bams = 'bams.csv'
+params.gsize = ''
+
+process GSIZE {
+    output:
+    stdout
+    script:
+    "echo 2.7e9"
+}
+
+workflow {
+    ch_bams = channel.fromPath(params.bams).map { f -> [[id: f.baseName], f, []] }
+${setGsize}
+    MACS3_CALLPEAK(ch_bams, ch_gsize)
+}
+`;
+  const imported = (setGsize: string) => {
+    const result = importNextflowScript(macs(setGsize), { catalog: catalog as never });
+    registerDynamicNodeDefinitions(result.definitions);
+    const step = result.nodes.find((node) => node.data.label === "MACS3_CALLPEAK");
+    return { ...result, step, written: generateNextflowScript(result.nodes, result.edges, "wf", "results") };
+  };
+
+  it("is connected when an if/else sets it from several places: the step reads either", () => {
+    const { step, edges, written } = imported(
+      ["    ch_gsize = channel.value(params.gsize)", "    if (!params.gsize) {", "        GSIZE()", "        ch_gsize = GSIZE.out", "    }"].join("\n"),
+    );
+    expect(edges.some((edge) => edge.target === step?.id && edge.targetHandle === "macs3_gsize")).toBe(true);
+    expect(step?.data.inputs?.map((input) => input.name)).toContain("macs3_gsize");
+    expect(written).not.toContain("'ch_gsize'");
+    expect(written).toMatch(/MACS3_CALLPEAK\([^,]+, (ch_gsize\w*)\)/);
+  });
+
+  it("stays a setting, with a note, when the channel was changed on its way (`.collect()`)", () => {
+    const { step, edges, warnings } = imported(
+      ["    ch_gsize = channel.value(params.gsize)", "    if (!params.gsize) {", "        GSIZE()", "        ch_gsize = GSIZE.out.mix(ch_bams).collect()", "    }"].join("\n"),
+    );
+    expect(edges.some((edge) => edge.target === step?.id && edge.targetHandle === "macs3_gsize")).toBe(false);
+    expect(warnings.some((warning) => warning.includes("MACS3_CALLPEAK's setting macs3_gsize"))).toBe(true);
+  });
+});

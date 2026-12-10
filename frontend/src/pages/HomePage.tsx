@@ -768,6 +768,15 @@ const HomePage: React.FC = () => {
           highlightKey={homeTutorialStep === CHOOSE_DEMO_STEP ? `copy:${DEMO_WORKFLOW_ID}` : undefined}
           demos={builtinWorkflows}
           onChoose={handleNewWorkflow}
+          // Not while the course asks for Demo 1.
+          onImport={
+            homeTutorialStep === CHOOSE_DEMO_STEP
+              ? undefined
+              : () => {
+                  setIsNewWorkflowOpen(false);
+                  setIsImportModalOpen(true);
+                }
+          }
           pendingKey={
             pendingAction?.startsWith("create:")
               ? pendingAction.slice("create:".length)

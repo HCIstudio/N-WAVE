@@ -20,7 +20,7 @@ describe("autoLayout", () => {
     const nodes = [node("a"), node("b"), node("c"), node("n", "note")];
     autoLayout(nodes, [link("a", "b"), link("a", "c")]);
     const [a, b, c, note] = nodes;
-    expect(a.position).toEqual({ x: 0, y: 0 });
+    expect(a.position.x).toBe(0);
     expect(b.position.x).toBeGreaterThan(a.position.x + estimatedSize(a).width);
     expect(c.position.x).toBe(b.position.x);
     expect(c.position.y).toBeGreaterThanOrEqual(b.position.y + estimatedSize(b).height);
@@ -66,15 +66,100 @@ describe("autoLayout", () => {
     expect(out.position.x).toBeGreaterThan(Math.max(a.x + a.width, nodes[2].position.x));
   });
 
-  it("goes on in another column where one would be much taller than the layout is wide", () => {
+  it("stacks steps nothing connects in one column, without overlaps", () => {
     const nodes = Array.from({ length: 60 }, (_, index) => node(`n${index}`));
     autoLayout(nodes, []);
-    const columns = new Set(nodes.map((entry) => entry.position.x));
-    expect(columns.size).toBeGreaterThan(1);
+    expect(new Set(nodes.map((entry) => entry.position.x)).size).toBe(1);
     const boxes = nodes.map(box);
     for (let i = 0; i < boxes.length; i += 1) {
       for (let j = i + 1; j < boxes.length; j += 1) expect(overlap(boxes[i], boxes[j])).toBe(false);
     }
+  });
+
+  it("puts an input just before the step that reads it, not in the first column", () => {
+    // a → b → c → d, and an input read only by d.
+    const nodes = [node("a"), node("b"), node("c"), node("d"), node("input")];
+    autoLayout(nodes, [link("a", "b"), link("b", "c"), link("c", "d"), link("input", "d")]);
+    const [, , c, d, input] = nodes;
+    expect(input.position.x).toBe(c.position.x);
+    expect(input.position.x).toBeLessThan(d.position.x);
+  });
+
+  it("doesn't leave the width of a column's widest node as a gap after the narrow ones", () => {
+    // wide → after, and narrow → next: next sits right after narrow, not after wide's width.
+    const wide = node("wide", "operator", 0, 0, { subtitle: "x".repeat(150) });
+    const nodes = [wide, node("after"), node("narrow"), node("before"), node("next")];
+    autoLayout(nodes, [link("wide", "after"), link("before", "narrow"), link("narrow", "next")]);
+    const narrow = box(nodes[2]);
+    const next = box(nodes[4]);
+    expect(next.x).toBeLessThan(box(wide).x + box(wide).width);
+    expect(next.x).toBeGreaterThanOrEqual(narrow.x + narrow.width);
+  });
+
+  it("sizes a node by its longest line of text, and a branch by its conditions", () => {
+    expect(estimatedSize(node("op", "operator", 0, 0, { subtitle: "channel.from → map → ".repeat(4) })).width).toBeGreaterThan(400);
+    const short = estimatedSize(node("if", "branch", 0, 0, { conditions: ["a"] }));
+    const long = estimatedSize(node("if", "branch", 0, 0, { conditions: ["params.a && params.b ".repeat(6)] }));
+    expect(short.width).toBe(256);
+    expect(long.height).toBeGreaterThan(short.height);
+  });
+
+  it("lays a long pipeline out in one line, left to right, each step level with the one before", () => {
+    // A chain of 40 steps, each with an input of its own.
+    const nodes: Node[] = [];
+    const edges: Edge[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      nodes.push(node(`s${index}`), node(`in${index}`, "operator", 0, 0, { subtitle: "channel.fromPath(params.input)" }));
+      edges.push(link(`in${index}`, `s${index}`));
+      if (index > 0) edges.push(link(`s${index - 1}`, `s${index}`));
+    }
+    autoLayout(nodes, edges);
+    const boxes = nodes.map(box);
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) expect(overlap(boxes[i], boxes[j]), `${nodes[i].id} ${nodes[j].id}`).toBe(false);
+    }
+    // Every connection runs to the right; the chain is one straight line.
+    const at = new Map(nodes.map((entry) => [entry.id, box(entry)]));
+    for (const edge of edges) {
+      const from = at.get(edge.source) as ReturnType<typeof box>;
+      expect((at.get(edge.target) as ReturnType<typeof box>).x).toBeGreaterThan(from.x + from.width);
+    }
+    const steps = nodes.filter((entry) => entry.id.startsWith("s"));
+    expect(new Set(steps.map((entry) => entry.position.y)).size).toBe(1);
+  });
+
+  it("puts a step level with what it connects to where there is room", () => {
+    // a feeds b and c; c's own chain c → d stays level with c.
+    const nodes = [node("a"), node("b"), node("c"), node("d")];
+    autoLayout(nodes, [link("a", "b"), link("a", "c"), link("c", "d")]);
+    const [a, b, c, d] = nodes;
+    // a between the two it feeds, d level with c.
+    expect(c.position.y).toBeGreaterThan(b.position.y);
+    expect(a.position.y).toBeGreaterThan(b.position.y);
+    expect(a.position.y).toBeLessThan(c.position.y);
+    expect(d.position.y).toBe(c.position.y);
+  });
+
+  it("puts nodes nothing connects in rows below the line, not in its first column", () => {
+    const nodes = [node("a"), node("b"), node("loose", "channelOperator")];
+    autoLayout(nodes, [link("a", "b")]);
+    const [a, b, loose] = nodes;
+    expect(loose.position.y).toBeGreaterThanOrEqual(Math.max(a.position.y + estimatedSize(a).height, b.position.y + estimatedSize(b).height));
+  });
+
+  it("where data leaves a group and comes back, keeps the group after what it reads first", () => {
+    // in → G.a → out → G.b: the group G can't be both before and after out; it goes after in, before the end.
+    const nodes = [
+      node("in"),
+      node("ga", "process", 0, 0, { group: "G" }),
+      node("out"),
+      node("gb", "process", 0, 0, { group: "G" }),
+      node("end"),
+    ];
+    autoLayout(nodes, [link("in", "ga"), link("ga", "out"), link("out", "gb"), link("gb", "end")]);
+    const [input, ga, , , end] = nodes;
+    expect(ga.position.x).toBeGreaterThan(input.position.x);
+    expect(end.position.x).toBeGreaterThan(ga.position.x);
   });
 
   it("keeps placed nodes and doesn't put others on them", () => {

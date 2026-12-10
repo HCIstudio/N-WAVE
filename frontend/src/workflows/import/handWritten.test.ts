@@ -143,3 +143,12 @@ describe("expandPipe", () => {
     expect(expand("ch | (A & B)")).toBeNull();
   });
 });
+
+describe("closures an arm defines and reads later in the arm", () => {
+  it("keep their names, so the code that reads them finds them", () => {
+    const { script } = roundTrip(scripts["./fixtures/closure-in-if-arm.nf"]);
+    const read = script.match(/\.map\((\w+)\)/)?.[1];
+    expect(read).toBeDefined();
+    expect(script).toContain(`def ${read} = {`);
+  });
+});

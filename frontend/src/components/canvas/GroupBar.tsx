@@ -1,6 +1,6 @@
 // Top left of the canvas: find a step (#316); fold or unfold all groups
-// (#313), or, stepped into one, the way back out; and channel code shown or
-// hidden (#315).
+// (#313), or, stepped into one, the way back out; and the channel code switch,
+// shown or hidden (#315).
 
 import { ArrowUpFromDot, ChevronRight, Code, FoldVertical, UnfoldVertical } from "lucide-react";
 import type React from "react";
@@ -26,21 +26,27 @@ const BAR =
   "absolute left-3 top-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-md border border-panel-border bg-panel-background px-2 py-1 text-sm text-text shadow-sm";
 const BUTTON = "flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-text hover:bg-accent";
 
-/** "Channel code: shown / hidden". */
+/** "Channel code" on or off: a switch, on while the channel code is shown. */
 const ChannelCodeToggle: React.FC<{ hidden: boolean; onToggle: () => void }> = ({ hidden, onToggle }) => (
   <button
     type="button"
+    role="switch"
+    aria-checked={!hidden}
     onClick={onToggle}
-    aria-pressed={hidden}
     className={BUTTON}
     title={
       hidden
-        ? "Show the channel code between the steps"
-        : "Hide the channel code between the steps: steps connect straight, dashed, through it. The code stays the same."
+        ? "Channel code is hidden: steps connect straight, dashed, through it. Click to show it."
+        : "Channel code is shown. Click to hide it: steps then connect straight, dashed, through it. The code stays the same."
     }
   >
     <Code className="h-4 w-4" aria-hidden />
-    Channel code: {hidden ? "hidden" : "shown"}
+    Channel code
+    <span aria-hidden className={`relative h-3.5 w-6 rounded-full transition-colors ${hidden ? "bg-gray-400" : "bg-nextflow-green"}`}>
+      <span
+        className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-all ${hidden ? "left-0.5" : "left-3"}`}
+      />
+    </span>
   </button>
 );
 

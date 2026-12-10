@@ -39,11 +39,10 @@ test("hides channel code, connects the steps through it, and shows it again", as
   const before = await script(page);
 
   // Shown by default; hidden: the steps only, connected dashed through it.
-  const toggle = page.getByRole("button", { name: /^Channel code:/ });
-  await expect(toggle).toHaveText("Channel code: shown");
+  const toggle = page.getByRole("switch", { name: "Channel code" });
+  await expect(toggle).toBeChecked();
   await toggle.click();
-  await expect(toggle).toHaveText("Channel code: hidden");
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).not.toBeChecked();
   await expect(code).toBeHidden();
   await expect(trim).toBeVisible();
   const through = page.locator('g[data-derived="through"]');
@@ -52,7 +51,7 @@ test("hides channel code, connects the steps through it, and shows it again", as
 
   // Kept for the workflow.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Channel code: hidden" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Channel code" })).not.toBeChecked();
   await expect(code).toBeHidden();
 
   // The connection lists the channel code it goes through, and shows it.
@@ -68,7 +67,7 @@ test("hides channel code, connects the steps through it, and shows it again", as
   await expect(popover).toContainText("ch_trimmed");
   await popover.getByRole("button", { name: "Show channel code" }).click();
   await expect(code).toBeVisible();
-  await expect(page.getByRole("button", { name: "Channel code: shown" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Channel code" })).toBeChecked();
   expect(await script(page)).toBe(before);
 });
 
@@ -86,5 +85,5 @@ test("switched off in Global Settings, channel code is always drawn", async ({ p
   });
   await page.getByRole("button", { name: "Import", exact: true }).click();
   await expect(page.locator('.react-flow__node[data-id="n-ch_trimmed"]')).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Channel code:/ })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Channel code" })).toHaveCount(0);
 });

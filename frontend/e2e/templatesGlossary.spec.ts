@@ -44,6 +44,14 @@ test.describe("templates and glossary", () => {
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
   });
 
+  test("New Workflow offers to import a workflow too", async ({ page }) => {
+    await page.goto("./");
+    await page.getByRole("button", { name: "New Workflow" }).click();
+    await page.getByRole("dialog", { name: "Start a new workflow" }).getByRole("button", { name: "Import Workflow…" }).click();
+    await expect(page.getByRole("dialog", { name: "Start a new workflow" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Import Nextflow Workflow" })).toBeVisible();
+  });
+
   test("the Help page lists the terms, and the home page links to it", async ({ page }) => {
     await page.goto("./");
     await page.getByRole("link", { name: "Help" }).click();

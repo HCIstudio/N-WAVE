@@ -78,7 +78,9 @@ or has an issue that is explicitly moved to a later release.
       way to install N-WAVE). A finished course is marked done.
 - [ ] The basics after the nf-core course: **Import and export** (its downloads, and the
       script imported back on the home page), **Your own steps** (a custom process and a node
-      pack), **Large workflows** (in a copy of Demo 3: Fit view, Step in, a group), **Choices in
+      pack), **Large workflows** (v1.8, in a copy of Demo 3: Fit view, Find a step, a step's
+      path, Step in, a group in a chosen color, folded, channel code hidden, the check by group;
+      the card never covers the bar at the top left or the results of Find a step), **Choices in
       a workflow** (a Branch from the + menu, its condition, an aligner in each arm, the check
       error gone, the parameter switched, the `if` / `else` in the export) and **N-WAVE
       for studies** (in Global Settings: a feature switch, verbose mode, a test, the ZIP). On a
@@ -231,7 +233,8 @@ or has an issue that is explicitly moved to a later release.
 - [ ] Import of hand-written pipelines (a training example, an nf-core style pipeline with
       `if` blocks and subworkflows): a sensible canvas, kept code where N-WAVE has no node, and
       an export that passes `nextflow lint` and runs.
-- [ ] Import warnings are shown on the canvas and make sense.
+- [ ] Import notes (what was kept as code or left out) are in the workflow check, as advisory
+      warnings that don't block Run, and make sense.
 
 ## Analysis (v1.6)
 
@@ -245,6 +248,10 @@ or has an issue that is explicitly moved to a later release.
 - [ ] With no network for the containers (unplug, or a firewall): the analysis still works.
 - [ ] `NWAVE_BIOFLOW=off` and `NWAVE_LINT=off`: the panel says which tool isn't available.
 - [ ] **Canvas views**: connections made in code show as dashed lines with a warning.
+      Channel code nothing connects to says why under its name ("Makes no channel: runs on
+      its own", "Nothing reads this channel", "Read in the settings of …").
+      A large import (nf-core chipseq) zooms and pans smoothly; group names zoomed far out
+      don't run under the next group's frame.
       **Specification** and **Dependencies** show BioFlow-Insight's graphs of the code, read-only
       on blueprint paper (analysing first if needed): selecting a process shows what it depends
       on and what a change affects, subworkflows collapse to one box, the side panel's numbers
@@ -282,6 +289,75 @@ or has an issue that is explicitly moved to a later release.
 - [ ] **DAW model**: **Export** → **Download DAW model**, import the file, and get the same canvas (and the
       same file when exported again). A model written by hand with tasks that have no
       implementation opens as placeholders, and the workflow check lists them.
+
+## Large workflows (v1.8)
+
+- [ ] **nf-core pipelines as a whole project**: rnaseq, chipseq, atacseq and sarek (from their
+      release zips) import with **Group subworkflows** on and off. On, each subworkflow is a
+      group, opened unfolded with channel code hidden; off, one flat workflow. Each
+      opens in seconds, no nodes overlap, connections are short, and the export passes
+      `nextflow lint` as far as it did in v1.7. A smaller one runs on its test profile.
+      In chipseq and atacseq, MACS3/MACS2 get the genome size by a connection (not the text
+      `ch_macs_gsize`), the export writes the collated versions before the MultiQC `if`, and
+      the check lists only real code connections (chipseq: `if (make_bed)`).
+- [ ] **Folding** ([#313](https://github.com/HCIstudio/N-WAVE/issues/313)): fold and unfold a
+      group from its frame, its folded node and the bar (**Fold all groups**, **Unfold all**);
+      **Step in** shows its steps with what they connect to faded, the breadcrumb and **Step
+      out** lead back. The code doesn't change; folding is kept after a reload.
+- [ ] **Group subworkflows** ([#314](https://github.com/HCIstudio/N-WAVE/issues/314)): the
+      import option, and **Global Settings → Features → Groups and folding**: off, no frames,
+      nothing folded, the workflow laid out again; on again, the groups are back.
+- [ ] The **Channel code** switch ([#315](https://github.com/HCIstudio/N-WAVE/issues/315)):
+      hidden, the steps connect straight and dashed through it; kept per workflow; the code is
+      the same. In an imported nf-core/chipseq, the lines into MULTIQC meet just before it as
+      one faint bundle, drawn in full on hover and on MULTIQC's path.
+- [ ] **Find a step** ([#316](https://github.com/HCIstudio/N-WAVE/issues/316)): the button and
+      Ctrl+F / ⌘+F, by name, process name and group, with the keyboard and the mouse; it goes to
+      steps in folded groups and in hidden channel code.
+- [ ] **A step's path** ([#317](https://github.com/HCIstudio/N-WAVE/issues/317)): selecting a
+      step highlights what it depends on and affects and dims the rest; the empty canvas
+      clears it; nothing is dimmed during a run.
+- [ ] **Group colors** ([#318](https://github.com/HCIstudio/N-WAVE/issues/318)): chosen when
+      grouping and in the group's editor, the same on the frame, folded node, minimap and graph
+      views, kept after reload and export → import.
+- [ ] **Layout** ([#319](https://github.com/HCIstudio/N-WAVE/issues/319)): imported pipelines
+      read left to right in one line (not wrapped into rows), inputs left, outputs right, without
+      overlapping nodes, folded and unfolded; a chain of steps is a straight line; a large
+      import opens fitted, the whole pipeline in view.
+- [ ] **Collected channels** ([#320](https://github.com/HCIstudio/N-WAVE/issues/320)): a
+      `ch_versions = ch_versions.mix(...)` collected line by line (some in an `if`) imports as
+      one node, and exports to code that runs.
+- [ ] **The check by kind and group** ([#321](https://github.com/HCIstudio/N-WAVE/issues/321)):
+      with more than five findings, **By kind** and **By group** sections with counts; a group
+      with findings has a count on its frame and folded node that opens them.
+- [ ] **Metro map** ([#323](https://github.com/HCIstudio/N-WAVE/issues/323)): fit an
+      imported nf-core sarek, chipseq and rnaseq: far out, the steps are stations on lines in
+      their groups' colors, dashes flow along them, group names don't overlap, station names
+      don't overlap each other or group names. Click a station: its step is selected and its
+      path lights up; double-click: zoomed to the step; drag anywhere: the map pans smoothly.
+      During a run the stations show running, done and failed. Lines into one station run side
+      by side (the station as tall as they are), none through a station it doesn't stop at;
+      station names never cover a station, no station covers another (sarek's
+      Cram Qc No Md row and reference indexes: small, apart, full size zoomed in), group names move along their frame or wait,
+      and never cover a station's name (rnaseq: CUSTOM_GETCHROMSIZES not under Prepare Genome's);
+      Fit view shows every name at the map's edges (sarek BWAMEM2_INDEX, FILTERVARIANTTRANCHES_2;
+      rnaseq CUSTOM_DUMPSOFTWAREVERSIONS).
+      Every connection is drawn (between groups thin, into or out of a step with more than four
+      faint); sarek's calling steps (MUTECT2_PAIRED, MSISENSORPRO_MSISOMATIC) are visibly connected, and in sarek (channel code hidden) the
+      references meet at a junction right of Prepare Genome and run out of it on a few trunks,
+      no junction sits right of every step, and no bright
+      bands cross the map; hover the junction: its name and lines; zoomed in, no two station names
+      run over each other; no line passes through a station it
+      isn't connected to (chipseq: GUNZIP_FASTA to CHROMAP_INDEX not through GFFREAD). Zoom in
+      and out on the map: it only grows and shrinks, no line or name jumps. With channel code
+      shown: no spikes or odd shapes in the lines. A banner says the view is simplified; going
+      in and out of the map, it and the steps fade. Export → Diagram → Metro map: a PNG of the
+      map with group frames and names. chipseq's Pipeline Initialisation steps are dim stations,
+      "runs no tasks" on the step and in its panel. Hover MultiQC: all its inputs drawn
+      side by side into it. Zoomed in on MultiQC (channel code hidden): its many lines run
+      side by side, then into its input.
+- [ ] Each v1.8 switch in Global Settings → Features (Groups and folding, Hiding channel code,
+      Path of a selected step, Metro map zoomed out) removes what it says and brings it back.
 
 ## Global Settings and studies
 

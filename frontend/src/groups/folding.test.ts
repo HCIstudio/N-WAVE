@@ -5,7 +5,7 @@ import type { NodeData } from "../components/nodes/BaseNode";
 import { demoWorkflowSeed } from "../demo/demoWorkflow";
 import { generateNextflowScript } from "../generators/core/generateNextflowScript";
 import { CONTEXT_CLASS, foldedGroups, foldedView, foldId, foldMoveTargets, withFolded } from "./folding";
-import { withGroup, withoutGroup } from "./groups";
+import { branchGroupsOf, drawnGroupsOf, withGroup, withoutGroup } from "./groups";
 
 // Demo 1: a File Input read by two filters, one of them followed by Map; Merge, Display Output.
 const demo = (ids = ["demo-filter-barry", "demo-map-uppercase"]) => ({
@@ -126,5 +126,42 @@ describe("stepping into a group", () => {
   it("shows everything again for a group that is gone", () => {
     const { nodes, edges } = demo();
     expect(foldedView(nodes, edges, "GONE").hidden.size).toBe(0);
+  });
+});
+
+describe("a group's Branch nodes", () => {
+  const step = (id: string, data: Record<string, unknown> = {}): Node<NodeData> =>
+    ({ id, type: "process", position: { x: 0, y: 0 }, data: { label: id.toUpperCase(), ...data } }) as Node<NodeData>;
+  const branch = (id: string, data: Record<string, unknown> = {}): Node<NodeData> =>
+    ({ id, type: "branch", position: { x: 0, y: 0 }, data: { label: "If", conditions: ["params.x"], ...data } }) as Node<NodeData>;
+  const nodes = [
+    step("a", { group: "G", branch: { id: "inner", arm: "if" } }),
+    step("b", { group: "G", branch: { id: "nested", arm: "if" } }),
+    step("c", { group: "G" }),
+    step("d", { group: "H", branch: { id: "around", arm: "if" } }),
+    step("e", { branch: { id: "mixed", arm: "if" } }),
+    step("f", { group: "G", branch: { id: "mixed", arm: "else" } }),
+    branch("inner"),
+    branch("nested", { branch: { id: "inner", arm: "else" } }),
+    branch("around"),
+    branch("mixed"),
+  ];
+
+  it("are those whose steps are all some of its steps", () => {
+    expect(Object.fromEntries(branchGroupsOf(nodes))).toEqual({ inner: "G", nested: "G" });
+    expect(drawnGroupsOf(nodes).get("G")?.map((node) => node.id)).toEqual(["a", "b", "c", "f", "inner", "nested"]);
+  });
+
+  it("fold with it: hidden, and not counted as its steps", () => {
+    const view = foldedView(withFolded(nodes, true, ["G"]), []);
+    expect([...view.hidden].sort()).toEqual(["a", "b", "c", "f", "inner", "nested"]);
+    expect(view.folds[0].data.steps).toEqual(["A", "B", "C", "F"]);
+  });
+
+  it("step in with it, and move with its folded node", () => {
+    const view = foldedView(nodes, [], "G");
+    expect(view.hidden.has("inner")).toBe(false);
+    expect(view.hidden.has("around")).toBe(true);
+    expect(foldMoveTargets(nodes, "G", { x: 10, y: 10 }).map((move) => move.id)).toContain("nested");
   });
 });
