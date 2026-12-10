@@ -191,6 +191,20 @@ describe("metroScene", () => {
     expect(scene.lines.map((line) => [line.from, line.to])).toEqual([["a", "b"]]);
   });
 
+  it("fades the lines out of a step that feeds many other groups, never a group's own", () => {
+    const targets = ["t1", "t2", "t3", "t4", "t5"];
+    const scene = metroScene(
+      [frame("frame:REF", 1, ["ref", "own"]), step("ref"), step("own"), step("pair"), ...targets.map((id) => step(id))],
+      [edge("ref", "own"), ...targets.map((target) => edge("ref", target)), edge("pair", "t1")],
+    );
+    const line = (from: string, to: string) => scene.lines.find((each) => each.from === from && each.to === to);
+    // Five lines out to other groups, one more than a step feeds before it broadcasts.
+    for (const target of targets) expect(line("ref", target)?.broadcast).toBe(true);
+    // Its own group's line stays solid, and so does a line between two steps that feed one.
+    expect(line("ref", "own")?.broadcast).toBe(false);
+    expect(line("pair", "t1")?.broadcast).toBe(false);
+  });
+
   it("dims what is off a selected step's path", () => {
     const scene = metroScene([step("a", { selected: true }), step("b", { className: "path-dim" })], [{ ...edge("a", "b"), className: "path-dim" }]);
     expect(scene.stations.get("a")).toMatchObject({ selected: true, dim: false });

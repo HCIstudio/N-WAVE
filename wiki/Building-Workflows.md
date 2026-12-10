@@ -72,8 +72,11 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   - The map is **one view**: it is laid out once, for the zoom the whole workflow fits at, and
     zooming in or out only makes it larger or smaller (its lines, stations and names grow up to
     1.6 times their size, then keep it). Nothing moves or is drawn again differently as you zoom.
-  - **Every connection is drawn.** Long connections (between steps far apart) are thin and faint,
-    fainter the more there are, so the groups' own lines read first; hover a station, or select
+  - **Every connection is drawn.** Connections between groups, through channel code or between
+    steps far apart are thin. Those out of a step that feeds more than four others, or into one
+    that gathers from more than four (a reference read by many steps, a report collecting from
+    all), are also faint, fainter the more there are, so the lines data flows along from step to
+    step read first; a group's own lines are never faint. Hover a station, or select
     a step, and its connections are drawn in full on top. Two steps have one line between them,
     however many channels connect them.
   - **Junctions.** With channel code hidden, data that goes from several steps through the same

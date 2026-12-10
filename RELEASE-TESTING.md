@@ -338,7 +338,8 @@ or has an issue that is explicitly moved to a later release.
       During a run the stations show running, done and failed. Lines into one station run side
       by side (the station as tall as they are), none through a station it doesn't stop at;
       station names never cover a station, group names move along their frame or wait.
-      Every connection is drawn (long ones thin and faint); in sarek (channel code hidden) the
+      Every connection is drawn (between groups thin, into or out of a step with more than four
+      faint); sarek's calling steps (MUTECT2_PAIRED, MSISENSORPRO_MSISOMATIC) are visibly connected, and in sarek (channel code hidden) the
       references meet at a junction right of Prepare Genome and fan out from it, and no bright
       bands cross the map; hover the junction: its name and lines; zoomed in, no two station names
       run over each other; no line passes through a station it
