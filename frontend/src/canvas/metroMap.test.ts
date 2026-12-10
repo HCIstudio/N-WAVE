@@ -97,6 +97,19 @@ describe("bundleLines", () => {
     expect(lanes.get("hub") ?? [0, 0]).toEqual([0, 0]);
   });
 
+  it("runs a junction's lines out on one trunk, each branching off near its station", () => {
+    const stations = at([["j", 0, 0], ["t1", 1000, 100], ["t2", 1200, 200], ["t3", 1400, -150]]);
+    const lines = ["t1", "t2", "t3"].map((to) => line(stations, "j", to));
+    const tracks = (points: ReadonlySet<string>) => {
+      const { routes } = bundleLines(stations, lines, 6, 5, points);
+      // The track each runs level on, away from its ends.
+      return new Set(lines.map((each) => (routes.get(each.id) as Array<[number, number]>)[2][1]));
+    };
+    expect(tracks(new Set(["j"])).size).toBe(1);
+    // From a station: a track each.
+    expect(tracks(new Set()).size).toBe(3);
+  });
+
   it("packs lanes closer where the next station is near", () => {
     const stations = at([["a", 0, 0], ["b", 0, 50], ["c", 0, 100], ["hub", 600, 50], ["next", 600, 80]]);
     const { lanes } = bundleLines(stations, ["a", "b", "c"].map((from) => line(stations, from, "hub")), 10, 5);
@@ -183,6 +196,21 @@ describe("metroScene", () => {
     for (const station of scene.stations.values()) if (station !== junction) expect(Math.hypot(station.x - (junction?.x ?? 0), station.y - (junction?.y ?? 0))).toBeGreaterThan(50);
     // Through code: thin.
     expect(scene.lines.every((line) => line.transfer)).toBe(true);
+  });
+
+  it("keeps a junction before the steps it feeds, though one step it reads comes late", () => {
+    const sources = ["s1", "s2", "late"];
+    const targets = ["t1", "t2", "t3"];
+    const nodes = [
+      ...["s1", "s2"].map((id, index) => step(id, { y: index * 200 })),
+      step("late", { x: 9000, y: 400 }),
+      ...targets.map((id, index) => step(id, { x: 3000, y: index * 200 })),
+    ];
+    const via = [{ id: "code", label: "Gather" }];
+    const edges = sources.flatMap((source) => targets.map((target) => ({ id: `${source}-${target}`, source, target, data: { kind: "through", via } })));
+    const junction = metroScene(nodes, edges).stations.get("junction:code");
+    expect(junction?.x).toBeGreaterThan(200);
+    expect(junction?.x).toBeLessThan(3000);
   });
 
   it("keeps the lines of one step through code to one other as they are: a junction would save none", () => {

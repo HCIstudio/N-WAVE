@@ -200,7 +200,8 @@ const JUNCTION_SIZE = 40;
  * small station without a name (hover it to see the code's): n lines into it,
  * m out of it. Each connection is still there, as on a metro map: change at
  * the junction. Of the code a line goes through, the junction saving the most
- * lines is taken. It is drawn just right of the steps it reads, level with them.
+ * lines is taken. It is drawn just right of the steps it reads, level with them,
+ * but not past the middle of the steps it feeds.
  */
 export const junctionsOf = (stations: Map<string, Station>, edges: SceneEdge[]): { stations: Station[]; through: Map<string, string> } => {
   const via = new Map<string, Array<{ id: string; label: string }>>();
@@ -222,11 +223,13 @@ export const junctionsOf = (stations: Map<string, Station>, edges: SceneEdge[]):
   };
   const through = new Map<string, string>();
   const used = new Map<string, Set<string>>();
+  const reached = new Map<string, Set<string>>();
   for (const edge of edges) {
     const best = (via.get(edge.id) ?? []).reduce<string | null>((most, code) => (saving(code.id) > (most ? saving(most) : 0) ? code.id : most), null);
     if (!best) continue;
     through.set(edge.id, `junction:${best}`);
     used.set(best, (used.get(best) ?? new Set()).add(edge.source));
+    reached.set(best, (reached.get(best) ?? new Set()).add(edge.target));
   }
   const junctions: Station[] = [];
   const boxes = [...stations.values()];
@@ -235,7 +238,11 @@ export const junctionsOf = (stations: Map<string, Station>, edges: SceneEdge[]):
   for (const [code, sources] of used) {
     const from = [...sources].map((id) => stations.get(id)).filter((station): station is Station => Boolean(station));
     if (from.length === 0) continue;
-    const x = Math.max(...from.map((station) => station.x + station.width / 2)) + JUNCTION_GAP;
+    // Right of the steps it reads, but not past the middle of those it feeds: a step read late
+    // (a result gathered with the inputs) would otherwise take it, and every line, far right and back.
+    const lefts = [...(reached.get(code) ?? [])].map((id) => stations.get(id)).flatMap((station) => (station ? [station.x - station.width / 2] : [])).sort((a, b) => a - b);
+    const feeds = lefts.length ? lefts[Math.floor((lefts.length - 1) / 2)] - JUNCTION_GAP : Number.POSITIVE_INFINITY;
+    const x = Math.min(Math.max(...from.map((station) => station.x + station.width / 2)) + JUNCTION_GAP, feeds);
     const middle = from.reduce((sum, station) => sum + station.y, 0) / from.length;
     // Off any station: a little lower or higher, as near as it can be.
     const offsets = Array.from({ length: 41 }, (_, index) => (index % 2 ? 1 : -1) * Math.ceil(index / 2) * (JUNCTION_SIZE + 20));
@@ -486,20 +493,24 @@ export const bundleLines = (
     }
     return count;
   };
-  // The runs taken, level and upright, by track.
-  const taken = { level: new Map<number, Array<[number, number]>>(), upright: new Map<number, Array<[number, number]>>() };
+  // The runs taken, level and upright, by track, and the junction whose lines took each: those share it.
+  type Run = [number, number, string | null];
+  const taken = { level: new Map<number, Run[]>(), upright: new Map<number, Run[]>() };
   const keyOf = (track: number) => Math.round(track / spacing);
-  const free = (level: boolean, track: number, low: number, high: number) => {
+  const free = (level: boolean, track: number, low: number, high: number, trunk: string | null) => {
     const runs = level ? taken.level : taken.upright;
     for (let key = keyOf(track) - 1; key <= keyOf(track) + 1; key += 1)
-      for (const [from, to] of runs.get(key) ?? []) if (from < high + spacing && low - spacing < to) return false;
+      for (const [from, to, owner] of runs.get(key) ?? []) if (from < high + spacing && low - spacing < to && !(trunk && owner === trunk && keyOf(track) === key)) return false;
     return true;
   };
-  const take = (level: boolean, track: number, low: number, high: number) => {
+  const take = (level: boolean, track: number, low: number, high: number, trunk: string | null) => {
     const runs = level ? taken.level : taken.upright;
     const key = keyOf(track);
-    runs.set(key, [...(runs.get(key) ?? []), [low, high]]);
+    runs.set(key, [...(runs.get(key) ?? []), [low, high, trunk]]);
   };
+  /** The junction a line leaves (or reaches): its lines out (or in) run on one track, a trunk, as far as they go together. */
+  const trunks = new Map<string, number[]>();
+  const trunkOf = (line: BundleLine) => (points.has(line.from) ? `${line.from}|out` : points.has(line.to) ? `${line.to}|in` : null);
   // Nested: of the lines leaving a station upright the same way, the one going farthest turns first.
   const turn = new Map<string, number>();
   for (const group of outOf.values()) {
@@ -530,7 +541,9 @@ export const bundleLines = (
     const across = Math.abs(tx - sx);
     if (across >= Math.abs(ty - sy) + 2 * spacing) {
       // Level, on a track: its lane at the end, at the start, or the nearest free; out of and into its stations level, at 45° between.
-      const candidates = [ty, sy];
+      // A junction's lines: on a track one of its lines took first, so they run as one trunk and branch off near their steps.
+      const trunk = trunkOf(line);
+      const candidates = [...(trunk ? (trunks.get(trunk) ?? []) : []), ty, sy];
       for (let k = 1; k <= TRACKS; k += 1) candidates.push(ty - k * spacing, ty + k * spacing, sy - k * spacing, sy + k * spacing);
       const turns = (track: number) => Math.abs(sy - track) + Math.abs(track - ty);
       const stubOf = (track: number) => Math.min(spacing * 2, (across - turns(track)) / 2);
@@ -551,9 +564,15 @@ export const bundleLines = (
         const b = tx - dir * (stub + Math.abs(track - ty));
         return [Math.min(a, b), Math.max(a, b)];
       };
-      const options = candidates.filter((track) => turns(track) <= across).sort((left, right) => turns(left) - turns(right));
-      const track = choose(options, route, (option) => free(true, option, ...span(option)), line);
-      take(true, track, ...span(track));
+      // A trunk of its junction's first, then level with the junction, then the track with the fewest turns.
+      const shared = new Set(trunk ? (trunks.get(trunk) ?? []) : []);
+      // Level with the junction, the trunk runs between its steps' rows.
+      const level = trunk ? (points.has(line.from) ? sy : ty) : null;
+      const rank = (track: number) => (shared.has(track) ? 0 : track === level ? 1 : 2);
+      const options = candidates.filter((track) => turns(track) <= across).sort((left, right) => rank(left) - rank(right) || turns(left) - turns(right));
+      const track = choose(options, route, (option) => free(true, option, ...span(option), trunk), line);
+      take(true, track, ...span(track), trunk);
+      if (trunk && !shared.has(track)) trunks.set(trunk, [...(trunks.get(trunk) ?? []), track]);
       routes.set(line.id, route(track));
     } else {
       // Upright: out level, down (or up) a track of its own between its stations, level in.
@@ -573,8 +592,8 @@ export const bundleLines = (
         for (let k = 1; k <= TRACKS; k += 1) candidates.push(Math.max(sx, tx) + stub + k * spacing, Math.min(sx, tx) - stub - k * spacing);
       }
       const route = (track: number): Point[] => clean([[sx, sy], [track, sy], [track, ty], [tx, ty]]);
-      const track = choose(candidates, route, (option) => free(false, option, low, high), line);
-      take(false, track, low, high);
+      const track = choose(candidates, route, (option) => free(false, option, low, high, null), line);
+      take(false, track, low, high, null);
       routes.set(line.id, route(track));
     }
   }
