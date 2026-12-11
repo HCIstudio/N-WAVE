@@ -9,7 +9,8 @@ beforeEach(() => {
 describe("demoStore", () => {
   it("always lists the read-only built-ins first, the demo leading", () => {
     const list = demoStore.list();
-    expect(list.length).toBe(3);
+    // Demo 4 joins them once loaded (loadLargeExamples).
+    expect(list.filter((w) => w.isBuiltin).length).toBeGreaterThanOrEqual(3);
     expect(list[0]._id).toBe(DEMO_WORKFLOW_ID);
     expect(list[0].isReadOnly).toBe(true);
   });
@@ -88,9 +89,9 @@ describe("demoStore", () => {
       "nwave.demo.workflows",
       JSON.stringify([null, 7, { name: "No id" }, { _id: "bare", name: "Bare" }]),
     );
-    const list = demoStore.list();
-    expect(list.map((w) => w._id).slice(3)).toEqual(["bare"]);
-    expect(list[3]).toMatchObject({
+    const list = demoStore.list().filter((w) => !w.isBuiltin);
+    expect(list.map((w) => w._id)).toEqual(["bare"]);
+    expect(list[0]).toMatchObject({
       nodes: [],
       edges: [],
       executionSettings: { mode: expect.any(String) },

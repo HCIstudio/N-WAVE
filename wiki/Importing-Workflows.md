@@ -149,6 +149,18 @@ name, outputs read as `STEP.out.x`, code N-WAVE has no node for in its place); f
 the code stays the same. A project made of several files can be exported as one script; its
 helper functions then move to the top of that script.
 
+## Demo 4: nf-core/rnaseq imported from GitHub
+
+The built-in **Demo 4 - nf-core/rnaseq imported from GitHub** is what this import makes of
+nf-core/rnaseq 3.27.0, from its release zip on GitHub: the same pipeline that Demo 2 runs as one
+node and Demo 3 rebuilds from library nodes, here with every process, module, subworkflow and
+channel step as a node (about 350). It opens with
+[channel code hidden](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code)
+and, zoomed out, as a [metro map](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas).
+Its import warnings and `main.nf` are kept, as for any import. Like the other demos it is
+read-only: duplicate it to change it. It is made by importing the zip in N-WAVE with
+`frontend/scripts/demo/importDemoWorkflow.ts`, so it stays what an import makes.
+
 ## See also
 
 - [DAW model](https://github.com/HCIstudio/N-WAVE/wiki/DAW-Model): importing a workflow that
