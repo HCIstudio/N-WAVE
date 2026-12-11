@@ -3,12 +3,14 @@ import { materializeWorkflow } from "./materializeWorkflow";
 import { getDemoWorkflowDescriptor } from "./library/demoWorkflow";
 import { getRnaseqPipelineExampleDescriptor } from "./library/rnaseqPipelineExample";
 import { getRnaseqStarSalmonExampleDescriptor } from "./library/rnaseqStarSalmonExample";
+import { getRnaseqImportExampleDescriptor } from "./library/rnaseqImportExample";
 import type { WorkflowDescriptor } from "./types";
 
 const builtinWorkflowFactories = [
   getDemoWorkflowDescriptor,
   getRnaseqPipelineExampleDescriptor,
   getRnaseqStarSalmonExampleDescriptor,
+  getRnaseqImportExampleDescriptor,
 ];
 
 export const listBuiltinWorkflows = (): WorkflowDescriptor[] =>

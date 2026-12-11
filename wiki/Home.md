@@ -93,7 +93,17 @@ and taken again from **Courses**.
 
 **Examples:** [Running the nf-core/rnaseq pipeline](https://github.com/HCIstudio/N-WAVE/wiki/Running-the-nf-core-rnaseq-Example)
 (Demo 2) · [RNA-seq rebuilt from nodes](https://github.com/HCIstudio/N-WAVE/wiki/RNA-seq-STAR-Salmon-Example)
-(Demo 3)
+(Demo 3) · [nf-core/rnaseq imported from GitHub](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows#demo-4-nf-corernaseq-imported-from-github)
+(Demo 4)
+
+**Why nf-core/rnaseq three times?** Demo 1 starts simple, with text. Demos 2 to 4 are the same
+RNA-seq pipeline, each in one of the three ways N-WAVE works with a pipeline:
+
+| Demo | Way | What you see |
+|---|---|---|
+| 2 | **Use a pipeline as it is** | The whole pipeline is one Pipeline node: your data and settings in, results out. |
+| 3 | **Build your own** | Its main route rebuilt from library nodes: a few steps you can change, swap or extend. |
+| 4 | **Understand existing code** | Its code imported from GitHub: every process, module and channel step a node, to explore and debug. |
 
 ## Elsewhere
 

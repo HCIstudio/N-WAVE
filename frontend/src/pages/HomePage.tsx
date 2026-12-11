@@ -55,6 +55,25 @@ import { courseStep, endCourse, introDone, setActiveCourse } from "../courses/co
 
 const DEMO_WORKFLOW_ID = "builtin:demo-basic";
 
+/** Demos 2 to 4: one pipeline, nf-core/rnaseq, in each of the three ways N-WAVE works with one. */
+const DEMO_WAYS = [
+  {
+    demo: "Demo 2",
+    title: "use a pipeline as it is",
+    text: "The whole pipeline is one node: give it your data and settings, run it, read its results.",
+  },
+  {
+    demo: "Demo 3",
+    title: "build your own",
+    text: "Its main route rebuilt from library nodes, a few steps you can change, swap or extend.",
+  },
+  {
+    demo: "Demo 4",
+    title: "understand existing code",
+    text: "The pipeline's code imported from GitHub: every step and channel a node, to explore and debug it.",
+  },
+];
+
 const HEADER_BUTTON = "inline-flex items-center gap-2 rounded-lg border border-accent px-4 py-2 text-sm font-medium text-nextflow-green hover:bg-accent transition-colors";
 const FOOTER_LINK = "underline-offset-2 hover:text-text hover:underline";
 const LOGO_LINK = "shrink-0 rounded-md bg-white px-3 py-2 shadow-xs ring-1 ring-black/5 transition-shadow hover:shadow-md";
@@ -702,13 +721,23 @@ const HomePage: React.FC = () => {
               >
                 Built-in demos
               </h2>
-              <p className="mb-4 mt-1 max-w-3xl text-sm text-text-light">
-                Three read-only examples, from simple text processing to a
-                complete nf-core pipeline, and that pipeline rebuilt node by
-                node. Open one to explore it; duplicate it to make your own
-                editable copy.
+              <p className="mt-1 max-w-3xl text-sm text-text-light">
+                Four read-only examples. Open one to explore it; duplicate it to
+                make your own editable copy. Demo 1 starts simple, with text.
+                Demos 2 to 4 are all the same RNA-seq pipeline, nf-core/rnaseq,
+                each used in one of the three ways N-WAVE works with a pipeline:
               </p>
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+              <ul aria-label="The three ways, in Demos 2 to 4" className="mb-4 mt-2 grid max-w-5xl grid-cols-1 gap-2 text-sm md:grid-cols-3">
+                {DEMO_WAYS.map((way) => (
+                  <li key={way.demo} className="rounded-md border border-panel-border bg-panel-background px-3 py-2">
+                    <p className="font-semibold text-text">
+                      {way.demo}: {way.title}
+                    </p>
+                    <p className="text-text-light">{way.text}</p>
+                  </li>
+                ))}
+              </ul>
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 2xl:grid-cols-4">
                 {builtinWorkflows.map((wf) => renderWorkflowCard(wf))}
               </div>
             </section>

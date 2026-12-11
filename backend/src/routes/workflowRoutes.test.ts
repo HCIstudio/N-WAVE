@@ -93,10 +93,11 @@ describe("/api/workflows", () => {
 
     const response = await request(app).get("/api/workflows").expect(200);
     expect(response.body[0].isBuiltin).toBe(true);
-    expect(response.body.slice(0, 3).map((workflow: { _id: string }) => workflow._id)).toEqual([
+    expect(response.body.slice(0, 4).map((workflow: { _id: string }) => workflow._id)).toEqual([
       "builtin:demo-basic",
       "builtin:rnaseq-pipeline",
       "builtin:rnaseq-star-salmon",
+      "builtin:rnaseq-import",
     ]);
     expect(response.body.at(-1).name).toBe("Saved");
   });
@@ -118,6 +119,21 @@ describe("/api/workflows", () => {
       expect.arrayContaining(["nf-core/star/align", "nf-core/salmon/quant", "nf-core/multiqc"])
     );
     await request(app).delete("/api/workflows/builtin:rnaseq-star-salmon").expect(403);
+  });
+
+  it("serves nf-core/rnaseq imported from GitHub, with its script and import warnings", async () => {
+    const response = await request(app)
+      .get("/api/workflows/builtin:rnaseq-import")
+      .expect(200);
+    expect(response.body).toMatchObject({
+      name: "Demo 4 - nf-core/rnaseq imported from GitHub",
+      isBuiltin: true,
+      isReadOnly: true,
+      origin: { sourceFormat: "nextflow" },
+    });
+    expect(response.body.nodes.length).toBeGreaterThan(200);
+    expect(response.body.rawSource).toContain("nf-core/rnaseq");
+    await request(app).delete("/api/workflows/builtin:rnaseq-import").expect(403);
   });
 
   it("serves the nf-core/rnaseq example, read-only and with its resources", async () => {

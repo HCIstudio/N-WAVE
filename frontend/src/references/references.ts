@@ -62,6 +62,7 @@ export const REFERENCES: Reference[] = [
     usedFor: [
       { text: "Demo 2 runs the pipeline", wiki: "Running-the-nf-core-rnaseq-Example" },
       { text: "Demo 3 rebuilds its default route from library nodes", wiki: "RNA-seq-STAR-Salmon-Example" },
+      { text: "Demo 4 is its code imported from GitHub", wiki: "Importing-Workflows" },
     ],
   },
   {

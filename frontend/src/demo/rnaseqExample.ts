@@ -202,7 +202,7 @@ export const rnaseqExampleSeed = {
   id: RNASEQ_EXAMPLE_ID,
   name: "Demo 2 - nf-core/rnaseq pipeline",
   description:
-    "The complete nf-core/rnaseq 3.27.0 pipeline (STAR + Salmon) as a single Pipeline node, run on its small test data. Notes on the canvas explain each input and how to use your own data.",
+    "Use a pipeline as it is: the complete nf-core/rnaseq 3.27.0 (STAR + Salmon) as a single Pipeline node, run on its small test data. Notes on the canvas explain each input and how to use your own data.",
   nodes: rnaseqExampleNodes,
   edges: rnaseqExampleEdges,
   /** Overrides of the default execution settings' resources. */

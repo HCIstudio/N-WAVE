@@ -224,9 +224,10 @@ const builtinDescriptor = (
   seed: Pick<
     WorkflowDescriptor,
     "name" | "description" | "nodes" | "edges"
-  > & { id: string },
+  > & { id: string; rawSource?: string | null; importWarnings?: string[] },
   sourceKey: string,
   executionSettings: ExecutionSettings = DEFAULT_EXECUTION_SETTINGS,
+  sourceFormat: "visual" | "nextflow" = "visual",
 ): WorkflowDescriptor => ({
   _id: seed.id,
   name: seed.name,
@@ -234,18 +235,30 @@ const builtinDescriptor = (
   nodes: seed.nodes,
   edges: seed.edges,
   executionSettings,
-  rawSource: null,
-  importWarnings: [],
+  rawSource: seed.rawSource ?? null,
+  importWarnings: seed.importWarnings ?? [],
   isBuiltin: true,
   isReadOnly: true,
   origin: {
     type: "builtin",
-    sourceFormat: "visual",
+    sourceFormat,
     sourceKey,
     readOnly: true,
     canDuplicate: true,
   },
 });
+
+type ImportedSeed = Parameters<typeof builtinDescriptor>[0] & {
+  resources: Partial<ExecutionSettings["resources"]>;
+};
+
+/** Demo 4, nf-core/rnaseq imported from GitHub: large, so loaded on first use, not with the page. */
+let rnaseqImportExample: ImportedSeed | null = null;
+export const loadLargeExamples = async (): Promise<void> => {
+  if (rnaseqImportExample) return;
+  const loaded = await import("./rnaseqImportExample.json");
+  rnaseqImportExample = (loaded.default ?? loaded) as unknown as ImportedSeed;
+};
 
 /** The built-in workflows, in the order the backend lists them. */
 const getBuiltinDescriptors = (): WorkflowDescriptor[] => [
@@ -270,6 +283,22 @@ const getBuiltinDescriptors = (): WorkflowDescriptor[] => [
       },
     },
   ),
+  ...(rnaseqImportExample
+    ? [
+        builtinDescriptor(
+          rnaseqImportExample,
+          "examples/rnaseq-import",
+          {
+            ...DEFAULT_EXECUTION_SETTINGS,
+            resources: {
+              ...DEFAULT_EXECUTION_SETTINGS.resources,
+              ...rnaseqImportExample.resources,
+            },
+          },
+          "nextflow",
+        ),
+      ]
+    : []),
 ];
 
 const getBuiltin = (id: string): WorkflowDescriptor | undefined =>
@@ -286,6 +315,7 @@ export const demoStore = {
    */
   transaction<T>(work: () => T): Promise<T> {
     const run = async (): Promise<T> => {
+      await loadLargeExamples();
       if (!hasIndexedDb()) return work();
       const loaded = { workflows: await loadAll(), puts: new Map(), deletes: new Set<string>() };
       current = loaded;

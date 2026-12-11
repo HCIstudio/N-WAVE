@@ -14,6 +14,9 @@ export interface JsonExampleDefinition {
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
   resources: { maxCpus: number; maxMemory: string };
+  /** An imported example's main script and what the import warned about. */
+  rawSource?: string | null;
+  importWarnings?: string[];
 }
 
 const resolveAssetPath = (assetName: string): string => {
@@ -30,7 +33,8 @@ const resolveAssetPath = (assetName: string): string => {
 /** Load an example once; the factory returns its read-only descriptor. */
 export const loadJsonExample = (
   assetName: string,
-  sourceKey: string
+  sourceKey: string,
+  sourceFormat: "visual" | "nextflow" = "visual"
 ): { id: string; getDescriptor: () => WorkflowDescriptor } => {
   const definition = JSON.parse(
     fs.readFileSync(resolveAssetPath(assetName), "utf-8")
@@ -51,8 +55,10 @@ export const loadJsonExample = (
             ...definition.resources,
           },
         },
+        rawSource: definition.rawSource ?? null,
+        importWarnings: definition.importWarnings ?? [],
         sourceType: "builtin",
-        sourceFormat: "visual",
+        sourceFormat,
         sourceKey,
         isReadOnly: true,
         isBuiltin: true,
