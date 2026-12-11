@@ -116,8 +116,8 @@ const NodeCodeView: React.FC<NodeCodeViewProps> = ({
       <div className="space-y-5">
         <p className="rounded-md border border-amber-500/60 bg-amber-100 px-3 py-2 text-sm text-amber-900">
           This nf-core {moduleKind} isn&apos;t installed on this server yet, so
-          the node adds nothing to the generated workflow. Install it with
-          &quot;Install them&quot; in the banner above the canvas. Below is the{" "}
+          the node adds nothing to the generated workflow. Install it from the
+          workflow check, next to Run in the bottom bar. Below is the{" "}
           {moduleKind}&apos;s code from nf-core.
         </p>
         <Section

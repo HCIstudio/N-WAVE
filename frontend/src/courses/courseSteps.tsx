@@ -420,8 +420,8 @@ const LARGE: CourseStep[] = [
   {
     text: (
       <>
-        Your copy of Demo 3: nf-core/rnaseq rebuilt from 14 nodes. If a notice at the top asks for nf-core components,{" "}
-        <strong>Install them</strong> first.
+        Your copy of Demo 3: nf-core/rnaseq rebuilt from 14 nodes. Its nf-core components may not be installed yet: open
+        the workflow check next to <strong>Run</strong> and click <strong>Install them</strong> first.
       </>
     ),
   },

@@ -120,7 +120,7 @@ const checkNodes = (
 
     const moduleId = node.data.nwaveNfCoreModuleId;
     if (typeof moduleId === "string" && missing.has(moduleId)) {
-      add(node, "nfcore", "error", `${moduleId} isn't installed, so this node can't run. Install it from the notice at the top.`);
+      add(node, "nfcore", "error", `${moduleId} isn't installed, so this node can't run. Install it at the top of the workflow check.`);
       continue;
     }
 

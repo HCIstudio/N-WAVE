@@ -14,8 +14,13 @@ installed; **Remove** takes one out again. In the
 [browser demo](https://hcistudio.github.io/N-WAVE/) they install into this browser.
 
 When a workflow uses components that aren't installed (a template, an example, a workflow from
-another installation), a banner above the canvas lists them with **Install them**.
-Running the workflow also installs them first: the run panel shows a line per component
+another installation), the [workflow check](https://github.com/HCIstudio/N-WAVE/wiki/Running-Workflows)
+next to **Run** shows a package icon and lists them at its top, with **Install them**; their
+steps are marked until they are installed. Pressing **Run**, or opening the first of those steps, asks
+whether to install them now. **Not now** closes the question, and an install goes on when it is
+closed. If a component can't be installed (no connection to GitHub, say), the check says which
+and offers **Try again**; the rest of the workflow can still be built and exported.
+A run also installs the components its code includes but that are missing: the run panel shows a line per component
 (`N-WAVE: installing nf-core/fastqc …`), and **Cancel** stops the downloads. A component whose
 download was stopped isn't installed; the ones finished before stay installed.
 
