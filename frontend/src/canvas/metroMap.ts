@@ -52,6 +52,19 @@ export interface MetroLine {
    */
   broadcast: boolean;
   dim: boolean;
+  /**
+   * What runs along it: each channel between its two stations, as the output it leaves by and
+   * the input it reaches, and the channel code it goes through (hidden, or a junction's).
+   */
+  carries: Carried[];
+}
+
+export interface Carried {
+  out: string | null;
+  in: string | null;
+  via: string[];
+  /** The channel's name in the script, when it has one. */
+  channel?: string;
 }
 
 export interface MetroScene {
@@ -88,6 +101,8 @@ export interface SceneEdge {
   id: string;
   source: string;
   target: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
   data?: Record<string, unknown>;
   className?: string;
   hidden?: boolean;
@@ -139,18 +154,19 @@ export const metroScene = (nodes: SceneNode[], edges: SceneEdge[]): MetroScene =
   // One line between two stations, however many channels run between them, as on a map.
   const byPair = new Map<string, MetroLine>();
   const colorsAt = new Map<string, Set<string>>();
-  const add = (id: string, from: Station, to: Station, code: boolean, distant: boolean, dim: boolean) => {
+  const add = (id: string, from: Station, to: Station, code: boolean, distant: boolean, dim: boolean, carried: Carried) => {
     const pair = `${from.id}>${to.id}>${code}`;
     const known = byPair.get(pair);
     if (known) {
       known.distant &&= distant;
       known.dim &&= dim;
+      if (!known.carries.some((other) => other.out === carried.out && other.in === carried.in && other.via.join() === carried.via.join() && other.channel === carried.channel)) known.carries.push(carried);
       return;
     }
     const color = code ? CODE_COLOR : (from.color ?? to.color ?? NO_GROUP_COLOR);
     // Through a junction, a connection through code: thin, as between groups.
     const transfer = from.color !== to.color || Boolean(from.junction || to.junction);
-    byPair.set(pair, { id, from: from.id, to: to.id, color, code, transfer, distant, dim, broadcast: false });
+    byPair.set(pair, { id, from: from.id, to: to.id, color, code, transfer, distant, dim, broadcast: false, carries: [carried] });
     from.degree += 1;
     to.degree += 1;
     for (const end of [from.id, to.id]) colorsAt.set(end, (colorsAt.get(end) ?? new Set()).add(color));
@@ -162,13 +178,18 @@ export const metroScene = (nodes: SceneNode[], edges: SceneEdge[]): MetroScene =
     const distant = (edge.className ?? "").split(" ").includes("distant");
     const dim = (edge.className ?? "").includes("path-dim");
     const junction = stations.get(junctions.through.get(edge.id) ?? "");
+    const rawVia = (edge.data as { via?: unknown } | undefined)?.via;
+    // A through edge's via lists the code nodes it skips; an imported edge's via names its channel.
+    const via = Array.isArray(rawVia) ? rawVia.map((code) => String((code as { label?: unknown })?.label ?? code)) : [];
+    const channel = typeof rawVia === "string" && rawVia ? rawVia : undefined;
+    const carried: Carried = { out: edge.sourceHandle ?? null, in: edge.targetHandle ?? null, via, ...(channel ? { channel } : {}) };
     if (!junction) {
-      add(edge.id, from, to, code, distant, dim);
+      add(edge.id, from, to, code, distant, dim, carried);
       continue;
     }
     // Into the junction, and out of it: the code they go through.
-    add(`${edge.id}|in`, from, junction, code, distant, dim);
-    add(`${edge.id}|out`, junction, to, code, distant, dim);
+    add(`${edge.id}|in`, from, junction, code, distant, dim, { ...carried, in: null });
+    add(`${edge.id}|out`, junction, to, code, distant, dim, { ...carried, out: null });
   }
   const lines = [...byPair.values()];
   const outs = new Map<string, number>();
@@ -522,15 +543,39 @@ export const bundleLines = (
 
   const routes = new Map<string, Point[]>();
   const clean = (points: Point[]) => points.filter((point, index) => index === 0 || point[0] !== points[index - 1][0] || point[1] !== points[index - 1][1]);
-  /** Of the options, in order, the first free and clear of stations; else the one through the fewest. */
-  const choose = <T>(options: T[], route: (option: T) => Point[], isFree: (option: T) => boolean, line: BundleLine): T => {
+  /** Slanted runs up and straight down again (or down and up): a spike, not a track. */
+  const spikes = (points: Point[]) => {
+    let count = 0;
+    for (let index = 2; index < points.length; index += 1) {
+      const [ax, ay] = points[index - 2];
+      const [bx, by] = points[index - 1];
+      const [cx, cy] = points[index];
+      if (ay !== by && by !== cy && ax !== bx && bx !== cx && Math.sign(by - ay) !== Math.sign(cy - by)) count += 1;
+    }
+    return count;
+  };
+  /**
+   * Of the options, the cheapest: running through a station it doesn't stop at costs most (it would
+   * look as if the line stopped there), then over another line's track, then going out of its way
+   * (a detour above or below both its stations), then a spike (up and straight down again, with no
+   * level run between). Ties go to the earlier option.
+   */
+  const choose = <T>(options: T[], route: (option: T) => Point[], isFree: (option: T) => boolean, line: BundleLine, extra: (option: T) => number): T => {
     let best: { option: T; cost: number } | null = null;
     for (const option of options) {
-      const cost = through(route(option), line) * 2 + (isFree(option) ? 0 : 1);
-      if (cost === 0) return option;
+      const points = route(option);
+      const cost = through(points, line) * 40 + (isFree(option) ? 0 : 12) + extra(option) + spikes(points) * 70;
       if (!best || cost < best.cost) best = { option, cost };
+      if (cost === 0) break;
     }
     return (best as { option: T }).option;
+  };
+  /** How far a route goes above or below both its ends, in tracks. */
+  const outOfWay = (points: Point[]) => {
+    const ys = points.map((point) => point[1]);
+    const low = Math.min(points[0][1], points[points.length - 1][1]);
+    const high = Math.max(points[0][1], points[points.length - 1][1]);
+    return (Math.max(0, low - Math.min(...ys)) + Math.max(0, Math.max(...ys) - high)) / spacing;
   };
   for (const line of [...lines].sort((left, right) => Math.abs(left.end[0] - left.start[0]) - Math.abs(right.end[0] - right.start[0]))) {
     const [sx] = line.start;
@@ -570,7 +615,7 @@ export const bundleLines = (
       const level = trunk ? (points.has(line.from) ? sy : ty) : null;
       const rank = (track: number) => (shared.has(track) ? 0 : track === level ? 1 : 2);
       const options = candidates.filter((track) => turns(track) <= across).sort((left, right) => rank(left) - rank(right) || turns(left) - turns(right));
-      const track = choose(options, route, (option) => free(true, option, ...span(option), trunk), line);
+      const track = choose(options, route, (option) => free(true, option, ...span(option), trunk), line, (option) => outOfWay(route(option)) * 5 + rank(option));
       take(true, track, ...span(track), trunk);
       if (trunk && !shared.has(track)) trunks.set(trunk, [...(trunks.get(trunk) ?? []), track]);
       routes.set(line.id, route(track));
@@ -592,7 +637,9 @@ export const bundleLines = (
         for (let k = 1; k <= TRACKS; k += 1) candidates.push(Math.max(sx, tx) + stub + k * spacing, Math.min(sx, tx) - stub - k * spacing);
       }
       const route = (track: number): Point[] => clean([[sx, sy], [track, sy], [track, ty], [tx, ty]]);
-      const track = choose(candidates, route, (option) => free(false, option, low, high, null), line);
+      // Beside both stations, not between them: out of its way.
+      const beside = (option: number) => (option < Math.min(sx, tx) || option > Math.max(sx, tx) ? Math.min(Math.abs(option - sx), Math.abs(option - tx)) / spacing : 0);
+      const track = choose(candidates, route, (option) => free(false, option, low, high, null), line, (option) => beside(option) * 3);
       take(false, track, low, high, null);
       routes.set(line.id, route(track));
     }

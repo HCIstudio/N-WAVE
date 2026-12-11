@@ -20,7 +20,7 @@ test.describe("channel operator node", () => {
     await expect(operator.locator(".react-flow__handle.target")).toHaveCount(1);
     await expect(operator.locator(".react-flow__handle.source")).toHaveCount(2);
 
-    const code = page.getByLabel("Channel code");
+    const code = page.getByLabel("Channel code", { exact: true });
     await expect(code).toHaveValue(/local\.branched = input\.in\.branch/);
     await code.fill("output.single = input.reads");
     const problems = page.getByLabel("Channel operator problems");
@@ -97,9 +97,9 @@ test("a filter's condition is a form, and templates fit the connected items", as
   await expect(form.getByLabel("Part")).toHaveValue("id");
   await form.getByLabel("Value").fill("nir");
   await form.getByLabel("Value").press("Enter");
-  await expect(page.getByLabel("Channel code")).toHaveValue("output.ch_gv = input.ch_tifs.filter { id, _tif -> id == 'nir' }");
+  await expect(page.getByLabel("Channel code", { exact: true })).toHaveValue("output.ch_gv = input.ch_tifs.filter { id, _tif -> id == 'nir' }");
   await form.getByLabel("Comparison").selectOption("isNot");
-  await expect(page.getByLabel("Channel code")).toHaveValue("output.ch_gv = input.ch_tifs.filter { id, _tif -> id != 'nir' }");
+  await expect(page.getByLabel("Channel code", { exact: true })).toHaveValue("output.ch_gv = input.ch_tifs.filter { id, _tif -> id != 'nir' }");
   await page.getByRole("button", { name: "Close Panel" }).click();
 
   // A Flat map from the menu, connected to the step's [id, tif] items.
@@ -108,7 +108,7 @@ test("a filter's condition is a form, and templates fit the connected items", as
   const split = page.locator(".react-flow__node", { hasText: "SPLIT" });
   await connectHandles(page, split.locator('.react-flow__handle.source[data-handleid="tifs"]'), flatMap.locator(".react-flow__handle.target"));
   await flatMap.dblclick();
-  const code = page.getByLabel("Channel code");
+  const code = page.getByLabel("Channel code", { exact: true });
   await expect(code).toHaveValue(/input\.in\.flatMap \{ meta, files ->/);
   await page.getByRole("button", { name: "Fit the code to them" }).click();
   await expect(code).toHaveValue("output.out = input.in.flatMap { id, tif ->\n    tif.collect { item -> [ id, item ] }\n}");

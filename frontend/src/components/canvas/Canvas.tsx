@@ -117,6 +117,7 @@ const useFitViewWhenMeasured = () => {
 import { useFitWhole } from "./useFitWhole";
 import { FAR_ZOOM } from "./zoomLevel";
 import MetroLayer from "./MetroLayer";
+import { useMetroMode } from "../../canvas/metroView";
 
 export { FAR_ZOOM };
 
@@ -128,8 +129,9 @@ const LARGE_WORKFLOW = 150;
  * `target` (no React render of the nodes). Set only when it changes: any
  * change there restyles every node and connection.
  */
-const ZoomLevel: FC<{ target: RefObject<HTMLDivElement | null> }> = ({ target }) => {
-  const far = useStore((state) => state.transform[2] < FAR_ZOOM);
+const ZoomLevel: FC<{ target: RefObject<HTMLDivElement | null>; map: boolean }> = ({ target, map }) => {
+  // The metro map chosen for every zoom (metroView.ts): drawn as zoomed far out.
+  const far = useStore((state) => map || state.transform[2] < FAR_ZOOM);
   useLayoutEffect(() => {
     const element = target.current;
     if (element) element.dataset.zoom = far ? "far" : "near";
@@ -177,12 +179,15 @@ const Canvas: FC<CanvasProps> = ({
   const minimapOn = useFeature("minimap");
   // Zoomed far out, a metro map (MetroLayer); the styles leave out the steps' boxes and lines then.
   const metroOn = useFeature("metroMap");
+  // The canvas's bar chooses: the map by zoom, at every zoom, or never (metroView.ts).
+  const metroMode = useMetroMode();
+  const mapShown = metroOn && metroMode !== "steps";
 
   return (
     <div
       className="canvas-zoom grow h-full"
       ref={reactFlowWrapper}
-      data-metro={metroOn ? "" : undefined}
+      data-metro={mapShown ? "" : undefined}
     >
       <ReactFlow
         nodes={nodes}
@@ -211,9 +216,9 @@ const Canvas: FC<CanvasProps> = ({
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
-        <ZoomLevel target={reactFlowWrapper} />
+        <ZoomLevel target={reactFlowWrapper} map={mapShown && metroMode === "map"} />
         <Moving target={reactFlowWrapper} />
-        {metroOn && <MetroLayer target={reactFlowWrapper} />}
+        {mapShown && <MetroLayer target={reactFlowWrapper} />}
         <CustomControls
           history={history}
           onShowShortcuts={onShowShortcuts}

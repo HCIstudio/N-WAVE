@@ -15,7 +15,9 @@ import { useContext, useEffect, useRef } from "react";
 import { shownTitlesOf, titleBox, titledFrames } from "../../canvas/frameTitles";
 import { FONT, layoutMetro, type MetroLayout, referenceZoom } from "../../canvas/metroLayout";
 import { metroScene, type SceneEdge, type SceneNode } from "../../canvas/metroMap";
-import { setMetroExporter, setMetroReference } from "../../canvas/metroView";
+import { getMetroFullLines, getMetroMode, setMetroExporter, setMetroReference, showsMap, useMetroFullLines, useMetroMode } from "../../canvas/metroView";
+import { lineTip } from "./metroLineTip";
+import MetroLegend from "./MetroLegend";
 import { groupColor } from "../../groups/groupColors";
 import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
 import { RunTasksContext } from "../../execution/RunTasksContext";
@@ -104,6 +106,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
   const store = useStoreApi();
   const { fitView } = useReactFlow();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
   const runs = useContext(RunTasksContext).nodeRuns;
   const problems = useContext(NodeProblemsContext);
   // Read in the drawing loop: no new loop when a run's state changes; a new version redraws.
@@ -125,6 +128,8 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
     let layout: { shape: string; map: MetroLayout } | null = null;
     let drawn: Drawn | null = null;
     let hovered: string | null = null;
+    // The line pointed at, off any station: lit, and what it carries said beside the pointer.
+    let hoveredLine: string | null = null;
     let frame = 0;
     let last = 0;
     // When the view went out of the map: it fades, then is cleared.
@@ -151,7 +156,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       }
       return layout.map;
     };
-    const isFar = () => store.getState().transform[2] < FAR_ZOOM && wrapper.dataset.metro !== undefined;
+    const isFar = () => showsMap(store.getState().transform[2], getMetroMode(), FAR_ZOOM) && wrapper.dataset.metro !== undefined;
 
     /** The map for this view, drawn into an image of its own. */
     const draw = (current: Scene, key: string): Drawn => {
@@ -165,7 +170,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       paint.setTransform(ratio, 0, 0, ratio, 0, 0);
       paint.clearRect(0, 0, width, height);
       const { runs, problems } = state.current;
-      const result = drawMetro(paint, current, mapOf(current), { x, y, zoom, width, height }, { hovered, runs, problems, text, halo, still });
+      const result = drawMetro(paint, current, mapOf(current), { x, y, zoom, width, height }, { hovered, hoveredLine, fullBroadcasts: getMetroFullLines(), runs, problems, text, halo, still });
       return { ...result, key, at: [x, y], image };
     };
 
@@ -182,6 +187,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
           drawn = null;
           shift = [0, 0];
         }
+        if (hoveredLine) showLine(null);
         return;
       }
       if (left !== null || element.style.opacity !== "1") {
@@ -192,7 +198,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       const { transform, width, height } = store.getState();
       const current = sceneOf();
       const [tx, ty, zoom] = transform;
-      const key = `${zoom},${width},${height},${sceneVersion},${state.current.version},${hovered}`;
+      const key = `${zoom},${width},${height},${sceneVersion},${state.current.version},${hovered},${hoveredLine},${getMetroFullLines()}`;
       const moved = drawn !== null && (drawn.at[0] + shift[0] !== tx || drawn.at[1] + shift[1] !== ty);
       if (moved) panned = time;
       // Only panned: the image is moved now and drawn again once the view stays.
@@ -257,11 +263,48 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       event.preventDefault();
       void fitView({ nodes: [{ id }], duration: 500, maxZoom: 1 });
     };
+    /** The line nearest the pointer, within a few pixels: the topmost drawn. */
+    const lineAt = (event: MouseEvent): string | null => {
+      if (!isFar() || !drawn) return null;
+      const box = element.getBoundingClientRect();
+      const x = event.clientX - box.left - shift[0];
+      const y = event.clientY - box.top - shift[1];
+      const probe = (drawn.image.getContext("2d") as CanvasRenderingContext2D);
+      probe.save();
+      probe.setTransform(1, 0, 0, 1, 0, 0);
+      probe.lineWidth = 9;
+      let found: string | null = null;
+      for (let index = drawn.lineHits.length - 1; index >= 0 && !found; index -= 1) if (probe.isPointInStroke(drawn.lineHits[index].path, x, y)) found = drawn.lineHits[index].id;
+      probe.restore();
+      return found;
+    };
+    const showLine = (id: string | null, event?: MouseEvent) => {
+      hoveredLine = id;
+      const label = tip.current;
+      if (!label) return;
+      const line = id ? sceneOf().lines.find((candidate) => candidate.id === id) : undefined;
+      if (!line || !event) {
+        label.style.display = "none";
+        return;
+      }
+      const stations = sceneOf().stations;
+      const box = wrapper.getBoundingClientRect();
+      label.replaceChildren(...lineTip(line, stations));
+      label.style.display = "block";
+      label.style.left = `${Math.min(event.clientX - box.left + 14, box.width - 300)}px`;
+      label.style.top = `${event.clientY - box.top + 14}px`;
+    };
     const onMove = (event: PointerEvent) => {
       const id = event.buttons === 0 ? stationAt(event) : null;
+      const line = event.buttons === 0 && !id ? lineAt(event) : null;
+      if (line !== hoveredLine || line) showLine(line, event);
+      wrapper.style.cursor = id ? "pointer" : "";
       if (id === hovered) return;
       hovered = id;
-      wrapper.style.cursor = id ? "pointer" : "";
+    };
+    const onLeave = () => {
+      hovered = null;
+      showLine(null);
     };
     // Export (Diagram): the map as a picture, from this layout.
     setMetroExporter(() => {
@@ -280,6 +323,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
     wrapper.addEventListener("click", onClick, true);
     wrapper.addEventListener("dblclick", onDoubleClick, true);
     wrapper.addEventListener("pointermove", onMove);
+    wrapper.addEventListener("pointerleave", onLeave);
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
@@ -287,13 +331,17 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       wrapper.removeEventListener("click", onClick, true);
       wrapper.removeEventListener("dblclick", onDoubleClick, true);
       wrapper.removeEventListener("pointermove", onMove);
+      wrapper.removeEventListener("pointerleave", onLeave);
       wrapper.style.cursor = "";
       setMetroReference(0);
       setMetroExporter(null);
     };
   }, [store, target, fitView]);
+  // A new choice of lines (the legend) draws the map again.
+  useMetroFullLines();
 
-  const far = useStore((store) => store.transform[2] < FAR_ZOOM);
+  const mode = useMetroMode();
+  const far = useStore((store) => showsMap(store.transform[2], mode, FAR_ZOOM));
   return (
     <>
       <canvas
@@ -304,13 +352,20 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       />
       {/* What this view is: a simplified map, not the steps themselves. */}
       <div
-        role="status"
-        className="metro-banner pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-panel-border bg-background/90 px-3 py-1 text-xs text-text-light shadow-sm"
-        style={{ opacity: far ? 1 : 0, transition: `opacity ${FADE}ms ease` }}
+        className="metro-banner pointer-events-none absolute left-1/2 top-14 z-10 -translate-x-1/2 rounded-full border border-panel-border bg-background/90 px-3 py-1 text-xs text-text-light shadow-sm"
+        style={{ opacity: far ? 1 : 0, visibility: far ? "visible" : "hidden", transition: `opacity ${FADE}ms ease, visibility 0s ${far ? 0 : FADE}ms` }}
         aria-hidden={!far}
       >
-        Metro map: a simplified overview. Zoom in for the steps.
+        <span role="status">Metro map: a simplified overview. Point at a line to see what it carries.</span>
+        <MetroLegend />
       </div>
+      {/* What a pointed-at line carries (lineTip): filled in by the drawing loop, not by React. */}
+      <div
+        ref={tip}
+        role="tooltip"
+        className="metro-line-tip pointer-events-none absolute z-30 max-w-[18rem] rounded-md border border-panel-border bg-background/95 px-2.5 py-1.5 text-xs text-text shadow-lg"
+        style={{ display: "none" }}
+      />
     </>
   );
 };
