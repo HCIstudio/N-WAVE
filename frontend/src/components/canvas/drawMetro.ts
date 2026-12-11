@@ -12,7 +12,7 @@ export const RUN_COLORS: Record<string, string> = {
 };
 
 /** A map with more lines than this flows only along a selected or hovered station's lines. */
-const FLOWING_LINES = 400;
+export const FLOWING_LINES = 400;
 
 export interface MetroView {
   /** Where the canvas's origin is, and its zoom, as React Flow's transform. */
@@ -154,7 +154,7 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
   paint.lineJoin = "round";
   const lineHits: MetroDrawn["lineHits"] = [];
   for (const route of [...routes].sort((left, right) => right.faint - left.faint || Number(left.lit) - Number(right.lit))) {
-    paint.globalAlpha = route.dim ? 0.12 : route.lit ? 1 : route.faint === 2 ? 0.55 : route.faint === 1 ? 0.6 : 0.95;
+    paint.globalAlpha = route.dim ? 0.12 : route.lit ? 1 : route.faint === 2 ? 0.35 : route.faint === 1 ? 0.6 : 0.95;
     paint.strokeStyle = route.color;
     paint.lineWidth = route.lit ? lineWidth * 1.4 : route.code || route.faint ? Math.max(1, lineWidth / 2.5) : lineWidth;
     paint.setLineDash(route.code ? [6 * size, 5 * size] : []);

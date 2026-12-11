@@ -70,3 +70,18 @@ export const useMetroMode = (): MetroMode => useSyncExternalStore(subscribe, () 
 export const showsMap = (zoom: number, current: MetroMode, farZoom: number): boolean =>
   current === "map" || (current === "auto" && zoom < farZoom);
 
+
+/** What the metro map last laid out and drew (MetroLayer), for the canvas's performance view. */
+export interface MetroStats {
+  stations: number;
+  lines: number;
+  /** How long laying the map out took, the last time it was (ms). */
+  layoutMs: number;
+  /** How long drawing it took, the last time it was (ms). */
+  drawMs: number;
+}
+let stats: MetroStats | null = null;
+export const setMetroStats = (next: MetroStats | null): void => {
+  stats = next;
+};
+export const getMetroStats = (): MetroStats | null => stats;

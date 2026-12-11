@@ -132,8 +132,15 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     the lines ending at its sides.
   - Switched off in [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features),
     steps far out are plain blocks (steps bright, channel code dim) and connections thin lines.
-- **Large workflows** (more than 150 nodes) keep only what is in view in the page, and while
-  the view moves, dashed lines are drawn solid: zooming and panning stay smooth.
+- **Large workflows** (more than 150 nodes) keep only what is in view in the page, and draw
+  every connection solid, not dashed (lines through hidden channel code are fainter instead):
+  long dashed lines are what makes a browser slow. While the metro map is shown, the
+  connections under it are not laid out at all. Zooming and panning stay smooth.
+- **Canvas performance view**: switched on in
+  [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features)
+  (off by default), a small panel at the top right of the canvas shows its frame rate, its
+  slowest frames, how much of the workflow is in the page, how long the metro map takes, what is
+  left out or simplified to stay fast, and, when the canvas is slow, what helps.
 - **Long connections**, between steps far apart (an index prepared at the start and used near
   the end), are faint, so the lines between neighboring steps read first. On a selected step's
   path, or with the mouse on them, they are drawn in full.

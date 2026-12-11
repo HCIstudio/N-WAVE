@@ -28,6 +28,8 @@ export const featuresSchema = z.object({
   /** A selected step's path on the canvas: what it depends on and affects, the rest dimmed. */
   stepPath: z.boolean().default(true),
   metroMap: z.boolean().default(true),
+  /** The canvas's frame rate and what slows it down, shown on the canvas. Off by default: for checking speed. */
+  canvasPerformance: z.boolean().default(false),
   /** Before a run: block it on problems, only warn, or don't check. */
   workflowCheck: z.enum(WORKFLOW_CHECK_MODES).default("block"),
   /** Plain-language explanations next to a failed run's log. */

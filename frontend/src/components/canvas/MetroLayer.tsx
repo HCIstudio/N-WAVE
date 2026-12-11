@@ -9,13 +9,13 @@
 // only). A run's state colors the stations, as it does the steps. Into and
 // out of the map, it fades, as the steps do (index.css).
 
-import { useReactFlow, useStore, useStoreApi } from "@xyflow/react";
+import { type Edge, useReactFlow, useStore, useStoreApi } from "@xyflow/react";
 import type React from "react";
 import { useContext, useEffect, useRef } from "react";
 import { shownTitlesOf, titleBox, titledFrames } from "../../canvas/frameTitles";
 import { FONT, layoutMetro, type MetroLayout, referenceZoom } from "../../canvas/metroLayout";
 import { metroScene, type SceneEdge, type SceneNode } from "../../canvas/metroMap";
-import { getMetroMode, setMetroExporter, setMetroMode, setMetroReference, showsMap, useMetroMode } from "../../canvas/metroView";
+import { getMetroMode, setMetroExporter, setMetroMode, setMetroReference, setMetroStats, showsMap, useMetroMode } from "../../canvas/metroView";
 import { lineTip } from "./metroLineTip";
 import MetroLegend from "./MetroLegend";
 import { groupColor } from "../../groups/groupColors";
@@ -44,8 +44,12 @@ interface Drawn extends MetroDrawn {
   image: HTMLCanvasElement;
 }
 
-/** The stations and lines of what the canvas shows, from React Flow's store. */
-export const sceneOfStore = (state: ReturnType<ReturnType<typeof useStoreApi>["getState"]>): Scene => {
+/**
+ * The stations and lines of what the canvas shows: its nodes from React Flow's
+ * store, its connections as given (Canvas hands React Flow none while the map
+ * is shown: hundreds of hidden edges would be worked out at each step of a pan).
+ */
+export const sceneOfStore = (state: ReturnType<ReturnType<typeof useStoreApi>["getState"]>, edges: readonly Edge[] = state.edges): Scene => {
   const nodes: SceneNode[] = [];
   for (const node of state.nodeLookup.values()) {
     nodes.push({
@@ -61,7 +65,7 @@ export const sceneOfStore = (state: ReturnType<ReturnType<typeof useStoreApi>["g
       hidden: node.hidden,
     });
   }
-  return metroScene(nodes, state.edges as SceneEdge[]);
+  return metroScene(nodes, edges as SceneEdge[]);
 };
 
 /** What the map's layout depends on: where the stations are, and which lines run. Not what is selected. */
@@ -102,8 +106,11 @@ export const layoutOfStore = (state: ReturnType<ReturnType<typeof useStoreApi>["
   return layoutMetro(scene, zoom, (text) => measure.measureText(text).width, groupTitlesAt(state.nodeLookup, zoom));
 };
 
-const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> = ({ target }) => {
+const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null>; edges: readonly Edge[] }> = ({ target, edges }) => {
   const store = useStoreApi();
+  // The canvas's connections, read in the drawing loop: a new list draws the map again.
+  const edgesNow = useRef(edges);
+  edgesNow.current = edges;
   const { fitView } = useReactFlow();
   const canvas = useRef<HTMLCanvasElement>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -126,6 +133,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
     let nodesSeen: unknown = null;
     let edgesSeen: unknown = null;
     let layout: { shape: string; map: MetroLayout } | null = null;
+    let layoutMs = 0;
     let drawn: Drawn | null = null;
     let hovered: string | null = null;
     // The line pointed at, off any station: lit, and what it carries said beside the pointer.
@@ -140,10 +148,10 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
 
     const sceneOf = (): Scene => {
       const state = store.getState();
-      if (scene && nodesSeen === state.nodeLookup && edgesSeen === state.edges) return scene;
+      if (scene && nodesSeen === state.nodeLookup && edgesSeen === edgesNow.current) return scene;
       nodesSeen = state.nodeLookup;
-      edgesSeen = state.edges;
-      scene = sceneOfStore(state);
+      edgesSeen = edgesNow.current;
+      scene = sceneOfStore(state, edgesNow.current);
       sceneVersion += 1;
       return scene;
     };
@@ -151,7 +159,9 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
     const mapOf = (current: Scene): MetroLayout => {
       const shape = shapeOf(current);
       if (layout?.shape !== shape) {
+        const start = performance.now();
         layout = { shape, map: layoutOfStore(store.getState(), current) };
+        layoutMs = performance.now() - start;
         setMetroReference(layout.map.reference);
       }
       return layout.map;
@@ -170,7 +180,10 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       paint.setTransform(ratio, 0, 0, ratio, 0, 0);
       paint.clearRect(0, 0, width, height);
       const { runs, problems } = state.current;
-      const result = drawMetro(paint, current, mapOf(current), { x, y, zoom, width, height }, { hovered, hoveredLine, runs, problems, text, halo, still });
+      const map = mapOf(current);
+      const start = performance.now();
+      const result = drawMetro(paint, current, map, { x, y, zoom, width, height }, { hovered, hoveredLine, runs, problems, text, halo, still });
+      setMetroStats({ stations: current.stations.size, lines: current.lines.length, layoutMs, drawMs: performance.now() - start });
       return { ...result, key, at: [x, y], image };
     };
 
@@ -337,6 +350,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       wrapper.style.cursor = "";
       setMetroReference(0);
       setMetroExporter(null);
+      setMetroStats(null);
     };
   }, [store, target, fitView]);
   // A new choice of lines (the legend) draws the map again.

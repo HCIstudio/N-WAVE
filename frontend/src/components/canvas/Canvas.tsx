@@ -117,12 +117,16 @@ const useFitViewWhenMeasured = () => {
 import { useFitWhole } from "./useFitWhole";
 import { FAR_ZOOM } from "./zoomLevel";
 import MetroLayer from "./MetroLayer";
-import { useMetroMode } from "../../canvas/metroView";
+import CanvasPerformance from "./CanvasPerformance";
+import { showsMap, useMetroMode } from "../../canvas/metroView";
 
 export { FAR_ZOOM };
 
-/** From this many nodes on, the canvas leaves out what is out of view. */
-const LARGE_WORKFLOW = 150;
+/** From this many nodes on, the canvas leaves out what is out of view, and draws its lines solid (index.css). */
+export const LARGE_WORKFLOW = 150;
+
+/** While the metro map is shown, React Flow gets no connections: the map draws them (MetroLayer). */
+const NO_EDGES: Edge[] = [];
 
 /**
  * Tells the canvas's styles how far it is zoomed: `data-zoom="far"` on
@@ -182,16 +186,23 @@ const Canvas: FC<CanvasProps> = ({
   // The canvas's bar chooses: the map by zoom, at every zoom, or never (metroView.ts).
   const metroMode = useMetroMode();
   const mapShown = metroOn && metroMode !== "steps";
+  // Shown now: React Flow would work out every hidden connection at each step of a pan or zoom.
+  const mapNow = useStore((state) => mapShown && showsMap(state.transform[2], metroMode, FAR_ZOOM));
+  const large = nodes.length > LARGE_WORKFLOW;
+  // Global Settings → Features, off by default: frame rate and what is simplified, on the canvas.
+  const performanceOn = useFeature("canvasPerformance");
+  const hidden = performanceOn ? nodes.filter((node) => node.hidden).length : 0;
 
   return (
     <div
       className="canvas-zoom grow h-full"
       ref={reactFlowWrapper}
       data-metro={mapShown ? "" : undefined}
+      data-large={large ? "" : undefined}
     >
       <ReactFlow
         nodes={nodes}
-        edges={edges}
+        edges={mapNow ? NO_EDGES : edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
@@ -212,19 +223,25 @@ const Canvas: FC<CanvasProps> = ({
         minZoom={0.01}
         // A large pipeline zooms and pans faster with only what is in view in
         // the page. Not for small ones: a step added out of view should be there.
-        onlyRenderVisibleElements={nodes.length > LARGE_WORKFLOW}
+        onlyRenderVisibleElements={large}
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
         <ZoomLevel target={reactFlowWrapper} map={mapShown && metroMode === "map"} />
         <Moving target={reactFlowWrapper} />
-        {mapShown && <MetroLayer target={reactFlowWrapper} />}
+        {mapShown && <MetroLayer target={reactFlowWrapper} edges={edges} />}
         <CustomControls
           history={history}
           onShowShortcuts={onShowShortcuts}
           onZoomToFailed={onZoomToFailed}
         />
         {minimapOn && <CanvasMinimap />}
+        {performanceOn && (
+          <CanvasPerformance
+            target={reactFlowWrapper}
+            load={{ nodes: nodes.length, hidden, edges: edges.length, large, largeFrom: LARGE_WORKFLOW, map: mapNow, minimap: minimapOn }}
+          />
+        )}
       </ReactFlow>
     </div>
   );
