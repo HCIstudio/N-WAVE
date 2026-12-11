@@ -4,9 +4,9 @@ import CanvasNotices from "./CanvasNotices";
 
 describe("CanvasNotices", () => {
   it("says the workflow is locked while it runs, and shows nothing otherwise", () => {
-    const { rerender, container } = render(<CanvasNotices isRunning missingNfCoreComponents={[]} onNfCoreInstalled={() => {}} />);
+    const { rerender, container } = render(<CanvasNotices isRunning />);
     expect(screen.getByRole("status", { name: "Workflow locked" })).toBeTruthy();
-    rerender(<CanvasNotices isRunning={false} missingNfCoreComponents={[]} onNfCoreInstalled={() => {}} />);
+    rerender(<CanvasNotices isRunning={false} />);
     expect(container.textContent).toBe("");
   });
 });

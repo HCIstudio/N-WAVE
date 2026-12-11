@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, installMissingComponents, test } from "./fixtures";
 
 test.describe("templates and glossary", () => {
   test("a new workflow starts from the QC template, ready to install and run", async ({ page }) => {
@@ -11,9 +11,7 @@ test.describe("templates and glossary", () => {
     await page.getByRole("dialog", { name: "Start a new workflow" }).getByRole("button", { name: "QC of FASTQ files" }).click();
     await expect(page).toHaveURL(/\/workflow\//);
 
-    const banner = page.getByRole("alert", { name: "Missing nf-core components" });
-    await banner.getByRole("button", { name: "Install them" }).click();
-    await expect(banner).toHaveCount(0, { timeout: 60_000 });
+    await installMissingComponents(page);
     for (const label of ["Samplesheet", "FastQC", "MultiQC"]) {
       await expect(page.locator(".react-flow__node").filter({ hasText: label }).first()).toBeVisible();
     }

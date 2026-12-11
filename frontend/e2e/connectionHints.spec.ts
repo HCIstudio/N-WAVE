@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { canvasSettled, expect, test } from "./fixtures";
+import { canvasSettled, expect, installMissingComponents, test } from "./fixtures";
 
 const handle = (page: Page, nodeId: string, type: "source" | "target", name: string): Locator =>
   page.locator(`[data-id="${nodeId}"] .react-flow__handle.${type}[data-handleid="${name}"]`);
@@ -18,9 +18,7 @@ test.describe("connection hints", () => {
       route.fulfill({ contentType: "text/plain", body: "process STAND_IN {\n}\n" }),
     );
     await page.goto("./workflow/builtin:rnaseq-star-salmon");
-    const banner = page.getByRole("alert", { name: "Missing nf-core components" });
-    await banner.getByRole("button", { name: "Install them" }).click();
-    await expect(banner).toHaveCount(0, { timeout: 60_000 });
+    await installMissingComponents(page);
     // The example's own connections all fit.
     await expect(page.getByRole("button", { name: /^Connection warning/ })).toHaveCount(0);
     await canvasSettled(page);

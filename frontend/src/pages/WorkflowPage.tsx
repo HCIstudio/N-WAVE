@@ -94,6 +94,9 @@ import RunCacheSettings from "../components/common/workflow/RunCacheSettings";
 import { publishCourseStage } from "../courses/courseStage";
 import type { WorkflowSource } from "./workflow/workflowExport";
 import { useWorkflowExports } from "./workflow/useWorkflowExports";
+import { useNfCoreInstall } from "./workflow/useNfCoreInstall";
+import MissingNfCoreNotice from "../components/canvas/MissingNfCoreNotice";
+import InstallComponentsDialog, { type InstallNeed } from "../components/canvas/InstallComponentsDialog";
 
 const WorkflowPageContent: React.FC = () => {
   const {
@@ -224,6 +227,14 @@ const WorkflowPageContent: React.FC = () => {
   useCanvasActivity({ workflowId, nodes, edges, isLoading: workflow.isLoading });
   const { missingNfCoreComponents, reloadInstalledNfCore } =
     useLibraryNodes(nodes);
+  // Installing them: from the workflow check, or the dialog that comes up
+  // when running or opening a step needs them.
+  const nfCoreInstall = useNfCoreInstall(missingNfCoreComponents, reloadInstalledNfCore);
+  const [installNeed, setInstallNeed] = useState<InstallNeed | null>(null);
+  const closeInstallDialog = useCallback(() => setInstallNeed(null), []);
+  // Opening a step asks once per workflow: after "Not now", its other steps open without asking.
+  const askedForStep = useRef<string | undefined>(undefined);
+  const needsInstall = missingNfCoreComponents.length > 0;
   // Analyse: the generated code checked (nextflow lint, BioFlow-Insight) and its structure.
   const analysisOn = useFeature("analysis");
   const analysis = useWorkflowAnalysis(nodes, edges, workflowName);
@@ -446,6 +457,10 @@ const WorkflowPageContent: React.FC = () => {
     onSave: saveWorkflow,
     onRun: () => {
       if (isRunning) return;
+      if (needsInstall) {
+        setInstallNeed({ kind: "run" });
+        return;
+      }
       if (check.blockedReason) {
         showToast(check.blockedReason, "info");
         return;
@@ -807,6 +822,15 @@ const WorkflowPageContent: React.FC = () => {
                   return;
                 }
                 panels.open(node.id);
+                const component = (node.data as NodeData).nwaveNfCoreModuleId;
+                if (
+                  typeof component === "string" &&
+                  missingNfCoreComponents.includes(component) &&
+                  askedForStep.current !== workflowId
+                ) {
+                  askedForStep.current = workflowId;
+                  setInstallNeed({ kind: "step", label: nodeLabels[node.id] ?? component, component });
+                }
               }}
               isValidConnection={isValidConnection}
               onConnectStart={onConnectStart}
@@ -916,11 +940,8 @@ const WorkflowPageContent: React.FC = () => {
               onClose={() => setAnalysisOpen(false)}
             />
           )}
-          <CanvasNotices
-            isRunning={isRunning}
-            missingNfCoreComponents={missingNfCoreComponents}
-            onNfCoreInstalled={reloadInstalledNfCore}
-          />
+          <CanvasNotices isRunning={isRunning} />
+          <InstallComponentsDialog need={installNeed} install={nfCoreInstall} onClose={closeInstallDialog} />
           <DeleteDropZone
             isDragging={deletion.isDragging}
             isHovering={deletion.isHoveringDropZone}
@@ -948,11 +969,15 @@ const WorkflowPageContent: React.FC = () => {
           onSave={saveWorkflow}
           exports={exports}
           isExporting={isExporting}
-          onRun={() => run.run(runSettings, { resume: resume.resume })}
+          onRun={() => {
+            // Missing components keep Run clickable: it offers to install them.
+            if (needsInstall) setInstallNeed({ kind: "run" });
+            else void run.run(runSettings, { resume: resume.resume });
+          }}
           isSaved={workflow.isSaved}
           isSaving={workflow.isSaving}
           isRunning={isRunning}
-          runBlockedReason={check.blockedReason ?? demoUnavailable}
+          runBlockedReason={needsInstall && !demoUnavailable ? null : (check.blockedReason ?? demoUnavailable)}
           viewControl={
             <CanvasViewSwitch
               view={canvasView.view}
@@ -973,7 +998,7 @@ const WorkflowPageContent: React.FC = () => {
             ) : undefined
           }
           checkControl={
-            check.mode === "off" && check.problems.length === 0 ? undefined : (
+            check.mode === "off" && check.problems.length === 0 && !needsInstall && nfCoreInstall.failures.length === 0 ? undefined : (
               <WorkflowCheckButton
                 problems={check.problems}
                 nodeLabels={nodeLabels}
@@ -983,6 +1008,16 @@ const WorkflowPageContent: React.FC = () => {
                 blocking={check.mode === "block"}
                 nodeGroups={nodeGroups}
                 focusGroup={checkFocus}
+                notice={
+                  needsInstall || nfCoreInstall.failures.length > 0
+                    ? {
+                        content: <MissingNfCoreNotice install={nfCoreInstall} />,
+                        label: nfCoreInstall.installing
+                          ? "Installing nf-core components"
+                          : `${missingNfCoreComponents.length} nf-core component${missingNfCoreComponents.length === 1 ? "" : "s"} to install`,
+                      }
+                    : null
+                }
               />
             )
           }

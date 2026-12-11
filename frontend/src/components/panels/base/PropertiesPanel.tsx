@@ -122,8 +122,7 @@ const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         <p className="rounded-md border border-amber-500/60 bg-amber-100 px-3 py-2 text-sm text-amber-900">
           This nf-core component isn&apos;t installed on this server yet, so the
           node has no settings and adds nothing to the generated workflow.
-          Install it with &quot;Install them&quot; in the banner above the
-          canvas.
+          Install it from the workflow check, next to Run in the bottom bar.
         </p>
       );
     }

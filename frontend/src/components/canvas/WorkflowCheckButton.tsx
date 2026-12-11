@@ -2,7 +2,7 @@
 // list of them (each one can show its node). A long list comes in sections,
 // by kind or by group (#321), each opened to see its findings.
 
-import { AlertTriangle, CheckCircle2, ChevronRight, Loader, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Loader, PackagePlus, RefreshCw, XCircle } from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EXPLAINED, howExplainedUrl } from "../../docs/links";
@@ -31,6 +31,11 @@ interface WorkflowCheckButtonProps {
   nodeGroups?: Record<string, string>;
   /** Opens the check at a group's findings (a count on its frame was clicked); `at` tells clicks apart. */
   focusGroup?: { group: string; at: number } | null;
+  /**
+   * Something to do before the findings, at the top of the check: the nf-core
+   * components to install. The button shows that there is one.
+   */
+  notice?: { content: React.ReactNode; label: string } | null;
 }
 
 /** Up to this many findings come as one list; more, in sections. */
@@ -66,6 +71,7 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
   blocking = true,
   nodeGroups = {},
   focusGroup = null,
+  notice = null,
 }) => {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("kind");
@@ -128,8 +134,8 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
         type="button"
         onClick={() => setOpen((current) => !current)}
         aria-expanded={open}
-        aria-label={`Workflow check: ${summary}`}
-        title={`Workflow check: ${summary}`}
+        aria-label={`Workflow check: ${summary}${notice ? `. ${notice.label}` : ""}`}
+        title={`Workflow check: ${summary}${notice ? `. ${notice.label}` : ""}`}
         className="flex items-center gap-1 rounded-md p-1.5 text-xs font-medium hover:bg-accent"
       >
         {errors > 0 ? (
@@ -140,6 +146,11 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
           <CheckCircle2 className="h-4 w-4 text-nextflow-green" aria-hidden />
         )}
         {problems.length > 0 && <span>{problems.length}</span>}
+        {notice && (
+          <span className="ml-0.5 flex items-center text-amber-600" title={notice.label}>
+            <PackagePlus className="h-4 w-4" aria-hidden />
+          </span>
+        )}
       </button>
 
       {open && (
@@ -166,6 +177,7 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
             </button>
             )}
           </div>
+          {notice && <div className="mb-2">{notice.content}</div>}
           {problems.length === 0 ? (
             <p className="text-sm text-text-light">
               Nothing to fix: the workflow is ready to run.

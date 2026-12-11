@@ -104,9 +104,9 @@ test.describe("a recorded run in the demo", () => {
     await panel.getByRole("button", { name: "Minimize run panel" }).click();
 
     await page.locator('.react-flow__node[data-id="star_align"]').dblclick();
-    // Demo 3's notice about its nf-core modules covers the panel's tabs: the keyboard reaches them.
-    await page.getByRole("tab", { name: "Results" }).focus();
-    await page.keyboard.press("Enter");
+    // Demo 3's nf-core modules aren't installed: opening a step asks, and the question closes.
+    await page.getByRole("dialog", { name: "Install nf-core components?" }).getByRole("button", { name: "Not now" }).click();
+    await page.getByRole("tab", { name: "Results" }).click();
     const view = page.getByRole("region", { name: "File accesses of this step" });
     await view.getByRole("combobox").selectOption({ label: "STAR_ALIGNMENT (WT_REP1)" });
     // From the recording: STAR read the trimmed reads TRIM_GALORE (WT_REP1) wrote.

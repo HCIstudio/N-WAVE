@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { canvasSettled, expect, test } from "./fixtures";
+import { canvasSettled, expect, installMissingComponents, test } from "./fixtures";
 
 // Global Settings → Features: a switched-off feature is hidden everywhere,
 // and workflows still open.
@@ -63,9 +63,7 @@ test("without connection hints, inputs aren't marked while dragging", async ({ p
   await switchOff(page, "Connection hints");
 
   await page.goto("./workflow/builtin:rnaseq-star-salmon");
-  const banner = page.getByRole("alert", { name: "Missing nf-core components" });
-  await banner.getByRole("button", { name: "Install them" }).click();
-  await expect(banner).toHaveCount(0, { timeout: 60_000 });
+  await installMissingComponents(page);
   await canvasSettled(page);
 
   const box = await handle(page, "reference", "source", "fasta").boundingBox();
