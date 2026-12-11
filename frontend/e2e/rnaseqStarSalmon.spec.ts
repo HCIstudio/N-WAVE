@@ -52,29 +52,35 @@ test.describe("RNA-seq (STAR + Salmon) example", () => {
       example.edges.length
     );
 
-    // Its nf-core modules aren't installed in a fresh browser yet.
-    const banner = page.getByRole("alert", { name: "Missing nf-core components" });
-    await expect(banner).toContainText(
-      `uses ${example.components.length} nf-core components`
-    );
-    await expect(banner).toContainText("nf-core/star/align");
-    // It sits at the top of the canvas, clear of the bottom bar.
-    const bannerBox = await banner.boundingBox();
-    const barBox = await page
-      .locator("[data-tutorial-bottom-bar]")
-      .boundingBox();
-    expect(bannerBox && barBox && bannerBox.y + bannerBox.height).toBeLessThan(
-      barBox?.y ?? 0
-    );
-    expect(bannerBox?.y).toBeLessThan((page.viewportSize()?.height ?? 0) / 2);
-    // The list of components folds away; a node's panel opens over the notice, its tabs clickable.
-    await expect(banner.getByText("Show which")).toBeVisible();
-    await page.locator(`[data-id="${example.nodes.find((node) => node.type !== "note")?.id}"]`).dblclick();
+    // Its nf-core modules aren't installed in a fresh browser yet: the workflow
+    // check says so, and nothing covers the canvas.
+    await expect(page.getByRole("region", { name: "Missing nf-core components" })).toHaveCount(0);
+    const check = page.getByRole("button", {
+      name: new RegExp(`^Workflow check: .*${example.components.length} nf-core components to install`),
+    });
+    await expect(check).toBeVisible();
+
+    // Opening one of their steps asks to install them, in a dialog that closes.
+    const step = example.nodes.find((node) => typeof (node.data as { nwaveNfCoreModuleId?: unknown }).nwaveNfCoreModuleId === "string");
+    if (!step) throw new Error("the example has no nf-core step");
+    await page.locator(`[data-id="${step.id}"]`).dblclick();
+    const dialog = page.getByRole("dialog", { name: "Install nf-core components?" });
+    await expect(dialog).toContainText(`uses ${(step.data as { nwaveNfCoreModuleId: string }).nwaveNfCoreModuleId}, which isn't installed`);
+    await dialog.getByRole("button", { name: "Not now" }).click();
+    await expect(dialog).toHaveCount(0);
+    // The step's panel opened behind it, its tabs clickable.
     await page.getByRole("tab", { name: "Code" }).click();
     await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Close Panel" }).click();
-    await banner.getByRole("button", { name: "Install them" }).click();
-    await expect(banner).toHaveCount(0, { timeout: 60_000 });
+
+    // Installed from the check.
+    await check.click();
+    const notice = page.getByRole("region", { name: "Missing nf-core components" });
+    await expect(notice).toContainText(`uses ${example.components.length} nf-core components`);
+    await expect(notice.getByText("Show which")).toBeVisible();
+    await notice.getByRole("button", { name: "Install them" }).click();
+    await expect(notice).toHaveCount(0, { timeout: 60_000 });
+    await page.keyboard.press("Escape");
 
     // Every step shows the code it adds.
     for (const node of example.nodes.filter((candidate) => candidate.type !== "note")) {

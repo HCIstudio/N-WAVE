@@ -20,8 +20,8 @@ prefix**.
 
 ### Opening it
 Open **Demo 3 - nf-core/rnaseq rebuilt from nodes** on the home page. Its 11 nf-core components (10 modules and
-one subworkflow) aren't installed on a fresh install. A banner lists them; click **Install
-them**. The subworkflow brings in five samtools modules and the `bam_stats_samtools`
+one subworkflow) aren't installed on a fresh install. Open the workflow check next to **Run**
+(it shows a package icon) and click **Install them**. The subworkflow brings in five samtools modules and the `bam_stats_samtools`
 subworkflow. In the browser demo they install into the browser.
 
 The example is read-only. Opening panels and Code tabs doesn't change it. Changing a
@@ -54,7 +54,7 @@ The results go to `results/`, in the same layout as above.
 
 ### Manual check (release testing)
 1. Start a fresh Docker install of N-WAVE (`docker compose up -d`).
-2. Open **Demo 3 - nf-core/rnaseq rebuilt from nodes**, click **Install them** and wait for the banner to go.
+2. Open **Demo 3 - nf-core/rnaseq rebuilt from nodes**, open the workflow check next to **Run**, click **Install them** and wait until the list of missing components is gone.
 3. Click **Run Workflow**. The run should finish with "Workflow Complete".
 4. In the run panel's **Results**, open `multiqc/multiqc_report.html`. It should list four
    samples with FastQC, Cutadapt, STAR, Salmon and SAMtools sections.

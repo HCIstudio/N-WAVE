@@ -140,3 +140,12 @@ export const expectImportNote = async (page: Page, text: string | RegExp): Promi
   await page.keyboard.press("Escape");
   await expect(list).toHaveCount(0);
 };
+
+/** Installs the nf-core components the open workflow lacks, from the workflow check next to Run. */
+export const installMissingComponents = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { name: /^Workflow check: .*nf-core component/ }).click();
+  const notice = page.getByRole("region", { name: "Missing nf-core components" });
+  await notice.getByRole("button", { name: /^Install (them|it)$/ }).click();
+  await expect(notice).toHaveCount(0, { timeout: 60_000 });
+  await page.keyboard.press("Escape");
+};
