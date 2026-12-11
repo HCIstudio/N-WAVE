@@ -24,7 +24,7 @@ describe("lineTip", () => {
     expect(text[1]).toBe("o0 → i0o1 → i1o2 → i2o3 → i3and 2 more");
   });
 
-  it("explains a shared input's stubs and a connection in the code", () => {
+  it("explains a shared input's faint line and a connection in the code", () => {
     expect(lineTip(line([], { broadcast: true }), stations).at(-1)?.textContent).toMatch(/shared input/);
     expect(lineTip(line([], { code: true }), stations).at(-1)?.textContent).toMatch(/in the code/);
   });

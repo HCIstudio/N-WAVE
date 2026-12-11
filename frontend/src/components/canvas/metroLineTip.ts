@@ -39,7 +39,7 @@ export const lineTip = (line: MetroLine, stations: Map<string, Station>): HTMLEl
   }
   const notes = [
     line.code && "A connection made in the code (dashed).",
-    line.broadcast && !line.code && "A shared input: many steps read it, so its line is drawn as stubs at its ends.",
+    line.broadcast && !line.code && "A shared input: many steps read it, so its line is drawn thin and faint.",
   ].filter((note): note is string => Boolean(note));
   for (const note of notes) nodes.push(element("p", note, "mt-0.5 text-text-light"));
   return nodes;

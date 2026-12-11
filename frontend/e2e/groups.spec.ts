@@ -248,4 +248,15 @@ test("the bar switches between the steps and the metro map, whatever the zoom", 
   await view.getByRole("button", { name: "Auto", exact: true }).click();
   await expect(zoom).toHaveAttribute("data-zoom", "far");
   await expect(page.locator("canvas.metro-layer")).toBeVisible();
+
+  // On Map, a double click on a station goes to the step itself: back to Auto, the step drawn.
+  await view.getByRole("button", { name: "Map", exact: true }).click();
+  await canvasSettled(page);
+  const trim = page.locator('.react-flow__node[data-id="n-trim"]');
+  const box = await trim.boundingBox();
+  if (!box) throw new Error("TRIM isn't on the canvas");
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(view.getByRole("button", { name: "Auto", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(zoom).toHaveAttribute("data-zoom", "near");
+  await expect(trim.getByText("TRIM", { exact: true })).toBeVisible();
 });

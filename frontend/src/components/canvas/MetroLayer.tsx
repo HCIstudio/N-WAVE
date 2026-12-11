@@ -15,7 +15,7 @@ import { useContext, useEffect, useRef } from "react";
 import { shownTitlesOf, titleBox, titledFrames } from "../../canvas/frameTitles";
 import { FONT, layoutMetro, type MetroLayout, referenceZoom } from "../../canvas/metroLayout";
 import { metroScene, type SceneEdge, type SceneNode } from "../../canvas/metroMap";
-import { getMetroFullLines, getMetroMode, setMetroExporter, setMetroReference, showsMap, useMetroFullLines, useMetroMode } from "../../canvas/metroView";
+import { getMetroMode, setMetroExporter, setMetroMode, setMetroReference, showsMap, useMetroMode } from "../../canvas/metroView";
 import { lineTip } from "./metroLineTip";
 import MetroLegend from "./MetroLegend";
 import { groupColor } from "../../groups/groupColors";
@@ -170,7 +170,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       paint.setTransform(ratio, 0, 0, ratio, 0, 0);
       paint.clearRect(0, 0, width, height);
       const { runs, problems } = state.current;
-      const result = drawMetro(paint, current, mapOf(current), { x, y, zoom, width, height }, { hovered, hoveredLine, fullBroadcasts: getMetroFullLines(), runs, problems, text, halo, still });
+      const result = drawMetro(paint, current, mapOf(current), { x, y, zoom, width, height }, { hovered, hoveredLine, runs, problems, text, halo, still });
       return { ...result, key, at: [x, y], image };
     };
 
@@ -198,7 +198,7 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       const { transform, width, height } = store.getState();
       const current = sceneOf();
       const [tx, ty, zoom] = transform;
-      const key = `${zoom},${width},${height},${sceneVersion},${state.current.version},${hovered},${hoveredLine},${getMetroFullLines()}`;
+      const key = `${zoom},${width},${height},${sceneVersion},${state.current.version},${hovered},${hoveredLine}`;
       const moved = drawn !== null && (drawn.at[0] + shift[0] !== tx || drawn.at[1] + shift[1] !== ty);
       if (moved) panned = time;
       // Only panned: the image is moved now and drawn again once the view stays.
@@ -261,6 +261,8 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
       if (!id || sceneOf().stations.get(id)?.junction) return;
       event.stopPropagation();
       event.preventDefault();
+      // To the step itself: on Map, back to Auto, so it is drawn as a step there.
+      if (getMetroMode() === "map") setMetroMode("auto");
       void fitView({ nodes: [{ id }], duration: 500, maxZoom: 1 });
     };
     /** The line nearest the pointer, within a few pixels: the topmost drawn. */
@@ -338,7 +340,6 @@ const MetroLayer: React.FC<{ target: React.RefObject<HTMLDivElement | null> }> =
     };
   }, [store, target, fitView]);
   // A new choice of lines (the legend) draws the map again.
-  useMetroFullLines();
 
   const mode = useMetroMode();
   const far = useStore((store) => showsMap(store.transform[2], mode, FAR_ZOOM));
