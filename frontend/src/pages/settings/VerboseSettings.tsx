@@ -48,6 +48,7 @@ const VerboseSettings: React.FC = () => {
   const { features, locked, save } = useFeatures();
   const recording = features.verbose;
   const isLocked = locked.includes("verbose");
+  const performanceLocked = locked.includes("canvasPerformance");
   const participant = useSyncExternalStore(subscribeActivity, getParticipant);
   const [participantDraft, setParticipantDraft] = useState(participant);
   const [summary, setSummary] = useState<ActivitySummary | null>(null);
@@ -87,6 +88,16 @@ const VerboseSettings: React.FC = () => {
       await load();
     } catch (caught: unknown) {
       fail(caught, "Verbose mode could not be switched.");
+    }
+  };
+
+  const togglePerformance = async (on: boolean) => {
+    setMessage(null);
+    try {
+      const saved = await save({ ...features, canvasPerformance: on });
+      logActivity("features.changed", { features: saved.features });
+    } catch (caught: unknown) {
+      fail(caught, "The canvas performance view could not be switched.");
     }
   };
 
@@ -196,6 +207,28 @@ const VerboseSettings: React.FC = () => {
             </span>
           )}
           <span className="block text-xs text-text-light">For everyone using this N-WAVE.</span>
+        </span>
+      </label>
+
+      <label className="mt-3 flex items-start gap-2 text-sm text-text">
+        <input
+          type="checkbox"
+          checked={features.canvasPerformance}
+          disabled={performanceLocked}
+          onChange={(event) => void togglePerformance(event.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-nextflow-green disabled:cursor-not-allowed"
+        />
+        <span>
+          <span className="font-medium">Canvas performance view</span>
+          {performanceLocked && (
+            <span className="ml-2 inline-flex items-center gap-1 text-xs text-text-light">
+              <Lock className="h-3 w-3" aria-hidden />
+              Fixed by this installation
+            </span>
+          )}
+          <span className="block text-xs text-text-light">
+            A small panel above the minimap: frame rate, nodes in the page, and what is simplified to stay fast.
+          </span>
         </span>
       </label>
 
