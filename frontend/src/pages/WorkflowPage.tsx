@@ -94,6 +94,7 @@ import RunCacheSettings from "../components/common/workflow/RunCacheSettings";
 import { publishCourseStage } from "../courses/courseStage";
 import type { WorkflowSource } from "./workflow/workflowExport";
 import { useWorkflowExports } from "./workflow/useWorkflowExports";
+import { setMetroMode, useMetroMode } from "../canvas/metroView";
 import { useNfCoreInstall } from "./workflow/useNfCoreInstall";
 import MissingNfCoreNotice from "../components/canvas/MissingNfCoreNotice";
 import InstallComponentsDialog, { type InstallNeed } from "../components/canvas/InstallComponentsDialog";
@@ -237,6 +238,9 @@ const WorkflowPageContent: React.FC = () => {
   const needsInstall = missingNfCoreComponents.length > 0;
   // Analyse: the generated code checked (nextflow lint, BioFlow-Insight) and its structure.
   const analysisOn = useFeature("analysis");
+  // Steps or metro map, chosen in the canvas's bar (metroView.ts).
+  const metroOn = useFeature("metroMap");
+  const metroMode = useMetroMode();
   const analysis = useWorkflowAnalysis(nodes, edges, workflowName);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   // When steps run: the analysis's conditions with the Parameters node's values.
@@ -862,6 +866,17 @@ const WorkflowPageContent: React.FC = () => {
                       onToggle: () => {
                         setChannelCodeHidden(!channelCodeHidden);
                         logActivity(channelCodeHidden ? "canvas.channelCodeShown" : "canvas.channelCodeHidden");
+                      },
+                    }
+                  : undefined
+              }
+              view={
+                metroOn
+                  ? {
+                      mode: metroMode,
+                      onChange: (mode) => {
+                        setMetroMode(mode);
+                        logActivity("canvas.viewChosen", { mode });
                       },
                     }
                   : undefined

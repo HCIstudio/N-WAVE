@@ -59,6 +59,20 @@ const entries = [
     related: ["channel"],
   },
   {
+    id: "channel-code",
+    term: "Channel code",
+    definition:
+      "The channel operators between steps (map, join, mix…): they reshape what flows from step to step, but run no tool. Hidden, each step is drawn straight to the steps its data reaches; the code stays the same.",
+    related: ["channel-operator", "channel"],
+  },
+  {
+    id: "metro-map",
+    term: "Metro map",
+    definition:
+      "A large workflow zoomed far out, drawn like a metro map: each step a station in its group's color, each connection a line. Point at a line to see what data it carries.",
+    related: ["channel-code", "node"],
+  },
+  {
     id: "text-step",
     term: "Text step",
     definition:
@@ -231,6 +245,8 @@ const docs: Record<GlossaryId, WikiLink> = {
   task: { page: "Running-Workflows", anchor: "the-run-panel" },
   channel: { page: "Building-Workflows", anchor: "connecting" },
   "channel-operator": { page: "Nodes", anchor: "channel-operator" },
+  "channel-code": { page: "Building-Workflows", anchor: "hiding-channel-code" },
+  "metro-map": { page: "Building-Workflows", anchor: "finding-your-way-on-a-large-canvas" },
   "text-step": { page: "Nodes", anchor: "text-files" },
   branch: { page: "Nodes", anchor: "branches-if--else-if--else" },
   tuple: { page: "nf-core-Library", anchor: "using-a-module" },

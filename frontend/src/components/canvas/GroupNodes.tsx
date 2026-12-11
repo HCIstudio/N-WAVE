@@ -12,7 +12,8 @@ import type React from "react";
 import { createContext, useContext } from "react";
 import type { GroupNodeData } from "../../canvas/canvasViews";
 import { farTitleZoom, shownTitlesOf, titlePlacementZoom } from "../../canvas/frameTitles";
-import { useMetroReference } from "../../canvas/metroView";
+import { useMetroMode, useMetroReference } from "../../canvas/metroView";
+import { useFeature } from "../../settings/useFeatures";
 import { NodeProblemsContext } from "../../execution/NodeProblemsContext";
 import { RunTasksContext } from "../../execution/RunTasksContext";
 import type { GroupFoldData } from "../../groups/folding";
@@ -26,9 +27,19 @@ import { FAR_ZOOM } from "./zoomLevel";
  * connection on each step of a zoom. Rounded: a name redraws only when its size changes.
 
  */
+/** Whether the canvas draws as zoomed far out: below FAR_ZOOM, or the metro map chosen for every zoom. */
+const useFarAt = (): ((zoom: number) => boolean) => {
+  // Both hooks always run: a short-circuit would change the hooks' order.
+  const mode = useMetroMode();
+  const metroOn = useFeature("metroMap");
+  const pinned = mode === "map" && metroOn;
+  return (zoom) => pinned || zoom < FAR_ZOOM;
+};
+
 const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
   const reference = useMetroReference();
-  const scale = useStore((state) => (state.transform[2] < FAR_ZOOM ? Math.round((1.3 / farTitleZoom(state.transform[2], reference)) * 100) / 100 : 0));
+  const farAt = useFarAt();
+  const scale = useStore((state) => (farAt(state.transform[2]) ? Math.round((1.3 / farTitleZoom(state.transform[2], reference)) * 100) / 100 : 0));
   // No wider than its frame, drawn larger: a name doesn't run under the next frame's.
   return scale > 0 ? { transform: `scale(${scale})`, maxWidth: width ? width / scale : undefined } : undefined;
 };
@@ -42,9 +53,10 @@ const useFarTitleStyle = (width?: number): React.CSSProperties | undefined => {
  */
 const useTitleShift = (id: string): number | null => {
   const reference = useMetroReference();
+  const farAt = useFarAt();
   return useStore((state) => {
     const zoom = state.transform[2];
-    if (zoom >= FAR_ZOOM) return 0;
+    if (!farAt(zoom)) return 0;
     return shownTitlesOf(state.nodeLookup, titlePlacementZoom(zoom, reference)).get(id) ?? null;
   });
 };

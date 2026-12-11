@@ -224,3 +224,28 @@ test("zoomed far out, the steps are a metro map: a station selects its step, a d
   await expect(map).toHaveCount(1);
   await expect(trim.getByText("TRIM", { exact: true })).toBeVisible();
 });
+
+// The view chosen in the bar: the map at any zoom, or the steps at any zoom.
+test("the bar switches between the steps and the metro map, whatever the zoom", async ({ page }) => {
+  await importScript(page, true);
+  const zoom = page.locator(".canvas-zoom");
+  const view = page.getByRole("group", { name: "Draw the workflow as" });
+  await expect(zoom).not.toHaveAttribute("data-zoom", "far");
+
+  await view.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(view.getByRole("button", { name: "Map", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(zoom).toHaveAttribute("data-zoom", "far");
+  await expect(page.locator("canvas.metro-layer")).toBeVisible();
+
+  await view.getByRole("button", { name: "Steps", exact: true }).click();
+  await expect(page.locator("canvas.metro-layer")).toHaveCount(0);
+  const zoomOut = page.locator("[data-canvas-controls]").getByRole("button", { name: "Zoom out" });
+  for (let index = 0; index < 12; index += 1) await zoomOut.click();
+  await expect(page.locator("canvas.metro-layer")).toHaveCount(0);
+  await expect(page.locator('.react-flow__node[data-id="n-trim"]')).toBeVisible();
+
+  // Back to Auto: zoomed this far out, the map.
+  await view.getByRole("button", { name: "Auto", exact: true }).click();
+  await expect(zoom).toHaveAttribute("data-zoom", "far");
+  await expect(page.locator("canvas.metro-layer")).toBeVisible();
+});

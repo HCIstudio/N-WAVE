@@ -4,7 +4,9 @@
 
 import { ArrowUpFromDot, ChevronRight, Code, FoldVertical, UnfoldVertical } from "lucide-react";
 import type React from "react";
+import type { MetroMode } from "../../canvas/metroView";
 import { groupTitle } from "../../groups/groups";
+import Term from "../common/ui/Term";
 
 interface GroupBarProps {
   workflowName: string;
@@ -20,6 +22,8 @@ interface GroupBarProps {
   channelCode?: { hidden: boolean; onToggle: () => void };
   /** Find a step, first in the bar. */
   find?: React.ReactNode;
+  /** Steps or metro map (Global Settings → Features): by zoom, or one of them at every zoom. */
+  view?: { mode: MetroMode; onChange: (mode: MetroMode) => void };
 }
 
 const BAR =
@@ -50,6 +54,34 @@ const ChannelCodeToggle: React.FC<{ hidden: boolean; onToggle: () => void }> = (
   </button>
 );
 
+const VIEWS: Array<{ mode: MetroMode; label: string; title: string }> = [
+  { mode: "auto", label: "Auto", title: "The steps up close; zoomed far out, a metro map of the whole workflow" },
+  { mode: "steps", label: "Steps", title: "The steps at every zoom: no metro map" },
+  { mode: "map", label: "Map", title: "The metro map at every zoom: zoom into a part of it" },
+];
+
+/** How the canvas draws the workflow: the steps, the metro map, or which one by how far it is zoomed out. */
+const ViewChoice: React.FC<{ mode: MetroMode; onChange: (mode: MetroMode) => void }> = ({ mode, onChange }) => (
+  <div className="flex items-center gap-1">
+    <fieldset className="flex items-center gap-0.5 rounded-sm border-0 bg-accent/40 p-0.5 text-xs">
+      <legend className="sr-only">Draw the workflow as</legend>
+      {VIEWS.map((view) => (
+        <button
+          key={view.mode}
+          type="button"
+          aria-pressed={mode === view.mode}
+          title={view.title}
+          onClick={() => onChange(view.mode)}
+          className={`rounded-sm px-1.5 py-0.5 ${mode === view.mode ? "bg-background font-medium text-text shadow-sm" : "text-text-light hover:text-text"}`}
+        >
+          {view.label}
+        </button>
+      ))}
+    </fieldset>
+    <Term id="metro-map" />
+  </div>
+);
+
 const GroupBar: React.FC<GroupBarProps> = ({
   workflowName,
   stepIn,
@@ -60,8 +92,15 @@ const GroupBar: React.FC<GroupBarProps> = ({
   onStepOut,
   channelCode,
   find,
+  view,
 }) => {
-  const toggle = channelCode && <ChannelCodeToggle {...channelCode} />;
+  const toggle = channelCode && (
+    <span className="flex items-center">
+      <ChannelCodeToggle {...channelCode} />
+      <Term id="channel-code" />
+    </span>
+  );
+  const choice = view && <ViewChoice {...view} />;
   if (stepIn) {
     return (
       <div className={BAR}>
@@ -89,14 +128,16 @@ const GroupBar: React.FC<GroupBarProps> = ({
           Step out
         </button>
         {toggle}
+        {choice}
       </div>
     );
   }
-  if (groups === 0 && !toggle && !find) return null;
+  if (groups === 0 && !toggle && !find && !choice) return null;
   return (
     <div role="toolbar" aria-label="Canvas" className={BAR}>
       {find}
       {toggle}
+      {choice}
       {folded < groups && (
         <button type="button" onClick={() => onFoldAll(true)} className={BUTTON} title="Show each group as one node">
           <FoldVertical className="h-4 w-4" aria-hidden />

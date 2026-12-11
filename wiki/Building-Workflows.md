@@ -63,13 +63,20 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   shows the metro map, with room at its sides for the names at its edges, more on the right,
   where names run); the
   buttons next to it zoom in and out. A workflow opens fitted.
+- **Steps or map**: the bar at the top left of the canvas chooses how the workflow is drawn.
+  **Auto** (the default) draws the steps and switches to the metro map when you zoom far out;
+  **Steps** always draws the steps, however far out; **Map** always draws the metro map, however
+  close in, to follow its lines step by step. The choice is kept in this browser.
 - **Far out**, as when a large workflow is seen whole, the workflow is drawn as a **metro
   map**: each step is a station, each group a line in its color, and the connections run level,
   upright or at 45°. Lines into one step run **side by side** into it, ordered by where they come
   from, so none crosses another there, and the station is as tall as the lines meeting at it;
   lines out of a step leave it the same way. On their way, two lines never run over each other or
   through a station they don't stop at: no part of a line, level, upright or slanted, passes a
-  station it isn't connected to. Where a group's line meets another color, the station is drawn
+  station it isn't connected to, and none runs out past its ends and back (a spike) or around a
+  group to reach a neighbor: where only crossing a station would avoid that, the line crosses it.
+  Lines of one group side by side are drawn in a few shades of its color, so they can be told
+  apart. Where a group's line meets another color, the station is drawn
   white, as an interchange; connections between groups are thin.
   - The map is **one view**: it is laid out once, for the zoom the whole workflow fits at, and
     zooming in or out only makes it larger or smaller (its lines, stations and names grow up to
@@ -79,9 +86,13 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   - **Every connection is drawn.** Connections between groups, through channel code or between
     steps far apart are thin. Those out of a step that feeds more than four others, or into one
     that gathers from more than four (a reference read by many steps, a report collecting from
-    all), are also faint, fainter the more there are, so the lines data flows along from step to
-    step read first; a group's own lines are never faint. Hover a station, or select
-    a step, and its connections are drawn in full on top. Two steps have one line between them,
+    all), are drawn as **stubs**: a short piece at each end, so the lines data flows along from
+    step to step read first; a group's own lines are never stubs. Hover a station, point at a
+    line, or select a step, and its connections are drawn in full on top. The legend's **Draw
+    shared inputs' lines in full** draws them whole, faint.
+  - **What a line carries**: point at a line and it lights up, the others fade, and a note beside
+    the pointer names the two steps, each channel on it (the output it leaves by, the input it
+    goes into, its name in the script where it has one) and the channel code it runs through. Two steps have one line between them,
     however many channels connect them.
   - **Junctions.** With channel code hidden, data that goes from several steps through the same
     channel code to several other steps (a pipeline's prepared references, read by most of its
@@ -90,12 +101,15 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     step it reaches, instead of a line from every step to every other. A junction's lines share
     a few tracks, as trunks, and branch off near their steps. Hover a junction to see the code's name and light up its lines. Channel code is a small amber station, an
   [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
-  diamond. Small dashes move along the lines, from each step to the next, as data flows (in a
+  diamond. Small dashes move along the lines, from each step to the next, as data flows (along
+  the lines only, stopping short of the stations) (in a
   very large workflow only along a selected or hovered station's lines and into and out of
   running steps; not with reduced motion).
   - The names that fit are drawn beside their stations, the most connected first, never over a
-    station and off the lines where there is room; hover a station to see its name.
-  - A small banner at the top says that the view is a simplified overview. Into and out of the
+    station and off the lines where there is room; hover a station to see its name. Zoomed in on
+    the map (with **Map** chosen), the names left out come back where they fit.
+  - A small banner at the top says that the view is a simplified overview; its **Legend** explains
+    the stations, lines, shades, stubs, junctions and run colors. Into and out of the
     map, the map and the steps fade into each other, so it is clear the view changes.
   - **Export → Diagram → Metro map** saves the map as a PNG, with the groups' frames and names
     ([Exporting](https://github.com/HCIstudio/N-WAVE/wiki/Exporting-Projects)).
@@ -148,7 +162,11 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 ### Hiding channel code
 
 Channel code (the nodes that reshape channels between steps: `map`, `mix`, `join`,
-`Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. The **Channel
+`Channel.fromPath` and the like) is most of a large nf-core pipeline's canvas. It runs no tool:
+it only regroups, filters or combines what one step hands to the next, inside Nextflow itself. So
+to see *what the workflow does* (which tools run, and in which order) it can be hidden; to see
+*how the data is shaped* on its way, or to debug a channel that is empty or has the wrong
+shape, show it. The **(i)** next to the switch explains this too. The **Channel
 code** switch, at the top left of the canvas, hides it when switched off, to see how the tools
 connect. A workflow with more than 60 steps opens with it off; the switch is remembered per
 workflow.

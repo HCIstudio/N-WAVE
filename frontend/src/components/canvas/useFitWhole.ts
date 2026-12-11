@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { type FitViewOptions, useReactFlow, useStoreApi } from "@xyflow/react";
 import { FIT_PADDING } from "../../canvas/metroLayout";
+import { getMetroMode, showsMap } from "../../canvas/metroView";
 import { FAR_ZOOM } from "./zoomLevel";
 
 /** React Flow's own padding, a part of the view's size (fitView's default). */
@@ -19,7 +20,7 @@ export const useFitWhole = () => {
       const { width, height } = store.getState();
       const bounds = getNodesBounds(getNodes().filter((node) => !node.hidden));
       const zoom = Math.min(width / Math.max(1, bounds.width), height / Math.max(1, bounds.height)) / (1 + PADDING);
-      return fitView({ ...options, padding: zoom < FAR_ZOOM ? FIT_PADDING : PADDING });
+      return fitView({ ...options, padding: showsMap(zoom, getMetroMode(), FAR_ZOOM) ? FIT_PADDING : PADDING });
     },
     [fitView, getNodes, getNodesBounds, store],
   );

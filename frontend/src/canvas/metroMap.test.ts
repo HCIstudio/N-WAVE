@@ -179,6 +179,18 @@ describe("metroScene", () => {
     expect(scene.stations.get("a")?.degree).toBe(1);
   });
 
+  it("keeps what each channel on a line carries: its ports, its name and the code it runs through", () => {
+    const scene = metroScene([step("a"), step("b", { x: 400 })], [
+      { id: "e1", source: "a", target: "b", sourceHandle: "bam", targetHandle: "reads", data: { via: "ch_bam" } },
+      { id: "e2", source: "a", target: "b", sourceHandle: "bai", targetHandle: "index", data: { via: [{ id: "m", label: "map" }] } },
+      { id: "e3", source: "a", target: "b", sourceHandle: "bam", targetHandle: "reads", data: { via: "ch_bam" } },
+    ]);
+    expect(scene.lines[0].carries).toEqual([
+      { out: "bam", in: "reads", via: [], channel: "ch_bam" },
+      { out: "bai", in: "index", via: ["map"] },
+    ]);
+  });
+
   it("runs lines through the same hidden code to many steps via one junction: n + m lines, not n × m", () => {
     const sources = ["s1", "s2", "s3"];
     const targets = ["t1", "t2", "t3", "t4"];
