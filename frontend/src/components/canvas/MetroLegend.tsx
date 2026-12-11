@@ -1,11 +1,9 @@
 // What the metro map's marks mean (MetroLayer): opened from the map's banner.
 // For people new to it: a station is a step, a line a connection, and what
-// the colors, dashes and stubs say. Also where the lines of shared inputs
-// (a prepared genome read by most steps) are drawn in full or as stubs.
+// the colors, dashes and faint lines say.
 
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { setMetroFullLines, useMetroFullLines } from "../../canvas/metroView";
 
 const Swatch: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <svg aria-hidden width="34" height="14" viewBox="0 0 34 14" className="shrink-0">
@@ -51,11 +49,10 @@ const ROWS: Array<{ mark: React.ReactNode; text: string }> = [
   {
     mark: (
       <Swatch>
-        <line x1="2" y1="7" x2="11" y2="7" stroke="#3b82f6" strokeWidth="2" opacity="0.6" />
-        <line x1="23" y1="7" x2="32" y2="7" stroke="#3b82f6" strokeWidth="2" opacity="0.6" />
+        <line x1="2" y1="7" x2="32" y2="7" stroke="#3b82f6" strokeWidth="1.5" opacity="0.55" />
       </Swatch>
     ),
-    text: "Short stubs: a shared input, such as a prepared genome, that many steps read. Point at a station to see where its stubs go.",
+    text: "Thin and faint: a shared input, such as a prepared genome, that many steps read, or a line between groups. Point at it to light it up.",
   },
   {
     mark: (
@@ -78,7 +75,6 @@ const ROWS: Array<{ mark: React.ReactNode; text: string }> = [
 
 const MetroLegend: React.FC = () => {
   const [open, setOpen] = useState(false);
-  const full = useMetroFullLines();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -117,12 +113,8 @@ const MetroLegend: React.FC = () => {
           </ul>
           <p className="mt-2 text-text-light">
             Moving dashes: data flowing from step to step. Point at a line to see what it carries; click a station to
-            select its step and see its path; double-click it to zoom to it.
+            select its step and see its path; double-click it to zoom to the step.
           </p>
-          <label className="mt-2 flex items-center gap-2">
-            <input type="checkbox" checked={full} onChange={(event) => setMetroFullLines(event.target.checked)} />
-            Draw shared inputs' lines in full
-          </label>
         </section>
       )}
     </div>

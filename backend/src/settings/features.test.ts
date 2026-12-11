@@ -33,7 +33,8 @@ describe("features", () => {
     expect(features.verbose).toBe(false);
     // The I/O monitor runs a privileged container: only when switched on.
     expect(features.ioMonitor).toBe(false);
-    for (const id of FEATURE_IDS.filter((id) => !["workflowCheck", "verbose", "ioMonitor"].includes(id))) {
+    expect(features.canvasPerformance).toBe(false);
+    for (const id of FEATURE_IDS.filter((id) => !["workflowCheck", "verbose", "ioMonitor", "canvasPerformance"].includes(id))) {
       expect(features[id], id).toBe(true);
     }
   });

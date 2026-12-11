@@ -314,6 +314,18 @@
   visibility: hidden;
 }
 
+/* A large workflow (Canvas.tsx, LARGE_WORKFLOW): its lines always solid. Zoomed in, a long dotted
+   line is thousands of dots, and hundreds of them took the browser seconds to draw after each
+   pan or zoom. Lines through hidden channel code are fainter instead of dotted; lines in code
+   stay amber and branches in their arms' colors. */
+.canvas-zoom[data-large] .react-flow__edge path {
+  /* biome-ignore lint/complexity/noImportantStyles: React Flow and the edges set the dashes on each path. */
+  stroke-dasharray: none !important;
+}
+.canvas-zoom[data-large] [data-derived="through"] .react-flow__edge-path {
+  stroke-opacity: 0.55;
+}
+
 /* While the view pans or zooms (Canvas.tsx, Moving): solid lines, as dashes
    are slow to draw again at each step of the movement. */
 .canvas-zoom[data-moving] .react-flow__edge path {

@@ -1,4 +1,5 @@
-import { useMemo, useCallback } from "react";
+import { useContext, useMemo, useCallback } from "react";
+import { WorkflowContext } from "../../context/WorkflowContext";
 import { useEdges, useNodes, type Node } from "@xyflow/react";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { getIncomingFiles } from "../../utils/workflowConnections";
@@ -7,7 +8,10 @@ export const useOperatorPanel = (
   node: Node<NodeData>,
   onSave: (nodeId: string, data: Partial<NodeData>) => void
 ) => {
-  const edges = useEdges();
+  // The workflow's own connections where there is one: the canvas hands React Flow none while the
+  // metro map is shown (Canvas.tsx).
+  const storeEdges = useEdges();
+  const edges = useContext(WorkflowContext)?.edges ?? storeEdges;
   const nodes = useNodes<Node<NodeData>>();
 
   const incomingFiles = useMemo(() => {

@@ -49,6 +49,11 @@ export const FEATURE_SWITCHES: FeatureSwitch[] = [
     off: "Zoomed far out, steps are drawn as plain boxes and connections as thin lines, not as a metro map.",
   },
   {
+    id: "canvasPerformance",
+    label: "Canvas performance view",
+    off: "No performance panel on the canvas (the default). On, a small panel on the canvas shows its frame rate, how much of the workflow it draws, what it leaves out or simplifies to stay fast, and what helps when it is slow.",
+  },
+  {
     id: "failureExplanations",
     label: "Failure explanations",
     off: "A failed run shows its log, without an explanation in plain language.",

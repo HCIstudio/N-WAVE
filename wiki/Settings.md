@@ -89,6 +89,11 @@ everyone using this N-WAVE and are saved as soon as you change one (no **Save** 
 | Workflow analysis | `analysis` | No **Analyse** button: the workflow's code isn't checked with nextflow lint and BioFlow-Insight, and its structure isn't shown ([Workflow analysis](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis)). |
 | When steps run | `conditions` | Steps show no conditions from the analysis, and aren't greyed out by the parameters' values ([When a step runs](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis#when-a-step-runs)). |
 
+**Canvas performance view** (`canvasPerformance`) is off by default. On, a small panel at the
+top right of the canvas shows its frame rate, its slowest frames, how much of the workflow it
+draws, what it leaves out or simplifies to stay fast, and what helps when it is slow
+([Finding your way on a large canvas](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#finding-your-way-on-a-large-canvas)).
+
 [Verbose mode](#verbose-mode) is switched the same way (`verbose`, off by default) and can be
 fixed by the installation too.
 

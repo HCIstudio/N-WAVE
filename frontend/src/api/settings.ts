@@ -58,6 +58,8 @@ export interface Features {
   stepPath: boolean;
   /** Zoomed far out, a large workflow drawn as a metro map: steps as stations, data flowing along lines. */
   metroMap: boolean;
+  /** The canvas's frame rate and what slows it down, shown on the canvas; off by default. */
+  canvasPerformance: boolean;
   workflowCheck: WorkflowCheckMode;
   failureExplanations: boolean;
   glossary: boolean;
@@ -87,6 +89,7 @@ export const DEFAULT_FEATURES: Features = {
   hideChannelCode: true,
   stepPath: true,
   metroMap: true,
+  canvasPerformance: false,
   workflowCheck: "block",
   failureExplanations: true,
   glossary: true,

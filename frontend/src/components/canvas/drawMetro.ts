@@ -12,7 +12,7 @@ export const RUN_COLORS: Record<string, string> = {
 };
 
 /** A map with more lines than this flows only along a selected or hovered station's lines. */
-const FLOWING_LINES = 400;
+export const FLOWING_LINES = 400;
 
 export interface MetroView {
   /** Where the canvas's origin is, and its zoom, as React Flow's transform. */
@@ -27,8 +27,6 @@ export interface MetroStyle {
   hovered: string | null;
   /** The line pointed at: drawn over all, the others faded. */
   hoveredLine?: string | null;
-  /** Lines of shared inputs (MetroLine.broadcast) in full, not as stubs at their ends. */
-  fullBroadcasts?: boolean;
   runs: Record<string, { status?: string } | undefined>;
   problems: Record<string, Array<{ level: string }> | undefined>;
   /** The names' color, and the background's (behind names, inside stations). */
@@ -48,8 +46,6 @@ export interface MetroDrawn {
   lineHits: Array<{ id: string; path: Path2D }>;
 }
 
-/** How long a shared input's line is drawn at each end (px, at the map's size): a stub that says where it goes. */
-const STUB = 26;
 /** Zoomed in this many times the map's own zoom, the names it left out come back where they fit. */
 const LABELS_BACK = 1.4;
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -129,7 +125,7 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
 
   // The lines: broadcasts and transfers first, under the groups' own; those of a hovered station or selected path last, over all.
   const pointed = style.hoveredLine ?? null;
-  const routes: Array<{ id: string; points: Point[]; path: Path2D; color: string; dim: boolean; code: boolean; faint: number; lit: boolean; stub: boolean; flowing: boolean }> = [];
+  const routes: Array<{ id: string; points: Point[]; path: Path2D; color: string; dim: boolean; code: boolean; faint: number; lit: boolean; flowing: boolean }> = [];
   for (const line of scene.lines) {
     const points = (layout.routes.get(line.id) ?? []).map(screen);
     if (points.length < 2) continue;
@@ -139,8 +135,6 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
     const touched = (hovered !== null && (line.from === hovered || line.to === hovered)) || line.id === pointed;
     const lit = touched || (path && !line.dim);
     const running = runs[line.from]?.status === "running" || runs[line.to]?.status === "running";
-    // A shared input's line (a genome prepared, read by most steps): a stub at each end, but where it is looked at.
-    const stub = line.broadcast && !lit && !style.fullBroadcasts;
     routes.push({
       id: line.id,
       points,
@@ -153,29 +147,17 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
       // lines data flows along from step to step read first. Between groups, far or made in code: thinner.
       faint: lit ? 0 : line.broadcast ? 2 : line.transfer || line.code || line.distant ? 1 : 0,
       lit: touched,
-      stub,
       flowing: !style.still && !line.code && !(line.dim && !touched) && (pointed === null || touched) && (lit || running || (!large && !line.transfer && !line.broadcast)),
     });
   }
   paint.lineCap = "round";
   paint.lineJoin = "round";
-  const stubLength = STUB * size;
   const lineHits: MetroDrawn["lineHits"] = [];
   for (const route of [...routes].sort((left, right) => right.faint - left.faint || Number(left.lit) - Number(right.lit))) {
-    paint.globalAlpha = route.dim ? 0.12 : route.lit ? 1 : route.faint === 2 ? 0.55 : route.faint === 1 ? 0.6 : 0.95;
+    paint.globalAlpha = route.dim ? 0.12 : route.lit ? 1 : route.faint === 2 ? 0.35 : route.faint === 1 ? 0.6 : 0.95;
     paint.strokeStyle = route.color;
     paint.lineWidth = route.lit ? lineWidth * 1.4 : route.code || route.faint ? Math.max(1, lineWidth / 2.5) : lineWidth;
     paint.setLineDash(route.code ? [6 * size, 5 * size] : []);
-    if (route.stub) {
-      // Off its station, fading out: where it comes from and goes, not across the map.
-      const total = route.points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point[0] - route.points[index][0], point[1] - route.points[index][1]), 0);
-      const stub = new Path2D();
-      for (const part of [cutRoute(route.points, 0, Math.max(0, total - stubLength)), cutRoute(route.points, Math.max(0, total - stubLength), 0)])
-        if (part.length > 1) stub.addPath(pathOf(part, 10 * size));
-      paint.stroke(stub);
-      lineHits.push({ id: route.id, path: stub });
-      continue;
-    }
     paint.stroke(route.path);
     lineHits.push({ id: route.id, path: route.path });
   }
@@ -274,7 +256,7 @@ export const drawMetro = (paint: CanvasRenderingContext2D, scene: MetroScene, la
   // Data flows along the lines, not into the stations: each flow stops short of them.
   const clearOf = radius * 1.6 + 2;
   const flows = routes
-    .filter((route) => route.flowing && !route.stub)
+    .filter((route) => route.flowing)
     .flatMap((route) => {
       const part = cutRoute(route.points, clearOf, clearOf);
       return part.length > 1 ? [pathOf(part, 10 * size)] : [];

@@ -86,10 +86,10 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   - **Every connection is drawn.** Connections between groups, through channel code or between
     steps far apart are thin. Those out of a step that feeds more than four others, or into one
     that gathers from more than four (a reference read by many steps, a report collecting from
-    all), are drawn as **stubs**: a short piece at each end, so the lines data flows along from
-    step to step read first; a group's own lines are never stubs. Hover a station, point at a
-    line, or select a step, and its connections are drawn in full on top. The legend's **Draw
-    shared inputs' lines in full** draws them whole, faint.
+    all), are also thin and faint, so the lines data flows along from step to step read first;
+    a group's own lines are never faint. Every line is drawn whole, from the step it leaves to
+    the step it reaches. Hover a station, point at a line, or select a step, and its connections
+    are drawn in full on top.
   - **What a line carries**: point at a line and it lights up, the others fade, and a note beside
     the pointer names the two steps, each channel on it (the output it leaves by, the input it
     goes into, its name in the script where it has one) and the channel code it runs through. Two steps have one line between them,
@@ -109,7 +109,7 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     station and off the lines where there is room; hover a station to see its name. Zoomed in on
     the map (with **Map** chosen), the names left out come back where they fit.
   - A small banner at the top says that the view is a simplified overview; its **Legend** explains
-    the stations, lines, shades, stubs, junctions and run colors. Into and out of the
+    the stations, lines, shades, faint lines, junctions and run colors. Into and out of the
     map, the map and the steps fade into each other, so it is clear the view changes.
   - **Export → Diagram → Metro map** saves the map as a PNG, with the groups' frames and names
     ([Exporting](https://github.com/HCIstudio/N-WAVE/wiki/Exporting-Projects)).
@@ -118,7 +118,8 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     check the Nextflow version) is a small dim station without a name, as channel code is; its
     step says "runs no tasks", and its panel explains why it has nothing inside.
   - Click a station to select its step (its [path](#finding-your-way-on-a-large-canvas) lights
-    up); double-click it to zoom to the step. Drag anywhere else to pan.
+    up); double-click it to zoom to the step (with **Map** chosen, this goes back to **Auto**,
+    so the step is drawn). Drag anywhere else to pan.
   - During and after a run, each station shows its step's state: amber while running, green
     when done, red when failed. A step with an error from the
     [workflow check](#the-workflow-check) has a red ring.
@@ -131,8 +132,15 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
     the lines ending at its sides.
   - Switched off in [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features),
     steps far out are plain blocks (steps bright, channel code dim) and connections thin lines.
-- **Large workflows** (more than 150 nodes) keep only what is in view in the page, and while
-  the view moves, dashed lines are drawn solid: zooming and panning stay smooth.
+- **Large workflows** (more than 150 nodes) keep only what is in view in the page, and draw
+  every connection solid, not dashed (lines through hidden channel code are fainter instead):
+  long dashed lines are what makes a browser slow. While the metro map is shown, the
+  connections under it are not laid out at all. Zooming and panning stay smooth.
+- **Canvas performance view**: switched on in
+  [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features)
+  (off by default), a small panel at the top right of the canvas shows its frame rate, its
+  slowest frames, how much of the workflow is in the page, how long the metro map takes, what is
+  left out or simplified to stay fast, and, when the canvas is slow, what helps.
 - **Long connections**, between steps far apart (an index prepared at the start and used near
   the end), are faint, so the lines between neighboring steps read first. On a selected step's
   path, or with the mouse on them, they are drawn in full.

@@ -70,25 +70,18 @@ export const useMetroMode = (): MetroMode => useSyncExternalStore(subscribe, () 
 export const showsMap = (zoom: number, current: MetroMode, farZoom: number): boolean =>
   current === "map" || (current === "auto" && zoom < farZoom);
 
-/** Lines of shared inputs (a prepared genome read by most steps) in full, not as stubs: chosen in the map's legend. */
-const FULL_KEY = "nwave.metroFullLines";
-let full = (() => {
-  try {
-    return localStorage.getItem(FULL_KEY) === "1";
-  } catch {
-    return false;
-  }
-})();
-export const getMetroFullLines = (): boolean => full;
-export const setMetroFullLines = (value: boolean): void => {
-  if (value === full) return;
-  full = value;
-  try {
-    if (value) localStorage.setItem(FULL_KEY, "1");
-    else localStorage.removeItem(FULL_KEY);
-  } catch {
-    // Not kept.
-  }
-  for (const listener of listeners) listener();
+
+/** What the metro map last laid out and drew (MetroLayer), for the canvas's performance view. */
+export interface MetroStats {
+  stations: number;
+  lines: number;
+  /** How long laying the map out took, the last time it was (ms). */
+  layoutMs: number;
+  /** How long drawing it took, the last time it was (ms). */
+  drawMs: number;
+}
+let stats: MetroStats | null = null;
+export const setMetroStats = (next: MetroStats | null): void => {
+  stats = next;
 };
-export const useMetroFullLines = (): boolean => useSyncExternalStore(subscribe, () => full);
+export const getMetroStats = (): MetroStats | null => stats;
