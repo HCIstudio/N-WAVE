@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CanvasLoad, frameStats, hintsOf, limitsOf } from "./CanvasPerformance";
+import { type CanvasLoad, frameStats, hintOf, limitsOf } from "./CanvasPerformance";
 
 const load = (extra: Partial<CanvasLoad> = {}): CanvasLoad => ({
   nodes: 40,
@@ -33,26 +33,18 @@ describe("limitsOf", () => {
     expect(limitsOf(load(), null, false)).toEqual([]);
   });
 
-  it("names what a large workflow on the metro map leaves out, with the map's size", () => {
+  it("names what a large workflow on the metro map leaves out", () => {
     const limits = limitsOf(load({ nodes: 800, hidden: 480, large: true, map: true }), { stations: 260, lines: 513, layoutMs: 150, drawMs: 2 }, true);
-    expect(limits).toEqual([
-      expect.stringMatching(/^A large workflow \(800 nodes, from 150 on\): only what is in view/),
-      "480 nodes hidden (channel code or folded groups): not drawn.",
-      expect.stringMatching(/260 stations and 513 lines/),
-      expect.stringMatching(/^More than 400 lines: data flows only along/),
-      expect.stringMatching(/^Reduced motion/),
-    ]);
+    expect(limits.map((limit) => limit.label)).toEqual(["large", "480 hidden", "map", "flow on hover", "no motion"]);
+    expect(limits[0].detail).toMatch(/^More than 150 nodes: only what is in view/);
   });
 });
 
-describe("hintsOf", () => {
-  it("suggests the map, fewer steps and no minimap where they would help", () => {
-    const hints = hintsOf(load({ nodes: 300 }));
-    expect(hints[0]).toMatch(/choose Map/);
-    expect(hints.some((hint) => /Hide channel code/.test(hint))).toBe(true);
-    expect(hints.some((hint) => /minimap off/.test(hint))).toBe(true);
-    // Already on the map, with no minimap: neither is suggested.
-    const fewer = hintsOf(load({ map: true, minimap: false }));
-    expect(fewer.some((hint) => /choose Map|minimap/.test(hint))).toBe(false);
+describe("hintOf", () => {
+  it("suggests the map first, then fewer steps, then no minimap", () => {
+    expect(hintOf(load({ nodes: 300 }))).toMatch(/choose Map/);
+    expect(hintOf(load({ nodes: 300, map: true }))).toMatch(/Hide channel code/);
+    expect(hintOf(load({ map: true }))).toMatch(/minimap off/);
+    expect(hintOf(load({ map: true, minimap: false }))).toBe("Close other tabs");
   });
 });

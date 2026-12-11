@@ -76,14 +76,16 @@ test("without connection hints, inputs aren't marked while dragging", async ({ p
   await page.mouse.up();
 });
 
-test("the canvas performance view, switched on, shows the frame rate and what is simplified", async ({ page }) => {
+test("the canvas performance view, switched on in verbose mode, sits above the minimap", async ({ page }) => {
   await page.goto("./workflow/builtin:rnaseq-star-salmon");
   await canvasSettled(page);
   // Off by default.
   await expect(page.getByRole("region", { name: "Canvas performance" })).toHaveCount(0);
 
   await page.goto("./settings");
-  const box = page.getByRole("region", { name: "Features" }).getByRole("checkbox", { name: /^Canvas performance view/ });
+  // A debugging tool, next to verbose mode, not among the features.
+  await expect(features(page).getByRole("checkbox", { name: /^Canvas performance view/ })).toHaveCount(0);
+  const box = page.getByRole("region", { name: "Verbose mode", exact: true }).getByRole("checkbox", { name: /^Canvas performance view/ });
   await expect(box).not.toBeChecked();
   await box.check();
   await expect(box).toBeChecked();
@@ -91,7 +93,12 @@ test("the canvas performance view, switched on, shows the frame rate and what is
   await page.goto("./workflow/builtin:rnaseq-star-salmon");
   const panel = page.getByRole("region", { name: "Canvas performance" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("heading", { name: /Canvas performance/ })).toContainText(/\d+ fps/);
-  await expect(panel).toContainText(/\d+ nodes, \d+ connections/);
-  await expect(panel).toContainText("Nothing: the whole workflow is drawn as it is.");
+  await expect(panel.getByRole("heading")).toContainText(/\d+ fps/);
+  await expect(panel).toContainText(/\d+ \/ \d+ nodes · \d+ lines/);
+  // Nothing simplified in a small workflow.
+  await expect(panel.getByRole("list", { name: "Simplified to stay fast" })).toHaveCount(0);
+  const panelBox = await panel.boundingBox();
+  const minimapBox = await page.locator(".react-flow__minimap").boundingBox();
+  expect(panelBox && minimapBox && panelBox.y + panelBox.height <= minimapBox.y).toBe(true);
+  expect(Math.abs((panelBox?.x ?? 0) - (minimapBox?.x ?? 0))).toBeLessThan(2);
 });

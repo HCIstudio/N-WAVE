@@ -1,6 +1,6 @@
-// The canvas's performance view (Global Settings → Features, off by default):
-// how smoothly the canvas draws, how much of the workflow is in the page, what
-// is left out or simplified to stay fast, and what helps when it is slow. For
+// The canvas's performance view (Global Settings → Verbose mode, off by default):
+// a small panel above the minimap with the frame rate, how much of the workflow
+// is in the page, and what is simplified to stay fast. A debugging tool, for
 // checking how N-WAVE copes with a large workflow on a given computer.
 
 import { Panel } from "@xyflow/react";
@@ -28,7 +28,7 @@ export interface CanvasLoad {
 export const SLOW_FRAME = 50;
 /** Below this many frames a second, the view says what helps. */
 export const SLOW_FPS = 30;
-/** The frames and long tasks looked at: the last few seconds. */
+/** The frames looked at: the last few seconds. */
 const WINDOW = 5000;
 
 export interface FrameStats {
@@ -51,35 +51,30 @@ export const frameStats = (times: readonly number[]): FrameStats | null => {
   };
 };
 
-/** What the canvas leaves out or simplifies now, to stay fast: each in a sentence. */
-export const limitsOf = (load: CanvasLoad, map: MetroStats | null, reducedMotion: boolean): string[] => {
-  const limits: string[] = [];
+/** What the canvas leaves out or simplifies now, to stay fast: a short label each, the details on hover. */
+export const limitsOf = (load: CanvasLoad, map: MetroStats | null, reducedMotion: boolean): Array<{ label: string; detail: string }> => {
+  const limits: Array<{ label: string; detail: string }> = [];
   if (load.large)
-    limits.push(
-      `A large workflow (${load.nodes} nodes, from ${load.largeFrom} on): only what is in view is in the page, and its lines are solid, not dashed.`,
-    );
-  if (load.hidden > 0) limits.push(`${load.hidden} nodes hidden (channel code or folded groups): not drawn.`);
+    limits.push({
+      label: "large",
+      detail: `More than ${load.largeFrom} nodes: only what is in view is in the page, and lines are solid, not dashed.`,
+    });
+  if (load.hidden > 0) limits.push({ label: `${load.hidden} hidden`, detail: "Channel code or folded groups: not drawn." });
   if (load.map) {
-    limits.push(
-      map
-        ? `Metro map: the steps' boxes and lines aren't drawn; the map draws ${map.stations} stations and ${map.lines} lines.`
-        : "Metro map: the steps' boxes and lines aren't drawn.",
-    );
+    limits.push({ label: "map", detail: "The metro map is drawn instead of the steps' boxes and lines." });
     if (map && map.lines > FLOWING_LINES)
-      limits.push(`More than ${FLOWING_LINES} lines: data flows only along a hovered or selected station's lines and running steps.`);
+      limits.push({ label: "flow on hover", detail: `More than ${FLOWING_LINES} lines: data flows only along a hovered or selected station's lines.` });
   }
-  if (reducedMotion) limits.push("Reduced motion (your system's setting): nothing flows or moves.");
+  if (reducedMotion) limits.push({ label: "no motion", detail: "Reduced motion (your system's setting): nothing flows or moves." });
   return limits;
 };
 
-/** What helps when the canvas is slow, for what it holds and shows now. */
-export const hintsOf = (load: CanvasLoad): string[] => {
-  const hints: string[] = [];
-  if (!load.map) hints.push("Zoom out, or choose Map in the bar: the metro map draws much faster than the steps.");
-  if (load.nodes - load.hidden > 60) hints.push("Hide channel code, or fold the groups you don't need: fewer steps to draw.");
-  if (load.minimap) hints.push("Switch the minimap off (Global Settings → Features).");
-  hints.push("Close other tabs; a browser with hardware acceleration on draws faster.");
-  return hints;
+/** The one thing that helps most when the canvas is slow, for what it shows now. */
+export const hintOf = (load: CanvasLoad): string => {
+  if (!load.map) return "Zoom out or choose Map";
+  if (load.nodes - load.hidden > 60) return "Hide channel code or fold groups";
+  if (load.minimap) return "Switch the minimap off";
+  return "Close other tabs";
 };
 
 const round = (value: number) => (value >= 10 ? Math.round(value) : Math.round(value * 10) / 10);
@@ -89,8 +84,7 @@ const REFRESH = 500;
 
 interface Sample {
   frames: FrameStats | null;
-  longTasks: { count: number; longest: number } | null;
-  inPage: { nodes: number; edges: number };
+  inPage: number;
   map: MetroStats | null;
 }
 
@@ -105,34 +99,16 @@ const CanvasPerformance: React.FC<{ load: CanvasLoad; target: RefObject<HTMLDivE
       while (times.length > 0 && time - times[0] > WINDOW) times.shift();
       frame = requestAnimationFrame(tick);
     });
-    // Long tasks (Chromium): the page busy for 50 ms or more at once.
-    const tasks: Array<{ at: number; duration: number }> = [];
-    let observer: PerformanceObserver | null = null;
-    const supportsLongTasks = typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("longtask");
-    if (supportsLongTasks) {
-      observer = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) tasks.push({ at: entry.startTime, duration: entry.duration });
-      });
-      observer.observe({ type: "longtask" });
-    }
     const timer = window.setInterval(() => {
-      const now = performance.now();
-      while (tasks.length > 0 && now - tasks[0].at > WINDOW) tasks.shift();
-      const wrapper = target.current;
       setSample({
         frames: frameStats(times),
-        longTasks: supportsLongTasks ? { count: tasks.length, longest: Math.max(0, ...tasks.map((task) => task.duration)) } : null,
-        inPage: {
-          nodes: wrapper?.querySelectorAll(".react-flow__node").length ?? 0,
-          edges: wrapper?.querySelectorAll(".react-flow__edge").length ?? 0,
-        },
+        inPage: target.current?.querySelectorAll(".react-flow__node").length ?? 0,
         map: getMetroStats(),
       });
     }, REFRESH);
     return () => {
       cancelAnimationFrame(frame);
       window.clearInterval(timer);
-      observer?.disconnect();
     };
   }, [target]);
 
@@ -140,68 +116,42 @@ const CanvasPerformance: React.FC<{ load: CanvasLoad; target: RefObject<HTMLDivE
   const slow = frames !== null && frames !== undefined && frames.fps < SLOW_FPS;
   const limits = limitsOf(load, load.map ? (sample?.map ?? null) : null, reducedMotion);
   return (
-    <Panel position="top-right" className="!mt-16">
+    // Just above the minimap, as wide; at its place when there is none.
+    <Panel
+      position="bottom-left"
+      className={`!left-0 !m-4 !mb-0 ${load.minimap ? "!bottom-[13.75rem] max-[860px]:!bottom-14" : "!bottom-14"}`}
+    >
       <section
         aria-label="Canvas performance"
-        className="nodrag nopan w-72 rounded-lg border border-panel-border bg-panel-background/95 p-3 text-xs text-text shadow-lg"
+        className="nodrag nopan w-[202px] rounded-md border border-accent bg-background/95 px-2 py-1.5 text-[11px] leading-4 text-text-light"
       >
-        <h2 className="flex items-center gap-1.5 font-semibold">
-          <Gauge className="h-4 w-4" aria-hidden />
-          Canvas performance
-          <span className={`ml-auto text-sm tabular-nums ${slow ? "text-danger" : frames && frames.fps < 50 ? "text-warning" : "text-nextflow-green"}`}>
+        <h2 className="flex items-baseline gap-1 text-text">
+          <Gauge className="h-3.5 w-3.5 self-center" aria-hidden />
+          <span className={`text-sm font-semibold tabular-nums ${slow ? "text-danger" : frames && frames.fps < 50 ? "text-warning" : "text-nextflow-green"}`}>
             {frames ? `${round(frames.fps)} fps` : "…"}
           </span>
+          <span className="ml-auto tabular-nums" title={`Slowest frame in the last 5 s; ${frames?.slow ?? 0} over ${SLOW_FRAME} ms`}>
+            {frames ? `max ${Math.round(frames.worst)} ms` : ""}
+          </span>
         </h2>
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-text-light">
-          <dt>Slowest frame</dt>
-          <dd className="tabular-nums text-text">
-            {frames ? `${Math.round(frames.worst)} ms, ${frames.slow} over ${SLOW_FRAME} ms` : "…"} <span className="text-text-light">(last 5 s)</span>
-          </dd>
-          {sample?.longTasks && (
-            <>
-              <dt>Busy at once</dt>
-              <dd className="tabular-nums text-text">
-                {sample.longTasks.count === 0 ? "never 50 ms or more" : `${sample.longTasks.count}×, up to ${Math.round(sample.longTasks.longest)} ms`}
-              </dd>
-            </>
-          )}
-          <dt>Workflow</dt>
-          <dd className="tabular-nums text-text">
-            {load.nodes} nodes, {load.edges} connections
-          </dd>
-          <dt>In the page</dt>
-          <dd className="tabular-nums text-text">
-            {sample ? `${sample.inPage.nodes} nodes, ${sample.inPage.edges} lines` : "…"}
-          </dd>
-          {load.map && sample?.map && (
-            <>
-              <dt>Metro map</dt>
-              <dd className="tabular-nums text-text">
-                laid out in {round(sample.map.layoutMs)} ms, drawn in {round(sample.map.drawMs)} ms
-              </dd>
-            </>
-          )}
-        </dl>
-        <h3 className="mt-2 font-medium">Left out or simplified to stay fast</h3>
-        {limits.length > 0 ? (
-          <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-text-light">
+        <p className="tabular-nums" title="Nodes in the page now, of the workflow's nodes; and its connections">
+          {sample ? sample.inPage : "…"} / {load.nodes} nodes · {load.edges} lines
+        </p>
+        {load.map && sample?.map && (
+          <p className="tabular-nums" title="Metro map: layout and drawing time">
+            map {round(sample.map.layoutMs)} + {round(sample.map.drawMs)} ms
+          </p>
+        )}
+        {limits.length > 0 && (
+          <ul aria-label="Simplified to stay fast" className="mt-1 flex flex-wrap gap-1">
             {limits.map((limit) => (
-              <li key={limit}>{limit}</li>
+              <li key={limit.label} title={limit.detail} className="rounded bg-accent px-1 text-text">
+                {limit.label}
+              </li>
             ))}
           </ul>
-        ) : (
-          <p className="mt-0.5 text-text-light">Nothing: the whole workflow is drawn as it is.</p>
         )}
-        {slow && (
-          <>
-            <h3 className="mt-2 font-medium text-danger">Slow here: what helps</h3>
-            <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-text-light">
-              {hintsOf(load).map((hint) => (
-                <li key={hint}>{hint}</li>
-              ))}
-            </ul>
-          </>
-        )}
+        {slow && <p className="mt-1 text-danger">Slow: {hintOf(load)}</p>}
       </section>
     </Panel>
   );

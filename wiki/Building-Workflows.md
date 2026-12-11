@@ -137,10 +137,10 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   long dashed lines are what makes a browser slow. While the metro map is shown, the
   connections under it are not laid out at all. Zooming and panning stay smooth.
 - **Canvas performance view**: switched on in
-  [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features)
-  (off by default), a small panel at the top right of the canvas shows its frame rate, its
-  slowest frames, how much of the workflow is in the page, how long the metro map takes, what is
-  left out or simplified to stay fast, and, when the canvas is slow, what helps.
+  [Global Settings → Verbose mode](https://github.com/HCIstudio/N-WAVE/wiki/Settings#verbose-mode)
+  (off by default), a small panel above the minimap shows the frame rate, the slowest frame,
+  how many nodes are in the page, how long the metro map takes, and what is simplified to stay
+  fast (point at a label for more). When the canvas is slow, it names what helps most.
 - **Long connections**, between steps far apart (an index prepared at the start and used near
   the end), are faint, so the lines between neighboring steps read first. On a selected step's
   path, or with the mouse on them, they are drawn in full.
