@@ -238,6 +238,15 @@ describe("generateNextflowScript edge cases", () => {
     expect(script).toContain("ch_files = channel.fromList(params.files)");
   });
 
+  it("keeps numeric-leading input labels out of Nextflow parameter names", () => {
+    const input = fileInput([{ name: "test_1.fastq.gz", size: 12, content: "reads" }]);
+    input.data.label = "1 file selected";
+    const script = generate([input], []);
+    expect(script).toContain("params.files_1_file_selected = ['test_1.fastq.gz']");
+    expect(script).toContain("ch_files_1_file_selected = channel.fromList(params.files_1_file_selected)");
+    expect(script).not.toContain("params.1_file_selected");
+  });
+
   it("gives a File Input without files an empty channel", () => {
     const script = generate([fileInput([])], []);
     expect(script).toContain("params.files = []");

@@ -44,6 +44,8 @@ export const featuresSchema = z.object({
   conditions: z.boolean().default(true),
   /** Verbose mode: record what happens in N-WAVE (the activity log). Off by default. */
   verbose: z.boolean().default(false),
+  /** Local Ollama assistant for explaining and suggesting workflow changes. */
+  aiCompanion: z.boolean().default(false),
 });
 
 export type Features = z.infer<typeof featuresSchema>;

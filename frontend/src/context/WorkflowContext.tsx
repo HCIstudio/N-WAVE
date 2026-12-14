@@ -27,29 +27,10 @@ import {
 import type { NodeData } from "../components/nodes/BaseNode";
 import { isNodeDataPatchNoop } from "../utils/nodeData";
 import type { ToastType } from "../components/common";
-import { validateConnectionWithNodeDefinitions } from "../registry";
-import { connectionLimitMessage } from "../registry/portArity";
-import { cycleThroughConnection, describeCycle } from "../registry/workflowCycles";
+import { connectionProblem } from "../registry/connectionProblem";
 import { logActivity } from "../activity/activityLog";
 
-/** Why a connection can't be made (shown, and recorded in verbose mode), or null when it can. */
-export const connectionProblem = (
-  connection: Connection,
-  nodes: Node<NodeData>[],
-  edges: Edge[],
-): string | null => {
-  const sourceNode = connection.source ? nodes.find((node) => node.id === connection.source) : undefined;
-  const targetNode = connection.target ? nodes.find((node) => node.id === connection.target) : undefined;
-  const validation = validateConnectionWithNodeDefinitions({ connection, sourceNode, targetNode, nodes, edges });
-  if (!validation.valid) return validation.message || "Invalid connection.";
-  // Channels flow one way: a connection back into its own path is a loop.
-  const loop = cycleThroughConnection(connection, edges);
-  if (loop) {
-    return `This connection would make a loop (${describeCycle(loop, nodes)}). A step's output can't come back to its own input; use a new node instead.`;
-  }
-  // Most inputs take one connection; a second would be left out of the run.
-  return connectionLimitMessage(connection, targetNode, edges);
-};
+export { connectionProblem } from "../registry/connectionProblem";
 
 /** What verbose mode records when a connection was dropped on an input that refused it. */
 export const rejectedConnection = (

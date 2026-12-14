@@ -73,6 +73,11 @@ export const FEATURE_SWITCHES: { id: Exclude<FeatureId, "workflowCheck">; label:
     label: "When steps run",
     off: "Steps show no conditions from the analysis, and aren't greyed out by the parameters' values.",
   },
+  {
+    id: "aiCompanion",
+    label: "AI companion",
+    off: "No local AI assistant panel is shown on workflows.",
+  },
 ];
 
 export const WORKFLOW_CHECK_MODES: { mode: WorkflowCheckMode; label: string; description: string }[] = [

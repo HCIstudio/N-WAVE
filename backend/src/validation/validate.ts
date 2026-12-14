@@ -24,7 +24,7 @@ export const parseBody = <T>(
   res.status(400).json({
     message: "Invalid request body",
     // `error` keeps the single-message field the API has always returned.
-    error: result.error.issues[0]?.message ?? "Invalid request body",
+    error: formatZodIssues(result.error)[0] ?? "Invalid request body",
     details: formatZodIssues(result.error),
   });
   return null;

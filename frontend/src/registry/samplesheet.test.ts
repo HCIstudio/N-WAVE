@@ -237,6 +237,16 @@ describe("Samplesheet node in a workflow", () => {
     expect(script).toMatch(/\bFASTQC\(ch_samplesheet\)/);
   });
 
+  it("uses a valid parameter name when the samplesheet label starts with a count", () => {
+    const renamed = nodes.map((entry) => entry.id === "sheet"
+      ? { ...entry, data: { ...entry.data, label: "2 samples" } }
+      : entry);
+    const script = generateNextflowScript(renamed, edges, "qc", "results", "{workflow_name}");
+    expect(script).toContain('params.samplesheet_2_samples = "${params.inputdir}/samplesheet.csv"');
+    expect(script).toContain("ch_samplesheet_2_samples = channel.fromPath(params.samplesheet_2_samples");
+    expect(script).not.toContain("params.2_samples");
+  });
+
   it("puts the samplesheet into the input files", () => {
     expect(getWorkflowInputFiles(nodes).map((file) => file.name)).toEqual([
       ...uploaded,

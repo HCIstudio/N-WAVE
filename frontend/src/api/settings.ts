@@ -66,6 +66,8 @@ export interface Features {
   conditions: boolean;
   /** Verbose mode: record what happens (the activity log); off by default. */
   verbose: boolean;
+  /** Local Ollama assistant; off unless this installation enables it. */
+  aiCompanion: boolean;
 }
 
 export type FeatureId = keyof Features;
@@ -86,6 +88,7 @@ export const DEFAULT_FEATURES: Features = {
   analysis: true,
   conditions: true,
   verbose: false,
+  aiCompanion: false,
 };
 
 export interface FeatureSettings {

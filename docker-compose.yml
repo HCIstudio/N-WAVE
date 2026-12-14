@@ -3,9 +3,6 @@
     image: mongo:7
     container_name: nwave-mongodb
     restart: unless-stopped
-    ports:
-      # MongoDB has no password: never reachable from other machines.
-      - "127.0.0.1:27017:27017"
     volumes:
       - mongodb_data:/data/db
     healthcheck:
@@ -56,6 +53,16 @@
       # released image of this version, downloaded on first use; to use the
       # local one: docker compose --profile analysis build bioflow
       # NWAVE_BIOFLOW_IMAGE: nwave-bioflow:dev
+      # Local AI companion: Ollama runs separately; enable aiCompanion in Global
+      # Settings once this model is available to the backend container.
+      # NWAVE_OLLAMA_URL: http://host.docker.internal:11434
+      # NWAVE_OLLAMA_MODEL: qwen2.5:7b-instruct
+      NWAVE_OLLAMA_URL: ${NWAVE_OLLAMA_URL:-http://host.docker.internal:11434}
+      NWAVE_OLLAMA_MODEL: ${NWAVE_OLLAMA_MODEL:-}
+      NWAVE_OLLAMA_TIMEOUT_MS: ${NWAVE_OLLAMA_TIMEOUT_MS:-120000}
+      NWAVE_OLLAMA_NUM_CTX: ${NWAVE_OLLAMA_NUM_CTX:-16384}
+      NWAVE_OLLAMA_MAX_CONTEXT_CHARS: ${NWAVE_OLLAMA_MAX_CONTEXT_CHARS:-24000}
+      NWAVE_OLLAMA_MAX_OUTPUT_CHARS: ${NWAVE_OLLAMA_MAX_OUTPUT_CHARS:-8000}
     # Ports are bound to 127.0.0.1: N-WAVE has no login and the backend can
     # start containers on the host's Docker. NWAVE_BIND_ADDRESS=0.0.0.0 opens
     # them to your network (trusted networks only).

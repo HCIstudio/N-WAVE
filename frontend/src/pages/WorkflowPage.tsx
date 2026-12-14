@@ -1,6 +1,6 @@
 import { Loader } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { type Node, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import api, { isDemoMode } from "../api";
@@ -67,7 +67,7 @@ import { useGroups } from "./workflow/useGroups";
 import { buildSubworkflowCopy, CopySubworkflowContext } from "../workflows/copySubworkflowWorkflow";
 import { nestedEntryOf } from "../workflows/nested/nestedEntry";
 import { NestedViewContext } from "../workflows/nested/NestedViewContext";
-import { getProcessNameForNode } from "../generators/core/generateNextflowScript";
+import { generateNextflowScript, getProcessNameForNode } from "../generators/core/generateNextflowScript";
 import { runStages } from "../execution/runStages";
 import { applyRunDefaults } from "../settings/effectiveSettings";
 import { useRunDefaults } from "../settings/useRunDefaults";
@@ -76,6 +76,11 @@ import RunCacheSettings from "../components/common/workflow/RunCacheSettings";
 import { useWorkflowTutorial, WorkflowTutorial } from "./workflow/useWorkflowTutorial";
 import type { WorkflowSource } from "./workflow/workflowExport";
 import { useWorkflowExports } from "./workflow/useWorkflowExports";
+import AiCompanionPanel from "../components/canvas/AiCompanionPanel";
+import type { AssistantResponse } from "../api/assistant";
+import { getNfCoreCatalog, installNfCoreModule, refreshInstalledNfCoreNodes } from "../api/nfcore";
+import { definitionForAssistantId, prepareAssistantProposal } from "../assistant/proposal";
+import { proposalGraphKey } from "../assistant/context";
 
 const WorkflowPageContent: React.FC = () => {
   const {
@@ -107,7 +112,7 @@ const WorkflowPageContent: React.FC = () => {
     [showToast]
   );
   const { id: workflowId } = useParams<{ id: string }>();
-  const { screenToFlowPosition, getNodes, fitView } = useReactFlow();
+  const { screenToFlowPosition, getNodes, getEdges, fitView } = useReactFlow();
 
   const workflow = useWorkflowDocument({
     workflowId,
@@ -206,10 +211,46 @@ const WorkflowPageContent: React.FC = () => {
     documentKey: workflowId,
     isLoading: workflow.isLoading,
   });
+  const aiCompanionOn = useFeature("aiCompanion");
   // Verbose mode: what changes on the canvas.
   useCanvasActivity({ workflowId, nodes, edges, isLoading: workflow.isLoading });
   const { missingNfCoreComponents, reloadInstalledNfCore } =
     useLibraryNodes(nodes);
+  const assistantEditState = useRef({ isRunning, readOnly, workflowId });
+  assistantEditState.current = { isRunning, readOnly, workflowId };
+  const applyAssistantProposal = useCallback(async (proposal: NonNullable<AssistantResponse["proposal"]>) => {
+    if (!(await ensureEditable())) throw new Error("This workflow cannot be edited right now.");
+    const startFingerprint = proposalGraphKey(getNodes(), getEdges());
+    const installs = [...new Set(proposal.operations.filter((operation) => operation.type === "installNfCore").map((operation) => operation.id))];
+    if (installs.length > 0) {
+      const catalog = await getNfCoreCatalog();
+      const entries = [...catalog.modules, ...(catalog.subworkflows ?? [])];
+      for (const id of installs) {
+        const entry = entries.find((candidate) => candidate.id === id);
+        if (!entry || entry.support === "unsupported" || entry.installability?.automatic === false) {
+          throw new Error(`${id} is not available for automatic installation.`);
+        }
+      }
+      for (const operation of proposal.operations) {
+        if (operation.type === "addNode" && !definitionForAssistantId(operation.definitionId) && !installs.includes(operation.definitionId)) {
+          throw new Error(`Node ${operation.definitionId} is not available.`);
+        }
+      }
+      for (const id of installs) {
+        if (!definitionForAssistantId(id)) await installNfCoreModule(id);
+      }
+      await refreshInstalledNfCoreNodes();
+      reloadInstalledNfCore();
+    }
+    if (proposalGraphKey(getNodes(), getEdges()) !== startFingerprint) throw new Error("The workflow changed while the proposal was being prepared. Ask for a new proposal.");
+    if (assistantEditState.current.isRunning || assistantEditState.current.readOnly || assistantEditState.current.workflowId !== workflowId) {
+      throw new Error("The workflow can no longer be edited. Ask for a new proposal after the run or copy is ready.");
+    }
+    const next = prepareAssistantProposal(proposal, getNodes(), getEdges());
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setIsDirty(true);
+  }, [ensureEditable, getNodes, getEdges, setNodes, setEdges, setIsDirty, reloadInstalledNfCore, workflowId]);
   // Analyse: the generated code checked (nextflow lint, BioFlow-Insight) and its structure.
   const analysisOn = useFeature("analysis");
   const analysis = useWorkflowAnalysis(nodes, edges, workflowName);
@@ -233,6 +274,14 @@ const WorkflowPageContent: React.FC = () => {
     missingNfCoreComponents,
     analysisProblems: extraProblems,
   });
+  // The generated script is useful context, but an incomplete canvas may not generate one yet.
+  const assistantScript = useMemo(() => {
+    try {
+      return generateNextflowScript(nodes, edges, workflowName, runSettings.output.directory, runSettings.output.namingPattern);
+    } catch {
+      return undefined;
+    }
+  }, [nodes, edges, workflowName, runSettings.output.directory, runSettings.output.namingPattern]);
   // Connections whose ports don't fit; stable while a drag moves nodes.
   const hintsOn = useFeature("connectionHints");
   const hintsKey = useMemo(
@@ -642,6 +691,18 @@ const WorkflowPageContent: React.FC = () => {
             onNfCoreInstalled={reloadInstalledNfCore}
             importWarnings={workflow.importWarnings}
           />
+          {aiCompanionOn && canvasView.view === "all" && (
+            <AiCompanionPanel
+              workflowId={workflowId ?? ""}
+              nodes={nodes}
+              edges={edges}
+              problems={check.problems}
+              generatedScript={assistantScript}
+              failureText={failure?.explanation}
+              disabled={!canEdit}
+              onApply={applyAssistantProposal}
+            />
+          )}
           <DeleteDropZone
             isDragging={deletion.isDragging}
             isHovering={deletion.isHoveringDropZone}

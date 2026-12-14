@@ -1,0 +1,11 @@
+import { Router } from "express";
+import { assistantMessage, assistantStatus } from "../controllers/assistantController";
+import { addAssistantChatTurn, createAssistantChat, deleteAssistantChat, listAssistantChats } from "../controllers/assistantChatController";
+const router: Router = Router();
+router.get("/status", assistantStatus);
+router.post("/messages", assistantMessage);
+router.get("/chats", listAssistantChats);
+router.post("/chats", createAssistantChat);
+router.post("/chats/:id/messages", addAssistantChatTurn);
+router.delete("/chats/:id", deleteAssistantChat);
+export default router;

@@ -13,6 +13,7 @@ import pipelineRoutes from "./routes/pipelineRoutes";
 import settingsRoutes from "./routes/settingsRoutes";
 import activityRoutes from "./routes/activityRoutes";
 import analysisRoutes from "./routes/analysisRoutes";
+import assistantRoutes from "./routes/assistantRoutes";
 import { getErrorMessage } from "./utils/errors";
 
 /** Maximum JSON/urlencoded request body; input file contents travel inline. */
@@ -64,6 +65,7 @@ export const createApp = (): Express => {
   app.use("/api/settings", settingsRoutes);
   app.use("/api/activity", activityRoutes);
   app.use("/api/analysis", analysisRoutes);
+  app.use("/api/assistant", assistantRoutes);
 
   // Whether N-WAVE answers (pages watch this to notice it went away and came back).
   app.get("/api/health", (_req: Request, res: Response) => {

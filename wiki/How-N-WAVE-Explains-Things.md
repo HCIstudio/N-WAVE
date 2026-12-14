@@ -10,7 +10,7 @@ Each explanation in the app links to its section here.
 | [Failure explanations](#failure-explanations) | The run panel (Steps and Log tabs), the failure notice, earlier runs | Fixed rules matched against the run's log | Each says **Cause** (certain) or **Likely cause**, and shows the log lines it went by |
 | [Suggested fixes](#suggested-fixes) | The failure notice, when no failure explanation fits | Words in the error message | Guesses |
 | [Glossary and Help](#glossary-and-help) | ⓘ buttons next to terms, the Help page | Written by hand | Checked by people, but general: not about your workflow |
-| [AI companion](#ai-companion) | Not in N-WAVE yet | — | — |
+| [AI companion](#ai-companion) | Current canvas, node library and optional documentation | Workflow-specific explanations and reviewed changes | Local model response; check before applying |
 
 None of these explanations are sent anywhere: they are worked out in your browser and on your
 N-WAVE server. In verbose mode (see [Settings](https://github.com/HCIstudio/N-WAVE/wiki/Settings#verbose-mode)) N-WAVE records which
@@ -191,5 +191,21 @@ please [open an issue](https://github.com/HCIstudio/N-WAVE/issues).
 
 ## AI companion
 
-N-WAVE has no AI companion yet; it is planned (see the roadmap in N-WAVE). When it comes, this
-section will say what its answers are based on, how they are marked in the app, and their limits.
+The optional AI companion uses a separately installed local Ollama model. Enable it in Global
+Settings and configure `NWAVE_OLLAMA_MODEL` on the installation. It receives a compact summary of
+the current graph: node settings and ports, explicit connections, check problems, and input file
+names, sizes and types. It does not receive uploaded file bytes by default. For one request at a
+time, you can include short previews of supported text inputs. Binary inputs are never previewed.
+
+The companion can use the current node library, bundled nf-core catalog and metadata from installed
+nf-core modules. A separate per-request option reads selected official Nextflow and nf-core pages;
+the page links appear with the answer. Retrieved pages and input previews are treated as data, not
+instructions. Assistant chats are saved on this installation with a title and a link to their
+workflow. Chats move to the archive when their workflow is deleted, and you can delete chats from
+either history or the archive.
+
+"Suggest change" can return a reviewed list of node additions, settings, connections and eligible
+nf-core installations. N-WAVE validates the proposal against the current graph and node ports when
+you apply it. Applying changes edits the canvas and can be undone; it does not run the workflow.
+The model may be mistaken about scientific meaning or recommend an unsuitable node, so inspect the
+change and run Workflow Check before executing it.

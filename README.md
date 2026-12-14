@@ -146,6 +146,17 @@ CLI is told the engine's minimum API version, since Docker Engine 29 refuses it 
 | `NWAVE_LINT` | `on` | `off` switches the analysis's nextflow lint off. |
 | `NWAVE_LINT_IMAGE` | `nextflow/nextflow:25.10.4` | The image nextflow lint runs in. |
 | `NWAVE_LINT_TIMEOUT` | `120` | Time limit of one lint, in seconds. |
+| `NWAVE_OLLAMA_URL` | `http://host.docker.internal:11434` | URL of the separately installed local Ollama server used by the optional AI companion. |
+| `NWAVE_OLLAMA_MODEL` | none | Installed Ollama model for the AI companion; until set, the companion reports that no model is available. |
+| `NWAVE_OLLAMA_TIMEOUT_MS` | `120000` | Maximum time to wait for an Ollama response. |
+| `NWAVE_OLLAMA_NUM_CTX` | `16384` | Ollama context window in tokens for assistant requests. |
+| `NWAVE_OLLAMA_MAX_CONTEXT_CHARS` | `24000` | Maximum workflow context sent to Ollama. |
+| `NWAVE_OLLAMA_MAX_OUTPUT_CHARS` | `8000` | Maximum accepted Ollama response size. |
+
+The AI companion sends compact workflow summaries to Ollama. Uploaded input contents are included
+only when the user opts into short text previews for that request. Optional documentation lookup
+fetches selected official Nextflow and nf-core pages; it does not send the workflow question or
+input files to those sites. See [How N-WAVE Explains Things](wiki/How-N-WAVE-Explains-Things.md#ai-companion).
 
 The Docker setups also read `NWAVE_BIND_ADDRESS` (default `127.0.0.1`), the address their
 ports are published on.

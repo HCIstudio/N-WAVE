@@ -26,3 +26,4 @@ frontend/vite.config.d.ts
 frontend/*.tsbuildinfo
 docs/*
 validation/*
+log.txt

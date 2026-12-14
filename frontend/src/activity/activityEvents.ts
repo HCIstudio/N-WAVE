@@ -56,6 +56,12 @@ export const ACTIVITY_TYPES = {
   "analysis.structureViewed": "The analysis's structure view was shown",
   /** `format`: mermaid or dot; `view`. */
   "analysis.downloaded": "The analysed structure was downloaded",
+  /** `intent`, `model`, `promptVersion`, `outcome`; never a prompt or response. */
+  "assistant.requested": "The AI companion was asked for help",
+  /** `valid`, `operations`, `reason`; never the proposal text. */
+  "assistant.proposalValidated": "An AI companion proposal was validated or rejected",
+  /** `accepted` (true or false), `operations`. */
+  "assistant.proposalDecision": "An AI companion proposal was accepted or dismissed",
   /** `nodeId` (a canvas node) or `step` (a step inside), `depth`. */
   "nested.opened": "The steps inside a subworkflow or pipeline were opened",
   undo: "Undo",

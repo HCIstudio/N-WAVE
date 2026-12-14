@@ -44,6 +44,10 @@ const STEP_TYPES = new Set(["operator", "filter", "process", "channelOperator", 
 /** Nodes whose output is plain files (never `[meta, files]` tuples). */
 const FILE_OUTPUT_TYPES = new Set(["fileInput", "operator", "filter"]);
 
+/** Input labels may begin with a count ("1 file selected"), but params may not. */
+const inputParamBase = (base: string, prefix: string): string =>
+  /^[A-Za-z_]/.test(base) ? base : `${prefix}_${base}`;
+
 export interface GenerateOptions {
   /** Write the layout comment (default true). */
   layout?: boolean;
@@ -157,7 +161,7 @@ export const generateNextflowScriptWithNames = (
       if (declarations.channels) inputScript += `${declarations.channels}\n`;
     } else if (node.type === "samplesheet") {
       const base = lowerSnake(String(node.data.label || "")) || "samplesheet";
-      const channelName = uniqueName(`ch_${base}`, takenChannels);
+      const channelName = uniqueName(`ch_${inputParamBase(base, "samplesheet")}`, takenChannels);
       layoutNames.set(node.id, channelName);
       channelNameMap.set(`${node.id}.samples`, channelName);
       channelNameMap.set(`${node.id}.out`, channelName);
@@ -175,7 +179,7 @@ export const generateNextflowScriptWithNames = (
       // "File Input" (the default label) reads `params.files` into `ch_files`.
       const label = String(node.data.label || "");
       const base = !label || label === "File Input" ? "files" : lowerSnake(label) || "files";
-      const channelName = uniqueName(`ch_${base}`, takenChannels);
+      const channelName = uniqueName(`ch_${inputParamBase(base, "files")}`, takenChannels);
       layoutNames.set(node.id, channelName);
       const param = `params.${channelName.replace(/^ch_/, "")}`;
       channelNameMap.set(`${node.id}.ch_files_out`, channelName);
