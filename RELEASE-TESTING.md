@@ -59,7 +59,14 @@ or has an issue that is explicitly moved to a later release.
 - [ ] Workflow cards show their buttons (rename, duplicate, delete) without hovering.
 - [ ] A node added from the + menu is in view; while a connection is drawn, the other nodes'
       inputs show their names, and the ones that fit (MultiQC's files too) are green.
+- [ ] **Built-in demos** lists four cards and nothing else under the heading (no boxes below
+      it): Demo 1, Text basics, and Demos 2–4, nf-core/rnaseq three ways. Each card's
+      description says which way it shows: **Use a pipeline as it is** (Demo 2, one Pipeline
+      node), **Build your own** (Demo 3, rebuilt from library nodes), **Understand existing
+      code** (Demo 4, imported from GitHub).
 - [ ] Each built-in demo opens read-only; duplicating it gives an editable copy.
+- [ ] Demo 4 (about 350 nodes) opens fitted, on the metro map, with channel code hidden. Its
+      workflow check lists the nf-core components it needs and offers to install them.
 - [ ] Workflow cards show the last run and its result. Editing the name and description,
       duplicating and deleting work.
 - [ ] The **Help**, **Glossary** and **Roadmap** pages open, and their links (wiki, issues)
@@ -69,6 +76,10 @@ or has an issue that is explicitly moved to a later release.
 - [ ] Term hover cards on the canvas and in panels show their explanation and docs link.
 - [ ] The [browser demo](https://hcistudio.github.io/N-WAVE/) (after the release): demos open, the basics courses work, Analyse shows the recorded analysis. What needs a server (Run, Resume,
       the run cache, Runs) is shown greyed out and says it needs a full install.
+- [ ] The browser demo keeps workflows in IndexedDB (browser devtools → Application): an
+      imported nf-core sarek saves without "The quota has been exceeded", and a duplicated demo
+      and the import are still there after a reload. **Clear N-WAVE's browser storage** removes
+      them.
 
 ## Courses
 
@@ -125,7 +136,12 @@ or has an issue that is explicitly moved to a later release.
 ## nf-core and your own nodes
 
 - [ ] The nf-core library lists modules and subworkflows. Install one, use it, uninstall it.
-      A workflow that needs a missing component offers to install it.
+- [ ] A workflow that needs components that aren't installed (Demo 4, a copy of Demo 3 after
+      uninstalling one): the workflow check's button shows a package icon, and a notice at the
+      top of the check lists them with **Install them**. Pressing **Run**, or opening the first
+      such step, asks in a dialog that **Not now** closes; an install goes on after it is
+      closed. Failures are listed by reason with **Try again**; once all are installed, the
+      dialog closes by itself and the marks on the steps are gone.
 - [ ] A module node's docs (inputs, outputs, links) and value settings.
 - [ ] A **subworkflow** node: its nested view opens with a breadcrumb; **Copy into new workflow**
       gives an editable workflow with its takes as inputs and emits as outputs.
@@ -308,8 +324,8 @@ or has an issue that is explicitly moved to a later release.
       import option, and **Global Settings → Features → Groups and folding**: off, no frames,
       nothing folded, the workflow laid out again; on again, the groups are back.
 - [ ] The **Channel code** switch ([#315](https://github.com/HCIstudio/N-WAVE/issues/315)):
-      hidden, the steps connect straight and dashed through it; kept per workflow; the code is
-      the same. In an imported nf-core/chipseq, the lines into MULTIQC meet just before it as
+      hidden, the steps connect straight through it (dashed in a workflow of up to 150 nodes,
+      fainter in a larger one); kept per workflow; the code is the same. In an imported nf-core/chipseq, the lines into MULTIQC meet just before it as
       one faint bundle, drawn in full on hover and on MULTIQC's path.
 - [ ] **Find a step** ([#316](https://github.com/HCIstudio/N-WAVE/issues/316)): the button and
       Ctrl+F / ⌘+F, by name, process name and group, with the keyboard and the mouse; it goes to
@@ -332,9 +348,10 @@ or has an issue that is explicitly moved to a later release.
       with findings has a count on its frame and folded node that opens them.
 - [ ] **Metro map** ([#323](https://github.com/HCIstudio/N-WAVE/issues/323)): fit an
       imported nf-core sarek, chipseq and rnaseq: far out, the steps are stations on lines in
-      their groups' colors, dashes flow along them, group names don't overlap, station names
-      don't overlap each other or group names. Click a station: its step is selected and its
-      path lights up; double-click: zoomed to the step; drag anywhere: the map pans smoothly.
+      their groups' colors, dashes flow along the lines and stop short of the stations, group
+      names don't overlap, station names don't overlap each other or group names. Click a
+      station: its step is selected and its path lights up; double-click: zoomed to the step;
+      drag anywhere: the map pans smoothly.
       During a run the stations show running, done and failed. Lines into one station run side
       by side (the station as tall as they are), none through a station it doesn't stop at;
       station names never cover a station, no station covers another (sarek's
@@ -342,8 +359,8 @@ or has an issue that is explicitly moved to a later release.
       and never cover a station's name (rnaseq: CUSTOM_GETCHROMSIZES not under Prepare Genome's);
       Fit view shows every name at the map's edges (sarek BWAMEM2_INDEX, FILTERVARIANTTRANCHES_2;
       rnaseq CUSTOM_DUMPSOFTWAREVERSIONS).
-      Every connection is drawn (between groups thin, into or out of a step with more than four
-      faint); sarek's calling steps (MUTECT2_PAIRED, MSISENSORPRO_MSISOMATIC) are visibly connected, and in sarek (channel code hidden) the
+      Every connection is drawn whole, from step to step (between groups thin, into or out of a
+      step with more than four thin and faint); sarek's calling steps (MUTECT2_PAIRED, MSISENSORPRO_MSISOMATIC) are visibly connected, and in sarek (channel code hidden) the
       references meet at a junction right of Prepare Genome and run out of it on a few trunks,
       no junction sits right of every step, and no bright
       bands cross the map; hover the junction: its name and lines; zoomed in, no two station names
@@ -356,6 +373,29 @@ or has an issue that is explicitly moved to a later release.
       "runs no tasks" on the step and in its panel. Hover MultiQC: all its inputs drawn
       side by side into it. Zoomed in on MultiQC (channel code hidden): its many lines run
       side by side, then into its input.
+- [ ] **Steps or map**: **Auto**, **Steps** and **Map** in the bar at the top left of the
+      canvas. **Auto** draws the steps and switches to the map when zoomed far out; **Steps**
+      never shows the map, however far out; **Map** shows it at any zoom, and zoomed in on it,
+      names left out come back where they fit. The choice is kept after a reload.
+      Double-clicking a station with **Map** chosen switches back to **Auto** and zooms to the
+      step, drawn as a step.
+- [ ] **Lines on the map**: point at a line: it lights up, the others fade, and a note names
+      the two steps, each channel on it (output, input, its name in the script) and the channel
+      code it runs through. Lines of one group side by side are in shades of its color. The
+      banner's **Legend** explains the stations, lines, shades, faint lines, junctions and run
+      colors, and has no option for shared inputs.
+- [ ] **Shared inputs and lines between groups** (a prepared genome read by many steps, in
+      Demo 4 and an imported sarek): drawn whole, thin and faint, from the step they leave to
+      the step they reach, never cut into stubs at their ends.
+- [ ] **Large workflows** (more than 150 nodes: Demo 4, an imported sarek): every connection is
+      drawn solid, none dashed; lines through hidden channel code are fainter instead. Zooming
+      and panning stay smooth, on the map and zoomed in.
+- [ ] **Canvas performance view** (**Global Settings → Verbose mode**, off by default): on, a
+      small panel above the minimap, as wide as it, shows the fps and the slowest frame, the
+      nodes in the page of all nodes, the metro map's timings, and labels for what is simplified
+      (`large`, `N hidden`, `map`, `flow on hover`, `no motion`; pointing at one says more).
+      When the canvas is slow, one hint names what helps most. With the minimap switched off,
+      the panel takes its place. Off, there is no panel.
 - [ ] Each v1.8 switch in Global Settings → Features (Groups and folding, Hiding channel code,
       Path of a selected step, Metro map zoomed out) removes what it says and brings it back.
 
@@ -368,6 +408,10 @@ or has an issue that is explicitly moved to a later release.
 - [ ] **Verbose mode**: events are recorded for each area above, the recording indicator shows,
       a participant ID and marked tests are kept, the export ZIP has the session, and **Clear**
       empties the log. With verbose mode off, nothing is recorded.
+- [ ] **Clear N-WAVE's browser storage** (Global Settings): asks first, then reloads the page.
+      On an installation, workflows, settings and runs stay, and only this browser's choices go
+      (course progress, notifications, panel sizes); in the browser demo, everything made there
+      goes. Other sites' data stays.
 
 ## Accessibility and browsers
 
