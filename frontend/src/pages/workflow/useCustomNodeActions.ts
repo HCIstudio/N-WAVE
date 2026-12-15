@@ -19,7 +19,7 @@ import {
 import type { StoredCustomNode } from "../../registry/customNodes";
 import { getNodeCode } from "../../registry/nodeCode";
 import { getApiErrorMessage } from "../../utils/errors";
-import { applyCustomNodeDefinition, removeCustomNode } from "./customNodeUpdates";
+import { applyCustomNodeDefinition, customNodeToEdit, removeCustomNode } from "./customNodeUpdates";
 
 interface Options {
   nodes: Node<NodeData>[];
@@ -123,11 +123,7 @@ export const useCustomNodeActions = ({
   const edit = useCallback(
     async (customNodeId: string) => {
       try {
-        const stored = await refreshCustomNodes();
-        const customNode =
-          stored.find((candidate) => candidate.id === customNodeId) ??
-          (nodes.find((node) => node.data.customNodeId === customNodeId)?.data
-            .customNodeDefinition as StoredCustomNode | undefined);
+        const customNode = customNodeToEdit(customNodeId, await refreshCustomNodes(), nodes);
         if (!customNode) {
           showError("This custom node is no longer in the node library.");
           return;
