@@ -372,6 +372,32 @@ describe("BottomBar", () => {
       expect(screen.queryByRole("heading", { name: "Execution Settings" })).toBeNull();
     });
 
+    it("is a dialog named Execution Settings, with the focus in it", async () => {
+      show();
+      await open();
+      const dialog = screen.getByRole("dialog", { name: "Execution Settings" });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+
+    it("closes on Escape when nothing changed", async () => {
+      show();
+      const user = await open();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("heading", { name: "Execution Settings" })).toBeNull();
+    });
+
+    it("asks on Escape with unsaved changes, and Escape there closes without saving", async () => {
+      show();
+      const user = await open();
+      await user.click(button("Use 2 CPUs"));
+      await user.keyboard("{Escape}");
+      expect(screen.getByText("Unsaved Changes")).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Execution Settings" })).toBeTruthy();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByText("Unsaved Changes")).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Execution Settings" })).toBeNull();
+    });
+
     it("passes changes up and stores them", async () => {
       const { all } = show();
       const user = await open();
