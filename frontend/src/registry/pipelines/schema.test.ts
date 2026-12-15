@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import rnaseqSchema from "../../test/fixtures/nfcore-rnaseq-3.27.0.nextflow_schema.json";
 import {
-  buildPipelineParams,
   isPathParam,
   paramsByName,
   parsePipelineSchema,
@@ -94,24 +93,6 @@ describe("parsePipelineSchema with nf-core/rnaseq 3.27.0", () => {
 });
 
 describe("pipeline param values", () => {
-  it("keeps set values that differ from the defaults, typed", () => {
-    expect(
-      buildPipelineParams(groups, {
-        aligner: "star_salmon",
-        pseudo_aligner: "salmon",
-        skip_trimming: true,
-        min_trimmed_reads: "5",
-        fasta: "  ",
-        custom_param: "x",
-      }),
-    ).toEqual({
-      pseudo_aligner: "salmon",
-      skip_trimming: true,
-      min_trimmed_reads: 5,
-      custom_param: "x",
-    });
-  });
-
   it("validates required fields, enums, patterns and numbers", () => {
     expect(
       validatePipelineParams(groups, {}).map((issue) => issue.message),

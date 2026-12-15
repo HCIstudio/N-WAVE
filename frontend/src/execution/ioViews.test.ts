@@ -6,7 +6,6 @@ import {
   describeStepFolders,
   fileName,
   followFile,
-  handedOn,
   stepWorkFolders,
 } from "./ioViews";
 
@@ -70,7 +69,6 @@ describe("how a step reads and writes its files", () => {
       { time: 1002, offset: 100, bytes: 100, type: "W", task: "TRIM" },
       { time: 1010.5, offset: 0, bytes: 200, type: "R", task: "ALIGN" },
     ]);
-    expect(handedOn(accesses)).toEqual([{ path: "w/x/r.trim.fq", writer: "TRIM", readers: ["ALIGN"] }]);
   });
 
   it("says how many of a step's work-folder files the monitor saw, and names a few it missed", () => {

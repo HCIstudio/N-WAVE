@@ -102,6 +102,3 @@ export const checkWorkFolders = (runDir: string, opened: Set<string>, since: num
   };
 };
 
-/** The checks of the work folders of the tasks with these hashes ("58/618e11"). */
-export const foldersOfTasks = (folders: WorkFolderCheck[], hashes: string[]): WorkFolderCheck[] =>
-  folders.filter((folder) => hashes.some((hash) => folder.folder.startsWith(hash)));

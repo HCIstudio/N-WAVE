@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkWorkFolders, foldersOfTasks, openedPaths } from "./workFolders";
+import { checkWorkFolders, openedPaths } from "./workFolders";
 
 const PREFIX = "/srv/nwave/results/run_0";
 
@@ -54,7 +54,6 @@ describe("the check of the steps' work folders", () => {
         { folder: "ab/cdef0123", files: 3, missed: 1, missedFiles: [".command.begin"] },
       ],
     });
-    expect(foldersOfTasks(check.folders, ["ab/cdef01"]).map((folder) => folder.folder)).toEqual(["ab/cdef0123"]);
   });
 
   it("leaves out files from before the monitor started (a resumed run's cached tasks)", () => {
