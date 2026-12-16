@@ -77,7 +77,10 @@ as a group you can
 [fold](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#folding-a-group-and-stepping-in)
 into one node. The pipeline opens unfolded, and with more than 60 steps its
 [channel code hidden](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#hiding-channel-code). Switch it off to get every step side by side, as one flat workflow without groups
-(the same steps, written without subworkflows). With
+(the same steps, written without subworkflows). A subworkflow's steps in an if block stay in
+their branch, outside the group. Its steps after such a block, when the block reads the group's
+output, stay outside the group too, and the import says so: a subworkflow is called in one
+statement, before the block. With
 [Groups and folding](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features) switched off, the
 option isn't shown.
 

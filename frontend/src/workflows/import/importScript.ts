@@ -26,7 +26,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { NodeData, PortData } from "../../components/nodes/BaseNode";
 import { generateOperatorCode } from "../../generators/core/templateEngine";
 import { parseLayoutComment, type LayoutEntry } from "../../generators/core/layoutComment";
-import { groupOf, groupsOf } from "../../groups/groups";
+import { groupOf, groupsOf, loopingSteps } from "../../groups/groups";
 import { groupColorsOf } from "../../groups/groupColors";
 import { inlineGroups, withoutGroupSelectors } from "../../groups/inlineGroups";
 import { expandWorkflows } from "./expandWorkflows";
@@ -2083,6 +2083,22 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   for (const { node, name, code } of notWritable.values()) {
     warnings.push(
       `${String(node.data.label)}'s setting ${name} is \`${code.slice(0, 80)}\` in the code: a variable set in several places, in an if/else or in another workflow, so it is kept as text. Check the setting.`,
+    );
+  }
+
+  // A subworkflow's steps after an if block outside it that reads its output (its own `if` that
+  // can't be in the group, say): they would read a channel set after the group's call. They stay
+  // out of the group; the steps before stay in it.
+  for (const group of grouping ? new Set(nodes.map(groupOf).filter((name): name is string => name !== null)) : []) {
+    const out = new Set(loopingSteps(nodes, edges, group));
+    if (out.size === 0) continue;
+    for (const node of nodes) {
+      if (!out.has(node.id)) continue;
+      const { group: _group, groupColor: _color, ...data } = node.data as Record<string, unknown>;
+      node.data = data as NodeData;
+    }
+    warnings.push(
+      `${out.size === 1 ? "A step" : `${out.size} steps`} of the subworkflow ${group} ${out.size === 1 ? "is" : "are"} outside its group: ${out.size === 1 ? "it comes" : "they come"} after code outside the group (an if block, say) that reads the group's output.`,
     );
   }
 
