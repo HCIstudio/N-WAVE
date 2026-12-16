@@ -113,6 +113,11 @@ describe("nf-core module inputs", () => {
     expect(generate("star/align", ["index", "gtf"]).result).toBeNull();
   });
 
+  it("calls a step without its primary input when the imported pipeline does", () => {
+    const { result } = generate("star/align", ["index", "gtf"], { nfcoreWithoutPrimary: true });
+    expect(callOf(result?.processInvocations[0])).toMatch(/^PROC_N1\(\[\[:\], \[\]\], /);
+  });
+
   it("calls salmon/quant with a three-file reference tuple", () => {
     const { definition, result } = generate("salmon/quant", [
       "reads",

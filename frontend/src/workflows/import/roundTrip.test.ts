@@ -89,6 +89,29 @@ describe("export project, import project, export", () => {
   }
 });
 
+describe("export of an nf-core step called without its reads", () => {
+  // nf-core/rnaseq builds the BBSplit index with empty reads: `[[:], []]`.
+  const script = [
+    "include { BBMAP_BBSPLIT } from './modules/nf-core/bbmap/bbsplit/main'",
+    "process USE {", "    input:", "    path index", "    script:", '    "echo"', "}",
+    "workflow {",
+    "    ch_fasta = channel.fromPath(params.fasta)",
+    "    ch_list = channel.fromPath(params.list).collect { item -> [ item ] }",
+    "    BBMAP_BBSPLIT([ [:], [] ], [], ch_fasta, ch_list, true)",
+    "    USE(BBMAP_BBSPLIT.out.index)",
+    "}",
+  ].join("\n");
+
+  it("still calls it, with the empty reads", () => {
+    const imported = importNextflowScript(script, { catalog: catalog as unknown as NfCoreCatalogForImport });
+    registerDynamicNodeDefinitions(imported.definitions);
+    const exported = generate(imported.nodes, imported.edges, "wf");
+    expect(exported).toMatch(/BBMAP_BBSPLIT\(\[\[:\], \[\]\], /);
+    expect(exported).toContain("BBMAP_BBSPLIT.out.index");
+    expect(exported).not.toMatch(/\bn_bbmap_bbsplit/);
+  });
+});
+
 describe("export of an imported if block", () => {
   it("writes a channel read inside the block before the block, wherever its step was moved", () => {
     const script = [
