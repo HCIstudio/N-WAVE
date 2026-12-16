@@ -557,9 +557,9 @@ const BRANCHES: CourseStep[] = [
   {
     text: (
       <>
-        A workflow imported for this course: TRIM, then <strong>two aligners</strong>, both into REPORT. REPORT takes
-        one aligner&apos;s output, so the <strong>workflow check</strong> (next to Run) has an error. The parameter{" "}
-        <code>aligner</code> should choose one.
+        A workflow imported for this course: TRIM, then <strong>two aligners</strong>, both mixed into REPORT. So
+        REPORT runs once for each aligner, and the <strong>workflow check</strong> (next to Run) can&apos;t tell that
+        only one should run. The parameter <code>aligner</code> should choose one.
       </>
     ),
     target: 'button[aria-label^="Workflow check"]',
@@ -606,7 +606,7 @@ const BRANCHES: CourseStep[] = [
     text: (
       <>
         And from the <strong>else</strong> exit to <strong>ALIGN_HISAT</strong>. Now only one aligner runs, so REPORT
-        reads one at a time: the error is gone from the workflow check.
+        reads one at a time, and the workflow check still finds no problems.
       </>
     ),
     target: "[data-branch]",

@@ -227,6 +227,30 @@ describe("a channel set in several places", () => {
   });
 });
 
+describe("channels mixed into one argument", () => {
+  const script = [
+    process("A", "a.txt"),
+    process("B", "b.txt"),
+    "process C {\n    input:\n    path '*'\n    path config\n    script:\n    \"ls\"\n}",
+    "workflow {",
+    "    x = channel.fromPath(params.input)",
+    "    A(x)",
+    "    B(x)",
+    "    C(A.out.result.mix(B.out.result).collect(), params.config)",
+    "}",
+    "",
+  ].join("\n");
+  const imported = importNextflowScript(script);
+
+  it("are one connection where they are read, as the script passes one channel", () => {
+    const c = imported.nodes.find((node) => node.data.label === "C");
+    const from = (id: string) => imported.edges.filter((edge) => edge.target === c?.id && edge.source === id);
+    expect(from("n-a")).toHaveLength(1);
+    expect(from("n-b")).toHaveLength(1);
+    expect(findExtraConnections(imported.nodes, imported.edges)).toEqual([]);
+  });
+});
+
 describe("code as nf-core pipelines write it", () => {
   it("reads a slashy regex that starts with a space as a string", () => {
     expect(maskSource('x = y.replaceFirst(/ +--hook_url +[^ ]+/, "")\n}')).toBe('x = y.replaceFirst(/                   /, "")\n}');

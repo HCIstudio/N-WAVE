@@ -218,9 +218,9 @@ test.describe("courses", () => {
     await expect(page).toHaveURL(/\/workflow\//);
     const card = page.getByRole("region", { name: "Course" });
     const check = page.getByRole("button", { name: /^Workflow check/ });
-    // Two aligners into REPORT, which takes one.
+    // Two aligners mixed into REPORT: one channel, so no error.
     await expect(card).toContainText("two aligners");
-    await expect(check).not.toHaveAttribute("aria-label", "Workflow check: No problems found");
+    await expect(check).toHaveAttribute("aria-label", "Workflow check: No problems found");
     await card.getByRole("button", { name: "Next" }).click();
 
     await expect(card).toContainText("Under Branches, add If / else");
