@@ -249,7 +249,7 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
                 href={howExplainedUrl(EXPLAINED.check)}
                 target="_blank"
                 rel="noreferrer"
-                className="mt-2 inline-block text-xs text-nextflow-green hover:underline"
+                className="mt-2 inline-block text-xs text-nextflow-green underline underline-offset-2"
               >
                 How N-WAVE finds these problems
               </a>
@@ -281,7 +281,7 @@ const ProblemList: React.FC<{
             <button
               type="button"
               onClick={() => onShow(problem.nodeId as string)}
-              className="mt-1 text-xs text-nextflow-green hover:underline"
+              className="mt-1 text-xs text-nextflow-green underline underline-offset-2"
             >
               Show “{nodeLabels[problem.nodeId]}”
             </button>

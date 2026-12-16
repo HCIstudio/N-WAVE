@@ -16,7 +16,7 @@ import { useStartCourse } from "../courses/useStartCourse";
 import { wikiUrl } from "../docs/links";
 import { issueUrl } from "../roadmap/roadmap";
 
-const linkClass = "text-nextflow-green hover:underline";
+const linkClass = "text-nextflow-green underline underline-offset-2";
 
 const CourseCard: React.FC<{
   info: CourseInfo;

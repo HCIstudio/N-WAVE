@@ -415,7 +415,7 @@ const FileInputPanel: React.FC<{
                   <button
                     type="button"
                     onClick={clearSearch}
-                    className="text-xs text-nextflow-green hover:underline"
+                    className="text-xs text-nextflow-green underline underline-offset-2"
                   >
                     Clear search to see all files
                   </button>

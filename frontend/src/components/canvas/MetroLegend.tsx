@@ -94,7 +94,7 @@ const MetroLegend: React.FC = () => {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="ml-1 rounded-full px-1.5 font-medium text-nextflow-green hover:underline"
+        className="ml-1 rounded-full px-1.5 font-medium text-nextflow-green underline underline-offset-2"
       >
         Legend
       </button>

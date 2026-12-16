@@ -215,7 +215,7 @@ const ProcessDropdown: React.FC<ProcessDropdownProps> = ({
             <button
               type="button"
               onClick={() => setIsLibraryOpen(true)}
-              className="text-nextflow-green hover:underline"
+              className="text-nextflow-green underline underline-offset-2"
             >
               nf-core Library
             </button>
