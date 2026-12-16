@@ -109,7 +109,7 @@ const findCollector = (
     const opening = statements[gathered[0]];
     return {
       indexes: gathered,
-      statement: { text, column: at.column, comments: opening.comments, blankBefore: opening.blankBefore, collects: name },
+      statement: { text, column: at.column, comments: opening.comments, blankBefore: opening.blankBefore },
     };
   }
   return null;

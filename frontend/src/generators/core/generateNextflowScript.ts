@@ -328,7 +328,10 @@ export const generateNextflowScriptWithNames = (
   for (const edge of sortedEdges) {
     // The branches the data leaves (innermost first): the source's, or the arm it holds in, that the target isn't in.
     const when = edgeWhen(edge, nodes);
-    const from = when ? [when, ...(chainOf.get(when.id) ?? [])] : (chainOf.get(edge.source) ?? []);
+    const own = chainOf.get(edge.source) ?? [];
+    // Held in an arm: out of the source's own branches first (those the arm isn't in), then out of the arm's.
+    const held = when ? [when, ...(chainOf.get(when.id) ?? [])] : [];
+    const from = [...own.filter((membership) => !held.some((outer) => outer.id === membership.id)), ...held];
     const into = new Set((chainOf.get(edge.target) ?? []).map((membership) => membership.id));
     const left = from.filter((membership) => !into.has(membership.id));
     if (left.length === 0) continue;
