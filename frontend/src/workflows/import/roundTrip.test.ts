@@ -110,3 +110,68 @@ describe("export of an imported if block", () => {
     expect(exported.indexOf("set { ch_collated }")).toBeLessThan(exported.indexOf("if (!params.skip_report)"));
   });
 });
+
+describe("export of a channel an if sets again", () => {
+  // Set from a step's output in an arm, then changed in an inner if: the
+  // inner if is channel code that reads the channel as it was.
+  const step = (name: string, output: boolean) =>
+    [`process ${name} {`, "    input:", "    val x", ...(output ? ["    output:", "    val x, emit: reads"] : []), "    script:", '    "echo"', "}"];
+  const script = [
+    ...step("FETCH", true),
+    ...step("PUBLISH", false),
+    "workflow {",
+    "    ch_meta = channel.empty()",
+    "    if (!params.skip) {",
+    "        FETCH(1)",
+    "        ch_meta = FETCH.out.reads",
+    "        if (params.names) {",
+    "            ch_meta = ch_meta.map { meta -> [meta, 1] }",
+    "        }",
+    "    }",
+    "    PUBLISH(ch_meta)",
+    "}",
+  ].join("\n");
+
+  it("sets the channel before the inner if, so it is set when the if doesn't run", () => {
+    const imported = importNextflowScript(script);
+    registerDynamicNodeDefinitions(imported.definitions);
+    const exported = generate(imported.nodes, imported.edges, "wf");
+    const code = exported.slice(exported.indexOf("if (params.names)") - 200, exported.indexOf("if (params.names)") + 200);
+    const set = code.match(/(\w+) = FETCH\.out\.reads\n\s*if \(params\.names\) \{\n\s*(\w+) = (\w+)\.map/);
+    expect(set, code).not.toBeNull();
+    expect(set?.[2]).toBe(set?.[1]);
+    expect(set?.[3]).toBe(set?.[1]);
+  });
+});
+
+describe("export of a step's output that leaves its if and is used in another", () => {
+  const step = (name: string, output: boolean) =>
+    [`process ${name} {`, "    input:", "    val x", ...(output ? ["    output:", "    val x, emit: stats"] : []), "    script:", '    "echo"', "}"];
+  const script = [
+    ...step("MARKDUP", true),
+    ...step("REPORT", false),
+    ...step("QC", true),
+    "workflow {",
+    "    ch_files = channel.empty()",
+    "    if (params.markdup) {",
+    "        MARKDUP(1)",
+    "    }",
+    "    if (!params.skip_qc) {",
+    "        QC(1)",
+    "        ch_files = ch_files.mix(MARKDUP.out.stats, QC.out.stats)",
+    "    }",
+    "    REPORT(ch_files)",
+    "}",
+  ].join("\n");
+
+  it("reads it by a name the script sets in the step's arm", () => {
+    const imported = importNextflowScript(script);
+    registerDynamicNodeDefinitions(imported.definitions);
+    const exported = generate(imported.nodes, imported.edges, "wf");
+    const workflow = exported.slice(exported.indexOf("workflow {"));
+    const read = new Set([...workflow.matchAll(/(?<![.\w])([a-z_][a-z0-9_]*)(?![\w(])/g)].map((match) => match[1]));
+    const set = new Set([...workflow.matchAll(/^\s*([a-z_]\w*)\s*=/gm)].map((match) => match[1]));
+    const unset = [...read].filter((name) => /^(n_|ch_)/.test(name) && !set.has(name));
+    expect(unset, workflow).toEqual([]);
+  });
+});

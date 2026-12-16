@@ -1099,13 +1099,24 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     // Outputs: what later code reads, and channels named like N-WAVE's (`ch_…`).
     const isOutput = (name: string) => readLater.has(name) || name.startsWith("ch_");
     const isParameter = closureParameterAt(masked());
-    // A collected channel, `v = v.mix(…)`: it reads v as it was before (where its first setting starts).
-    const collected = new Set(group.flatMap((statement) => (statement.collects ? [statement.collects] : [])));
+    // Set first inside an `if` (or a closure), the channel would be unset when the
+    // code there doesn't run: the code sets it to what it was before, first.
+    for (const name of defines) {
+      if (!sources.has(name) && !branchSources.has(name)) continue;
+      const current = masked();
+      const first = new RegExp(`(?:^|\\n)[ \\t]*(?:def\\s+)?${name}\\s*=(?!=)`).exec(current);
+      if (!first) continue;
+      const opened = current.slice(0, first.index);
+      if ((opened.match(/\{/g) ?? []).length > (opened.match(/\}/g) ?? []).length) code = `${name} = ${name}\n${code}`;
+    }
+    // A channel the code sets that already came from outside it (`v = v.mix(…)`,
+    // `if (…) { v = v.map { … } }`): read where it is first set, or before, it is
+    // the channel as it was before.
     const readsBefore = (() => {
       const current = masked();
       const before = new Map<string, (at: number) => boolean>();
-      for (const name of collected) {
-        if (!defines.has(name) || (!sources.has(name) && !branchSources.has(name))) continue;
+      for (const name of defines) {
+        if (!sources.has(name) && !branchSources.has(name)) continue;
         const first = new RegExp(`(?:^|\\n)[ \\t]*(?:def\\s+)?${name}\\s*=(?!=)\\s*`).exec(current);
         if (!first) continue;
         const set = first.index + first[0].search(/\w/);
