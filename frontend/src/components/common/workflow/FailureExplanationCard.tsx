@@ -154,7 +154,7 @@ const FailureExplanationCard: React.FC<FailureExplanationCardProps> = ({
           href={explanation.docs}
           target="_blank"
           rel="noreferrer"
-          className={`inline-flex items-center gap-1 font-medium hover:underline ${
+          className={`inline-flex items-center gap-1 font-medium underline underline-offset-2 ${
             dark ? "text-nextflow-green" : "text-green-800"
           }`}
         >

@@ -355,7 +355,7 @@ const ExecutionSettingsComponent: React.FC<ExecutionSettingsProps> = ({
                     href={SETTINGS_URL}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-nextflow-green hover:underline"
+                    className="text-nextflow-green underline underline-offset-2"
                   >
                     Change them in Global Settings
                   </a>

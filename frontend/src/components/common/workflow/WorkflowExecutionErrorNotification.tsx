@@ -251,7 +251,7 @@ const WorkflowExecutionErrorNotification: React.FC<
                           <dt className="text-text-light">Step</dt>
                           <dd className="text-text">
                             {onShowStep && stepLabel ? (
-                              <button type="button" onClick={onShowStep} className="text-nextflow-green hover:underline">
+                              <button type="button" onClick={onShowStep} className="text-nextflow-green underline underline-offset-2">
                                 {stepLabel}
                               </button>
                             ) : (
@@ -278,7 +278,7 @@ const WorkflowExecutionErrorNotification: React.FC<
                               <button
                                 type="button"
                                 onClick={() => onShowEvidence(report.errorLines[0].line)}
-                                className="mt-1 text-nextflow-green hover:underline"
+                                className="mt-1 text-nextflow-green underline underline-offset-2"
                               >
                                 Show in the log
                               </button>
@@ -297,7 +297,7 @@ const WorkflowExecutionErrorNotification: React.FC<
                       href={wikiUrl({ page: "Troubleshooting", anchor: "still-stuck" })}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-nextflow-green hover:underline"
+                      className="text-nextflow-green underline underline-offset-2"
                     >
                       Still stuck?
                     </a>
@@ -318,7 +318,7 @@ const WorkflowExecutionErrorNotification: React.FC<
                       href={howExplainedUrl(EXPLAINED.suggestedFixes)}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-nextflow-green hover:underline"
+                      className="text-nextflow-green underline underline-offset-2"
                     >
                       How N-WAVE knows
                     </a>

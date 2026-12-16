@@ -9,7 +9,7 @@ import PageLayout from "../components/layout/PageLayout";
 import { REPOSITORY_URL } from "../docs/links";
 import { doiUrl, REFERENCES, type Reference, usedForUrl } from "../references/references";
 
-const linkClass = "text-nextflow-green hover:underline";
+const linkClass = "text-nextflow-green underline underline-offset-2";
 
 const ReferenceEntry: React.FC<{ reference: Reference }> = ({ reference }) => {
   const headingId = useId();

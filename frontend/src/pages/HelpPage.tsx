@@ -52,7 +52,7 @@ const HelpPage: React.FC = () => {
     return (
       <PageLayout>
         <main aria-labelledby={headingId} className="mx-auto max-w-3xl p-8">
-          <Link to="/" className="inline-flex items-center gap-1 text-sm text-nextflow-green hover:underline">
+          <Link to="/" className="inline-flex items-center gap-1 text-sm text-nextflow-green underline underline-offset-2">
             <ArrowLeft size={16} aria-hidden />
             Workflows
           </Link>
@@ -70,7 +70,7 @@ const HelpPage: React.FC = () => {
   return (
     <PageLayout>
       <main aria-labelledby={headingId} className="mx-auto max-w-6xl p-8">
-        <Link to="/" className="inline-flex items-center gap-1 text-sm text-nextflow-green hover:underline">
+        <Link to="/" className="inline-flex items-center gap-1 text-sm text-nextflow-green underline underline-offset-2">
           <ArrowLeft size={16} aria-hidden />
           Workflows
         </Link>
@@ -85,9 +85,9 @@ const HelpPage: React.FC = () => {
           <p>
             N-WAVE builds bioinformatics workflows without writing code. You put nodes on a canvas (your input
             files, tools such as FastQC or STAR from nf-core, and steps that sort, filter or combine data) and
-            connect them. N-WAVE writes the <a href="#nextflow" className="text-nextflow-green hover:underline">Nextflow</a>{" "}
+            connect them. N-WAVE writes the <a href="#nextflow" className="text-nextflow-green underline underline-offset-2">Nextflow</a>{" "}
             script for it and runs it, each tool in its own{" "}
-            <a href="#container" className="text-nextflow-green hover:underline">container</a>, on this computer or a
+            <a href="#container" className="text-nextflow-green underline underline-offset-2">container</a>, on this computer or a
             cluster.
           </p>
           <ol className="list-decimal space-y-1 pl-5">
@@ -130,7 +130,7 @@ const HelpPage: React.FC = () => {
         </div>
         <nav aria-label="More help" className="mt-3 text-sm text-text-light">
           More help:{" "}
-          <a href={WIKI_URL} target="_blank" rel="noreferrer" className="text-nextflow-green hover:underline">
+          <a href={WIKI_URL} target="_blank" rel="noreferrer" className="text-nextflow-green underline underline-offset-2">
             the wiki's guides
           </a>
           {", starting with "}
@@ -138,7 +138,7 @@ const HelpPage: React.FC = () => {
             href={wikiUrl({ page: "First-Workflow" })}
             target="_blank"
             rel="noreferrer"
-            className="text-nextflow-green hover:underline"
+            className="text-nextflow-green underline underline-offset-2"
           >
             {WIKI_PAGES["First-Workflow"].toLowerCase()}
           </a>
@@ -147,16 +147,16 @@ const HelpPage: React.FC = () => {
             href={wikiUrl({ page: "Troubleshooting" })}
             target="_blank"
             rel="noreferrer"
-            className="text-nextflow-green hover:underline"
+            className="text-nextflow-green underline underline-offset-2"
           >
             troubleshooting
           </a>
           {" for failed runs; and the "}
-          <a href={README_URL} target="_blank" rel="noreferrer" className="text-nextflow-green hover:underline">
+          <a href={README_URL} target="_blank" rel="noreferrer" className="text-nextflow-green underline underline-offset-2">
             README
           </a>{" "}
           for installation and settings. What comes next is on the{" "}
-          <Link to="/roadmap" className="text-nextflow-green hover:underline">
+          <Link to="/roadmap" className="text-nextflow-green underline underline-offset-2">
             roadmap
           </Link>
           .
@@ -172,7 +172,7 @@ const HelpPage: React.FC = () => {
             href={howExplainedUrl(EXPLAINED.glossary)}
             target="_blank"
             rel="noreferrer"
-            className="text-nextflow-green hover:underline"
+            className="text-nextflow-green underline underline-offset-2"
           >
             how N-WAVE explains things
           </a>{" "}
@@ -200,7 +200,7 @@ const HelpPage: React.FC = () => {
                       href={wikiUrl(entry.docs)}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-nextflow-green hover:underline"
+                      className="text-nextflow-green underline underline-offset-2"
                     >
                       {WIKI_PAGES[entry.docs.page]}
                     </a>
@@ -212,7 +212,7 @@ const HelpPage: React.FC = () => {
                     {entry.related.map((id, index) => (
                       <span key={id}>
                         {index > 0 && ", "}
-                        <a href={`#${id}`} className="text-nextflow-green hover:underline">
+                        <a href={`#${id}`} className="text-nextflow-green underline underline-offset-2">
                           {glossaryEntry(id).term}
                         </a>
                       </span>

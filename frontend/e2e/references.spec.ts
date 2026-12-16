@@ -18,3 +18,17 @@ test("the home page's footer links to the references, each with where N-WAVE use
   await expect(bottlemod).toContainText("doi:10.1145/3676151.3719382");
   await expect(bottlemod).toContainText("What if? Predicted runtime with other resources");
 });
+
+// Links in running text are underlined, so they don't stand out by color alone (WCAG 1.4.1).
+test("links in the text of Help, Roadmap and References are underlined", async ({ page }) => {
+  for (const [path, name] of [
+    ["help", "Nextflow"],
+    ["roadmap", /^Guide: /],
+    ["references", /^doi:/],
+  ] as const) {
+    await page.goto(`./${path}`);
+    const link = page.getByRole("link", { name }).first();
+    await expect(link).toBeVisible();
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+  }
+});

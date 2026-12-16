@@ -62,7 +62,7 @@ const RunResultsList: React.FC<{ runId: string; label: string }> = ({
               href={runResultUrl(runId, file.path)}
               target="_blank"
               rel="noreferrer"
-              className="text-nextflow-green hover:underline"
+              className="text-nextflow-green underline underline-offset-2"
             >
               {file.path}
             </a>

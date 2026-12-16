@@ -396,7 +396,7 @@ const DefinitionList = <T,>({
         <button
           type="button"
           onClick={() => onChange([...entries, added])}
-          className="text-sm text-nextflow-green hover:underline"
+          className="text-sm text-nextflow-green underline underline-offset-2"
         >
           Add {noun}
         </button>

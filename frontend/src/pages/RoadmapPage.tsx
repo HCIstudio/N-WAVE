@@ -41,7 +41,7 @@ const STATUS: Record<RoadmapStatus, { label: string; chip: string; dot: string; 
   },
 };
 
-const linkClass = "text-nextflow-green hover:underline";
+const linkClass = "text-nextflow-green underline underline-offset-2";
 
 const External: React.FC<{ href: string; children: React.ReactNode; label?: string }> = ({
   href,
