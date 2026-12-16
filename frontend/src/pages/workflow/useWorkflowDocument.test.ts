@@ -160,6 +160,56 @@ describe("useWorkflowDocument", () => {
     expect(put).toHaveBeenCalledWith("/workflows/wf1", expect.objectContaining({ name: "Mine" }));
   });
 
+  it("saves again when the page goes during a save, with a change made after it", async () => {
+    get.mockResolvedValueOnce({ data: { name: "Mine", nodes: [], edges: [] } });
+    vi.useFakeTimers();
+    let answer: () => void = () => undefined;
+    put.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({ data: { revision: 2 } }))),
+    );
+    const props = options();
+    const { rerender, unmount } = renderHook(useWorkflowDocument, { initialProps: props });
+    await flush();
+    rerender({ ...props, nodes: [storedNode as Node], isDirty: true });
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(put).toHaveBeenCalledTimes(1);
+    const moved = { ...storedNode, position: { x: 200, y: 150 } };
+    rerender({ ...props, nodes: [moved as Node], isDirty: true });
+    unmount();
+    expect(put).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer();
+    });
+    await flush();
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put).toHaveBeenLastCalledWith(
+      "/workflows/wf1",
+      expect.objectContaining({ nodes: [expect.objectContaining({ position: { x: 200, y: 150 } })] }),
+    );
+  });
+
+  it("doesn't save again when the page goes during a save of what is on it", async () => {
+    get.mockResolvedValueOnce({ data: { name: "Mine", nodes: [], edges: [] } });
+    vi.useFakeTimers();
+    let answer: () => void = () => undefined;
+    put.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({ data: {} }))));
+    const props = options();
+    const { rerender, unmount } = renderHook(useWorkflowDocument, { initialProps: props });
+    await flush();
+    rerender({ ...props, nodes: [storedNode as Node], isDirty: true });
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+    });
+    unmount();
+    await act(async () => {
+      answer();
+    });
+    await flush();
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
   it("saves nothing when the page goes with nothing changed", async () => {
     get.mockResolvedValueOnce({ data: { name: "Mine", nodes: [], edges: [] } });
     const { unmount } = renderHook(useWorkflowDocument, { initialProps: options() });
