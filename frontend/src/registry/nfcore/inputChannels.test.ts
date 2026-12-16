@@ -102,6 +102,15 @@ describe("nf-core module inputs", () => {
     expect(callOf(result?.processInvocations[0])).toMatch(/, true\)$/);
   });
 
+  it("writes an imported true or number as written, also where meta.yml says string", () => {
+    // bbmap/bbsplit's only_build_index is a string in its meta.yml; sarek passes `true`.
+    const call = (value: unknown) =>
+      callOf(generate("bbmap/bbsplit", ["reads"], { nfcoreValues: { only_build_index: value } }).result?.processInvocations[0]);
+    expect(call(false)).toMatch(/, false\)$/);
+    expect(call(1)).toMatch(/, 1\)$/);
+    expect(call("false")).toMatch(/, 'false'\)$/);
+  });
+
   it("passes empty placeholders for unconnected optional inputs", () => {
     const { result } = generate("star/align", ["reads", "index"]);
     expect(callOf(result?.processInvocations[0])).toBe(

@@ -116,6 +116,9 @@ export const valueLiteral = (
       return value !== "" && Number.isFinite(number) ? String(number) : "0";
     }
     case "string":
+      // `true` or `3` from an imported call (a module whose meta.yml says
+      // string): as written. Typed into the field, it is text.
+      if (typeof value === "boolean" || typeof value === "number") return String(value);
       return groovyStringWithParams(String(value ?? ""));
     default:
       return String(value ?? "").trim() || "[]";
