@@ -10,6 +10,7 @@ import {
   listBuiltinWorkflows,
   toWorkflowDescriptor,
 } from "../workflows";
+import { toWorkflowListEntry, WORKFLOW_LIST_PROJECTION } from "../workflows/listEntry";
 import { atRevision, revisionOf, withNextRevision } from "../workflows/revisions";
 
 /** 500, with what went wrong while `doing` it. */
@@ -72,8 +73,11 @@ export const getWorkflowById = async (req: Request, res: Response): Promise<void
 
 export const getAllWorkflows = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const workflows: IWorkflow[] = await WorkflowModel.find({});
-    res.status(200).json([...listBuiltinWorkflows(), ...workflows.map((workflow) => toWorkflowDescriptor(workflow))]);
+    // Only what the cards draw: a workflow's full nodes are fetched when it is opened.
+    const workflows = await WorkflowModel.find({}, WORKFLOW_LIST_PROJECTION).lean<IWorkflow[]>();
+    res
+      .status(200)
+      .json([...listBuiltinWorkflows(), ...workflows.map((workflow) => toWorkflowDescriptor(workflow))].map(toWorkflowListEntry));
   } catch (error: unknown) {
     serverError(res, "fetching all workflows", error, "Error fetching all workflows:");
   }

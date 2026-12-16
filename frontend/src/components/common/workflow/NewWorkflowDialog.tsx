@@ -4,13 +4,13 @@ import { useId } from "react";
 import { Loader, Upload } from "lucide-react";
 import Modal from "../dialogs/Modal";
 import WorkflowPreview from "./WorkflowPreview";
-import type { WorkflowDescriptor } from "../../../types/backend";
+import type { WorkflowListEntry } from "../../../types/backend";
 import { WORKFLOW_TEMPLATES, type WorkflowTemplate } from "../../../templates/workflowTemplates";
 
 /** What a new workflow starts from: a template, or a copy of a built-in demo. */
 export type NewWorkflowChoice =
   | { kind: "template"; template: WorkflowTemplate }
-  | { kind: "copy"; workflow: WorkflowDescriptor };
+  | { kind: "copy"; workflow: WorkflowListEntry };
 
 const choiceKey = (choice: NewWorkflowChoice): string =>
   choice.kind === "template" ? `template:${choice.template.id}` : `copy:${choice.workflow._id}`;
@@ -23,7 +23,7 @@ interface NewWorkflowDialogProps {
   /** The choice the course asks for (`copy:<id>`, `template:<id>`): outlined. */
   highlightKey?: string;
   /** The built-in demos, offered as editable copies. */
-  demos: WorkflowDescriptor[];
+  demos: WorkflowListEntry[];
   onChoose: (choice: NewWorkflowChoice) => void;
   /** The choice being created, while it waits on the backend. */
   pendingKey: string | null;

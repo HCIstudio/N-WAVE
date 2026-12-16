@@ -27,7 +27,7 @@ import { getApiErrorMessage } from "../utils/errors";
 import PageLayout from "../components/layout/PageLayout";
 import { buildInfo } from "../utils/buildInfo";
 import { Loader } from "lucide-react";
-import type { WorkflowDescriptor } from "../types/backend";
+import type { WorkflowListEntry } from "../types/backend";
 import { DEFAULT_EXECUTION_SETTINGS } from "./workflow/executionSettings";
 import hcistudioLogo from "../assets/hcistudio-logo.png";
 import NodeKindLegend from "../components/common/workflow/NodeKindLegend";
@@ -107,7 +107,7 @@ const LastRunPill: React.FC<{ run: RunSummary }> = ({ run }) => {
 const HomePage: React.FC = () => {
   // Prefix for label/input id pairs, unique per component instance.
   const fieldId = useId();
-  const [workflows, setWorkflows] = useState<WorkflowDescriptor[]>([]);
+  const [workflows, setWorkflows] = useState<WorkflowListEntry[]>([]);
   const runsOverview = useRunsOverview();
   const [loading, setLoading] = useState(true);
   // Failing to load the library replaces the page with a retry state; failed
@@ -199,7 +199,7 @@ const HomePage: React.FC = () => {
     }
   }, [editingId, editData]);
 
-  const handleEditClick = (e: React.MouseEvent, wf: WorkflowDescriptor) => {
+  const handleEditClick = (e: React.MouseEvent, wf: WorkflowListEntry) => {
     e.preventDefault();
     e.stopPropagation();
     setEditingId(wf._id);
@@ -445,7 +445,7 @@ const HomePage: React.FC = () => {
 
   const hasDemoWorkflow = templatesOn && workflows.some((wf) => wf._id === DEMO_WORKFLOW_ID);
   const isHomeTutorialActive = homeTutorialStep !== null && hasDemoWorkflow;
-  const isBuiltinWorkflow = (wf: WorkflowDescriptor) =>
+  const isBuiltinWorkflow = (wf: WorkflowListEntry) =>
     wf._id === DEMO_WORKFLOW_ID || Boolean(wf.isBuiltin);
   const builtinWorkflows = templatesOn ? workflows.filter(isBuiltinWorkflow) : [];
   const startNewWorkflow = () => {
@@ -460,7 +460,7 @@ const HomePage: React.FC = () => {
   const userWorkflows = workflows.filter((wf) => !isBuiltinWorkflow(wf));
   const hasUserWorkflows = userWorkflows.length > 0;
 
-  const renderWorkflowCard = (wf: WorkflowDescriptor) => {
+  const renderWorkflowCard = (wf: WorkflowListEntry) => {
     const isEditing = editingId === wf._id;
     const isReadOnly = wf.isReadOnly || wf.origin?.readOnly;
     const showDuplicate = Boolean(wf.origin?.canDuplicate);

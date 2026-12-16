@@ -1,7 +1,7 @@
 import type React from "react";
 import { armStyle } from "../../../branches/armStyles";
 import { branchOf } from "../../../branches/branches";
-import type { WorkflowEdge, WorkflowNode } from "../../../types/backend";
+import type { WorkflowNode, WorkflowPreviewEdge } from "../../../types/backend";
 import { NODE_KINDS, nodeKindOf } from "../../../workflows/nodeKinds";
 
 const DEFAULT_SIZE = { width: 120, height: 90 };
@@ -13,7 +13,7 @@ export const countNodes = (nodes: WorkflowNode[]): number =>
 /** A small drawing of the workflow's graph, for its card. */
 const WorkflowPreview: React.FC<{
   nodes: WorkflowNode[];
-  edges: WorkflowEdge[];
+  edges: WorkflowPreviewEdge[];
 }> = ({ nodes, edges }) => {
   const steps = nodes.filter((node) => nodeKindOf(node) && node.position);
   if (steps.length === 0) {
@@ -32,6 +32,8 @@ const WorkflowPreview: React.FC<{
     height: node.measured?.height ?? node.height ?? DEFAULT_SIZE.height,
   });
   const boxes = new Map(steps.map((node) => [node.id, box(node)]));
+  // One line for each pair of connected nodes, however many of their ports are connected.
+  const lines = [...new Map(edges.map((edge) => [`${edge.source}>${edge.target}`, edge])).values()];
   const all = [...boxes.values()];
   const pad = 40;
   const minX = Math.min(...all.map((b) => b.x)) - pad;
@@ -46,7 +48,7 @@ const WorkflowPreview: React.FC<{
       className="h-24 w-full rounded-md bg-background"
       aria-hidden="true"
     >
-      {edges.map((edge) => {
+      {lines.map((edge) => {
         const source = boxes.get(edge.source);
         const target = boxes.get(edge.target);
         if (!source || !target) return null;
@@ -57,7 +59,7 @@ const WorkflowPreview: React.FC<{
         const bend = Math.max(40, Math.abs(x2 - x1) / 2);
         return (
           <path
-            key={edge.id}
+            key={`${edge.source}>${edge.target}`}
             d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`}
             fill="none"
             stroke="#6b7280"

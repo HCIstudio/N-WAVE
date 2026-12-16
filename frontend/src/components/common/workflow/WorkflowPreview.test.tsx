@@ -50,6 +50,21 @@ describe("WorkflowPreview", () => {
     expect(arms.every((path) => path.getAttribute("stroke-dasharray"))).toBe(true);
   });
 
+  it("draws one line between two nodes however many of their ports are connected", () => {
+    const { container } = render(
+      <WorkflowPreview
+        nodes={[node("a", "process", {}, 0), node("b", "process", {}, 300), node("c", "process", {}, 600)]}
+        // As the workflow list gives them: without ids.
+        edges={[
+          { source: "a", target: "b" },
+          { source: "a", target: "b" },
+          { source: "b", target: "c" },
+        ]}
+      />,
+    );
+    expect(container.querySelectorAll("path:not([data-arm])")).toHaveLength(2);
+  });
+
   it("says when there is nothing to draw", () => {
     render(<WorkflowPreview nodes={[node("n", "note")]} edges={[]} />);
     expect(screen.getByText("No nodes yet")).toBeTruthy();
