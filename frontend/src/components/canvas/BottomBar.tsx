@@ -1,5 +1,5 @@
 import type React from "react";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   Home,
@@ -99,6 +99,7 @@ const BottomBar: React.FC<BottomBarProps> = ({
   const [exportOpen, setExportOpen] = useState(false);
   const navigate = useNavigate();
   const modalRef = useRef<HTMLDivElement>(null);
+  const settingsTitleId = useId();
   const barRef = useRef<HTMLDivElement>(null);
   const placement = useBarPlacement(barRef);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -144,6 +145,32 @@ const BottomBar: React.FC<BottomBarProps> = ({
         document.removeEventListener("mousedown", handleClickOutside);
     }
   }, [showExecutionSettings, settingsChanged, settingsSaved]);
+
+  // Escape closes the settings as a click outside does: it asks first when
+  // there are unsaved changes. Not while a dialog on top of them (such as
+  // that question) is open: Escape is that dialog's.
+  useEffect(() => {
+    if (!showExecutionSettings || showConfirmDialog) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const inOtherDialog = (event.target as Element | null)?.closest?.("dialog");
+      if (inOtherDialog) return;
+      if (settingsChanged && !settingsSaved) {
+        setShowConfirmDialog(true);
+        return;
+      }
+      setShowExecutionSettings(false);
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [showExecutionSettings, showConfirmDialog, settingsChanged, settingsSaved]);
+
+  // Opened, the focus goes into the settings, so Tab moves through them and
+  // not through the canvas behind.
+  useEffect(() => {
+    const modal = modalRef.current;
+    if (showExecutionSettings && modal && !modal.contains(document.activeElement)) modal.focus();
+  }, [showExecutionSettings]);
 
   const handleNameDoubleClick = () => {
     setTempName(nameForEditing(workflowName));
@@ -215,11 +242,15 @@ const BottomBar: React.FC<BottomBarProps> = ({
         <div className="fixed inset-0 bg-overlay flex items-center justify-center z-[60]">
           <div
             ref={modalRef}
-            className="bg-panel-background rounded-lg shadow-2xl w-full max-w-4xl mx-4 max-h-[85vh] overflow-hidden border border-panel-border flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={settingsTitleId}
+            tabIndex={-1}
+            className="outline-none bg-panel-background rounded-lg shadow-2xl w-full max-w-4xl mx-4 max-h-[85vh] overflow-hidden border border-panel-border flex flex-col"
           >
             {/* Header */}
             <div className="flex justify-between items-center p-6 border-b border-panel-border bg-panel-background">
-              <h2 className="text-xl font-semibold text-text">
+              <h2 id={settingsTitleId} className="text-xl font-semibold text-text">
                 Execution Settings
               </h2>
               <div className="flex items-center gap-3">
