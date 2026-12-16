@@ -1277,13 +1277,13 @@
             "pattern": "*.summary_partials.txt"
           },
           "virulence": {
-            "type": "version"
+            "type": "value"
           },
           "out": {
-            "type": "version"
+            "type": "value"
           },
           "txt": {
-            "type": "version"
+            "type": "value"
           },
           "versions_abritamr": {
             "type": "version"
@@ -5917,10 +5917,10 @@
             "pattern": "*-mutations.tsv"
           },
           "tool_version": {
-            "type": "version"
+            "type": "value"
           },
           "db_version": {
-            "type": "version"
+            "type": "value"
           },
           "versions_amrfinderplus": {
             "type": "version"
@@ -12119,7 +12119,7 @@
         },
         "outputs": {
           "blacklist": {
-            "type": "version"
+            "type": "value"
           },
           "cytobands": {
             "type": "file",
@@ -37140,7 +37140,7 @@
         },
         "outputs": {
           "index": {
-            "type": "version"
+            "type": "value"
           },
           "versions_bowtie": {
             "type": "version"
@@ -40082,7 +40082,7 @@
         },
         "outputs": {
           "index": {
-            "type": "version"
+            "type": "value"
           },
           "versions_bwafastalign": {
             "type": "version"
@@ -40412,7 +40412,7 @@
         },
         "outputs": {
           "index": {
-            "type": "version"
+            "type": "value"
           },
           "versions_bwamem2": {
             "type": "version"
@@ -83099,7 +83099,7 @@
         },
         "outputs": {
           "hashmap": {
-            "type": "version"
+            "type": "value"
           },
           "versions_dragmap": {
             "type": "version"
@@ -135179,7 +135179,7 @@
         },
         "outputs": {
           "compress_bgzip": {
-            "type": "version"
+            "type": "value"
           },
           "versions_grabix": {
             "type": "version"
@@ -188422,7 +188422,7 @@
             "pattern": "*.csv"
           },
           "log": {
-            "type": "version"
+            "type": "value"
           },
           "versions": {
             "type": "file",
@@ -253364,7 +253364,7 @@
             "pattern": "*.rastair_mbias_processed.csv"
           },
           "mbias_processed_str": {
-            "type": "version"
+            "type": "value"
           },
           "versions_rastair": {
             "type": "version"
@@ -257912,10 +257912,10 @@
             "type": "directory"
           },
           "tool_version": {
-            "type": "version"
+            "type": "value"
           },
           "db_version": {
-            "type": "version"
+            "type": "value"
           },
           "versions_rgi": {
             "type": "version"
@@ -258101,10 +258101,10 @@
             "type": "directory"
           },
           "tool_version": {
-            "type": "version"
+            "type": "value"
           },
           "db_version": {
-            "type": "version"
+            "type": "value"
           },
           "versions_rgi": {
             "type": "version"
@@ -330353,7 +330353,7 @@
         },
         "outputs": {
           "files": {
-            "type": "version"
+            "type": "value"
           },
           "versions_tar": {
             "type": "version"

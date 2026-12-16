@@ -69,6 +69,35 @@ output:
   });
 });
 
+test("takes an output its meta.yml calls a string for tool versions only with an eval or a versions emit", () => {
+  const meta = parse(`
+output:
+  index:
+    - - meta:
+          type: map
+      - bwamem2:
+          type: string
+          pattern: "*.{0123,amb,ann,bwt.2bit.64,pac}"
+  versions_bwamem2:
+    - - \${task.process}:
+          type: string
+      - bwamem2:
+          type: string
+      - bwa-mem2 version:
+          type: eval
+  versions:
+    - - \${task.process}:
+          type: string
+      - tool:
+          type: string
+`);
+  assert.deepEqual(getPortTypes(meta).outputs, {
+    index: { type: "value" },
+    versions_bwamem2: { type: "version" },
+    versions: { type: "version" },
+  });
+});
+
 test("has nothing for a missing or broken meta.yml", () => {
   assert.deepEqual(getPortTypes(null), { inputs: {}, outputs: {} });
   assert.deepEqual(getPortTypes("text"), { inputs: {}, outputs: {} });

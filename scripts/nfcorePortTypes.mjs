@@ -22,11 +22,17 @@ const VALUE_TYPES = new Set(["string", "integer", "float", "boolean", "number", 
 
 /**
  * One port's kind from the elements it carries (meta maps left out). Only
- * outputs carry versions: process name, tool and version strings.
+ * outputs carry versions: process name, tool and version strings, with the
+ * command that reads the version (`eval`) or under a `versions` emit. Some
+ * meta.yml files call other outputs strings too (an index folder, say).
  */
-const portType = (described, { output = false } = {}) => {
+const portType = (described, { output = false, name = "" } = {}) => {
   if (described.length === 0) return null;
-  if (output && described.every((element) => ["string", "eval"].includes(element.fields.type))) {
+  if (
+    output &&
+    described.every((element) => ["string", "eval"].includes(element.fields.type)) &&
+    (described.some((element) => element.fields.type === "eval") || /^versions/.test(name))
+  ) {
     return { type: "version" };
   }
   const [main] = described;
@@ -63,7 +69,7 @@ export const getPortTypes = (meta) => {
     ? Object.entries(output).map(([name, tuple]) => [name, elements(tuple)])
     : elements(output).map((element) => [element.name, [element]]);
   for (const [name, items] of entries) {
-    const kind = portType(items.filter((item) => !isMeta(item)), { output: true });
+    const kind = portType(items.filter((item) => !isMeta(item)), { output: true, name });
     if (kind) outputs[name] = kind;
   }
   return { inputs, outputs };
