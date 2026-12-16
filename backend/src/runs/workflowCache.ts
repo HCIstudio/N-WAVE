@@ -18,7 +18,7 @@ export const clearRunCache = async (dir: string): Promise<void> => {
 };
 
 /** Bytes under `target`, without following symlinks (task inputs are links). */
-const sizeOf = async (target: string): Promise<number> => {
+export const sizeOf = async (target: string): Promise<number> => {
   let stat: fs.Stats;
   try {
     stat = await fs.promises.lstat(target);

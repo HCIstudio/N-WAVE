@@ -2,7 +2,18 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Link } from "react-router";
-import { cancelRun, getRunLog, listRuns, type RunSummary } from "../../../api/runs";
+import { isDemoMode } from "../../../api";
+import {
+  cancelRun,
+  deleteRun,
+  describeRunDeletion,
+  getRunLog,
+  listRuns,
+  type RunDeletion,
+  type RunSummary,
+} from "../../../api/runs";
+import { formatBytes } from "../../../utils/fileContent";
+import ConfirmDialog from "../dialogs/ConfirmDialog";
 import { getErrorMessage } from "../../../utils/errors";
 import { stripTerminalCodes } from "../../../utils/terminalCodes";
 import { explainFailure } from "../../../execution/failureExplanations";
@@ -150,10 +161,38 @@ const RunDetails: React.FC<{
   labelFor?: (process: string) => string | undefined;
   /** Shows the run on the canvas; null when it is shown already. */
   onShowRun?: ((runId: string) => void) | null;
-}> = ({ run, onChange, linkWorkflow = false, labelFor, onShowRun }) => {
+  /** The run (and the runs recorded in its folder) was deleted. */
+  onDeleted: () => void;
+}> = ({ run, onChange, linkWorkflow = false, labelFor, onShowRun, onDeleted }) => {
   const [log, setLog] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
+  // Deleting: what it takes (asked first), then the request.
+  const [deletion, setDeletion] = useState<RunDeletion | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const askDelete = async () => {
+    setDeleteError(null);
+    try {
+      setDeletion(await describeRunDeletion(run.id));
+    } catch (askError: unknown) {
+      setDeleteError(getErrorMessage(askError, "Could not delete the run."));
+    }
+  };
+  const confirmDelete = async () => {
+    setDeleting(true);
+    try {
+      await deleteRun(run.id);
+      setDeletion(null);
+      onDeleted();
+    } catch (deleteFailed: unknown) {
+      setDeletion(null);
+      setDeleteError(getErrorMessage(deleteFailed, "Could not delete the run."));
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const others = deletion ? deletion.runs.filter((id) => id !== run.id).length : 0;
   // A run that goes on without this page (it was reloaded, or the
   // connection dropped) can still be stopped here.
   const stop = async () => {
@@ -234,6 +273,34 @@ const RunDetails: React.FC<{
           {onShowRun === null ? "Shown on the canvas" : "Show on canvas"}
         </button>
       )}
+      {run.status !== "running" && !isDemoMode && (
+        <button
+          type="button"
+          onClick={() => void askDelete()}
+          disabled={deleting}
+          className="self-start rounded-sm border border-red-300 bg-white px-2 py-1 text-xs font-medium text-red-800 hover:bg-red-50 disabled:opacity-60"
+        >
+          {deleting ? "Deleting…" : "Delete run"}
+        </button>
+      )}
+      {deleteError && (
+        <p role="alert" className="rounded-sm bg-red-50 p-2 text-xs text-red-800">
+          {deleteError}
+        </p>
+      )}
+      <ConfirmDialog
+        isOpen={deletion !== null}
+        title="Delete this run?"
+        message={`This deletes the run's folder on the server (${formatBytes(deletion?.bytes ?? 0)}): its results, log, input files and the cache a later run resumes from.${
+          others > 0
+            ? ` ${others} other run${others === 1 ? " was" : "s were"} recorded in the same folder (a resumed run shares it): ${others === 1 ? "it goes" : "they go"} too.`
+            : ""
+        } This can't be undone.`}
+        confirmText="Delete run"
+        cancelText="Keep it"
+        onConfirm={() => void confirmDelete()}
+        onClose={() => setDeletion(null)}
+      />
       {run.status === "succeeded" && (
         <section aria-label="Run results" className="space-y-1 text-gray-800">
           <RunResultsList runId={run.id} label="Run reports" />
@@ -385,6 +452,10 @@ const RunHistory: React.FC<{
             linkWorkflow={everyWorkflow}
             labelFor={labelFor}
             onShowRun={onShowRun ? (current.id === shownRunId ? null : onShowRun) : undefined}
+            onDeleted={() => {
+              setSelected(null);
+              setReload((count) => count + 1);
+            }}
           />
         ) : (
           <p className="text-sm text-gray-700">

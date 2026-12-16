@@ -53,6 +53,23 @@ export const cancelRun = async (runId: string): Promise<void> => {
   await api.post("/execute/cancel", { executionId: runId });
 };
 
+/** What deleting a run takes: the runs recorded in its folder (it, and runs resumed there), and its size. */
+export interface RunDeletion {
+  runs: string[];
+  bytes: number;
+}
+
+export const describeRunDeletion = async (runId: string): Promise<RunDeletion> => {
+  const response = await api.get<RunDeletion>(`/execute/runs/${encodeURIComponent(runId)}/deletion`);
+  return response.data;
+};
+
+/** Delete a run's folder on the server and take it out of the history. */
+export const deleteRun = async (runId: string): Promise<RunDeletion> => {
+  const response = await api.delete<RunDeletion>(`/execute/runs/${encodeURIComponent(runId)}`);
+  return response.data;
+};
+
 /**
  * What a workflow's runs keep so a later run can resume: each step's work
  * folder and Nextflow's record of them.

@@ -13,6 +13,7 @@ import {
   listRuns,
   realFileInRun,
 } from "../runs/runIndex";
+import { deleteRun, describeRunDeletion, RunInUseError, RunNotFoundError } from "../runs/deleteRun";
 import { findRunReports, isReportKind, parseTrace } from "../runs/runReports";
 import { getIoMonitorStatus, readMonitorSummary } from "../monitor/ioMonitor";
 import { readRunAccesses } from "../monitor/runAccesses";
@@ -321,5 +322,30 @@ export const deleteWorkflowCache = async (req: Request, res: Response): Promise<
     res
       .status(error instanceof WorkflowCacheInUseError ? 409 : 500)
       .json({ message: getErrorMessage(error) });
+  }
+};
+
+const deletionStatus = (error: unknown): number =>
+  error instanceof RunNotFoundError ? 404 : error instanceof RunInUseError ? 409 : 500;
+
+/** `{ runs, bytes }`: what deleting a run takes (the runs resumed in its folder go too). */
+export const getRunDeletion = async (req: Request, res: Response): Promise<void> => {
+  const id = parseRunId(req, res);
+  if (!id) return;
+  try {
+    res.json(await describeRunDeletion(id));
+  } catch (error: unknown) {
+    res.status(deletionStatus(error)).json({ message: getErrorMessage(error) });
+  }
+};
+
+/** Delete a run's folder and history entry; 409 while it (or a run in its folder) goes on. */
+export const deleteRunHandler = async (req: Request, res: Response): Promise<void> => {
+  const id = parseRunId(req, res);
+  if (!id) return;
+  try {
+    res.json(await deleteRun(id, isRunLive));
+  } catch (error: unknown) {
+    res.status(deletionStatus(error)).json({ message: getErrorMessage(error) });
   }
 };
