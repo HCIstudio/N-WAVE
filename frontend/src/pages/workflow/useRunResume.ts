@@ -2,7 +2,7 @@
 // Resume choice next to Run (on by default after a failed or cancelled run,
 // or as the Settings page says), and clearing the cache.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   clearWorkflowCache,
   getWorkflowCache,
@@ -45,6 +45,22 @@ export const useRunResume = ({
   const offered = enabled && resumeOn;
   const [cache, setCache] = useState<WorkflowCache | null>(null);
   const [resume, setResume] = useState(false);
+  // Switched by the user since the last run started: the default doesn't
+  // override that (it's set again when the run history or the Settings
+  // defaults arrive, which can be after the user's click).
+  const chosen = useRef(false);
+  const choose = useCallback((on: boolean) => {
+    chosen.current = true;
+    setResume(on);
+  }, []);
+  // Another workflow, or a run started (its end sets the default again).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another workflow forgets the choice.
+  useEffect(() => {
+    chosen.current = false;
+  }, [workflowId]);
+  useEffect(() => {
+    if (isRunning) chosen.current = false;
+  }, [isRunning]);
   const [error, setError] = useState<string | null>(null);
   const [isClearing, setIsClearing] = useState(false);
 
@@ -62,7 +78,7 @@ export const useRunResume = ({
         listRuns(workflowId, 1),
       ]);
       setCache(nextCache);
-      setResume(nextCache.folders > 0 && resumesByDefault(mode, lastRun?.status));
+      if (!chosen.current) setResume(nextCache.folders > 0 && resumesByDefault(mode, lastRun?.status));
     } catch (caught: unknown) {
       // An older backend without the cache API: no Resume choice. One that
       // doesn't answer (restarting) keeps what was known.
@@ -100,7 +116,7 @@ export const useRunResume = ({
     available,
     /** The next run resumes. */
     resume: available && resume,
-    setResume,
+    setResume: choose,
     clear,
     isClearing,
     error,
