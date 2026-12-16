@@ -176,28 +176,6 @@ export const coerceParamValue = (
   }
 };
 
-/**
- * The params to launch with: set values that differ from the schema's
- * default, converted to the param types. Unknown names are kept as given
- * (pipeline params missing from the schema still reach the pipeline).
- */
-export const buildPipelineParams = (
-  groups: PipelineParamGroup[],
-  values: PipelineParamValues,
-): Record<string, PipelineParamValue> => {
-  const params = paramsByName(groups);
-  const result: Record<string, PipelineParamValue> = {};
-  for (const [name, raw] of Object.entries(values)) {
-    const param = params.get(name);
-    const value = param ? coerceParamValue(param, raw) : raw;
-    if (value === undefined || isUnset(value)) continue;
-    if (param && param.default !== undefined && value === param.default)
-      continue;
-    result[name] = value;
-  }
-  return result;
-};
-
 export interface PipelineParamIssue {
   param: string;
   message: string;

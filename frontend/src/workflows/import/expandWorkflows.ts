@@ -135,10 +135,10 @@ const assignedNames = (code: string): Set<string> => {
   return names;
 };
 
-/** Names code calls: `FOO(…)`, `ch | FOO`. */
+/** Names code calls: `FOO(…)`, `ch | FOO`, also inside a string (`"${helper()}"`). */
 const calledNames = (code: string): Set<string> =>
   new Set(
-    [...maskSource(code).matchAll(/(?<![.\w$])([A-Za-z_]\w*)\s*\(|\|\s*([A-Za-z_]\w*)/g)].map((match) => match[1] ?? match[2]),
+    [...maskSource(code, { keepInterpolations: true }).matchAll(/(?<![.\w$])([A-Za-z_]\w*)\s*\(|\|\s*([A-Za-z_]\w*)/g)].map((match) => match[1] ?? match[2]),
   );
 
 /** Every name the code mentions. */

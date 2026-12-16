@@ -25,6 +25,7 @@ export const SHORTCUTS: Array<{ group: string; items: Array<[string, string]> }>
       [`${mod}+F`, "Find a step by its name, process name or group"],
       [`${mod}+A`, "Select all nodes"],
       ["Shift+click or drag with Shift", "Select several nodes"],
+      ["Tab, then Enter", "Go to a node, and open it"],
       ["F", "Fit the workflow into view"],
     ],
   },

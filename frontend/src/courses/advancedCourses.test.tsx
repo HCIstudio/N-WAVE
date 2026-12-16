@@ -268,3 +268,28 @@ describe("the advanced courses on the Courses page", () => {
     expect(post).toHaveBeenCalledWith("/workflows/builtin:demo-basic/duplicate");
   });
 });
+
+describe("the courses' words for what the user does", () => {
+  const textOf = (step: { text: ReactNode }) => {
+    const { container, unmount } = render(<span>{step.text}</span>);
+    const text = container.textContent ?? "";
+    unmount();
+    return text;
+  };
+
+  it("name the edit dialog's button, Save Changes (Save Node is the button of a new custom node)", () => {
+    const fix = COURSE_STEPS.failures[5];
+    const error = COURSE_STEPS.structure[4];
+    for (const step of [fix, error]) {
+      expect(textOf(step)).toContain("Edit custom node");
+      expect(textOf(step)).toContain("Save Changes");
+      expect(textOf(step)).not.toContain("Save Node");
+    }
+  });
+
+  it("don't ask to switch Resume off after the resumed run: it is off already by default", () => {
+    const full = COURSE_STEPS.failures[7];
+    expect(textOf(full)).not.toMatch(/switch\s+Resume\s+off/);
+    expect(textOf(full)).toContain("off by default");
+  });
+});

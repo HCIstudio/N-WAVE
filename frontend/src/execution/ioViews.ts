@@ -65,23 +65,6 @@ export const followFile = (accesses: Extract<RunAccesses, { status: "recorded" }
     )
     .sort((a, b) => a.time - b.time);
 
-/** The files one task wrote that tasks of another step read: where data goes from step to step. */
-export const handedOn = (
-  accesses: Extract<RunAccesses, { status: "recorded" }>,
-): { path: string; writer: string; readers: string[] }[] => {
-  const writers = new Map<string, string>();
-  const readers = new Map<string, Set<string>>();
-  for (const task of accesses.tasks) {
-    for (const file of task.files) {
-      if (file.bytesWritten > 0 && !writers.has(file.path)) writers.set(file.path, task.name);
-      if (file.bytesRead > 0) readers.set(file.path, (readers.get(file.path) ?? new Set()).add(task.name));
-    }
-  }
-  return [...writers.entries()]
-    .map(([path, writer]) => ({ path, writer, readers: [...(readers.get(path) ?? [])].filter((name) => name !== writer) }))
-    .filter((entry) => entry.readers.length > 0);
-};
-
 /** How many of a step's work-folder files the monitor saw, from the tasks with these hashes ("58/618e11"). */
 export interface StepFolders {
   folders: number;

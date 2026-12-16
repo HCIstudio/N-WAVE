@@ -351,7 +351,8 @@ describe("NfCoreLibraryModal", () => {
     await user.click(button("Next page"));
     await user.type(screen.getByPlaceholderText("Search nf-core modules..."), "tool1");
     expect(screen.getByText("Page 1 of 1")).toBeTruthy();
-  });
+    // 150 cards drawn again for each key typed: over 5 s on a busy machine.
+  }, 20_000);
 
   describe("subworkflows", () => {
     const bamStats = subworkflow("bam_stats");

@@ -23,6 +23,13 @@ export const refreshCustomNodes = async (): Promise<StoredCustomNode[]> => {
   return nodes;
 };
 
+/**
+ * refreshCustomNodes for a menu that only shows them: when N-WAVE doesn't
+ * answer, the registry keeps what it has, and there is no unhandled error.
+ */
+export const reloadCustomNodes = (): Promise<StoredCustomNode[] | null> =>
+  refreshCustomNodes().catch(() => null);
+
 export const persistCustomNode = async (
   node: StoredCustomNode
 ): Promise<StoredCustomNode> => {

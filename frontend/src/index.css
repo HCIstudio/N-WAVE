@@ -198,6 +198,15 @@
   opacity: 0.8;
 }
 
+/* A step reached with Tab shows that it has the focus. React Flow takes the
+   outline away from its nodes (its own node types show focus in their own
+   way), which left N-WAVE's nodes looking the same with and without it. */
+.react-flow__node.selectable:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
 /* Zoomed far out (Canvas.tsx, ZoomLevel), as when a large workflow is seen
    whole: its steps too small to read, each is a plain block (tools bright,
    channel code dim) and each group's name stays readable. */

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   getApiErrorMessage,
   getErrorMessage,
-  getErrorName,
   getResponseData,
   getResponseStatus,
 } from "./errors";
@@ -13,12 +12,10 @@ const axiosLike = (status: number, data: unknown) =>
   });
 
 describe("error helpers", () => {
-  it("reads messages and names", () => {
+  it("reads messages", () => {
     expect(getErrorMessage(new Error("boom"), "fallback")).toBe("boom");
     expect(getErrorMessage("nope", "fallback")).toBe("fallback");
     expect(getErrorMessage(new Error(""), "fallback")).toBe("fallback");
-    expect(getErrorName(new DOMException("x", "AbortError"))).toBe("AbortError");
-    expect(getErrorName(null)).toBeUndefined();
   });
 
   it("reads axios-style responses", () => {

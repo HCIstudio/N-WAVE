@@ -88,6 +88,25 @@ describe("expandWorkflows", () => {
     expect(expanded.groups.has("REPORT")).toBe(false);
   });
 
+  it("includes a function the written-out code calls only inside a string", () => {
+    const files = {
+      "main.nf": ["include { INIT } from './subworkflows/local/init'", "workflow {", "    INIT()", "}", ""].join("\n"),
+      "subworkflows/local/init.nf": [
+        "include { getWorkflowVersion } from 'plugin/nf-core-utils'",
+        "workflow INIT {",
+        "    main:",
+        "    if (params.version) {",
+        '        log.info("${workflow.manifest.name} ${getWorkflowVersion()}")',
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(written.source).toContain("${getWorkflowVersion()}");
+    expect(written.source).toContain("include { getWorkflowVersion } from 'plugin/nf-core-utils'");
+  });
+
   it("leaves a workflow whole when asked", () => {
     const kept = expandWorkflows(project["main.nf"], { files: project, path: "main.nf", keepsWhole: (name) => name === "PREPARE" });
     expect(kept.source).toMatch(/PREPARE\(ch_input\)/);

@@ -93,7 +93,9 @@ const WorkflowPreview: React.FC<{
         const kind = nodeKindOf(node);
         if (!b || !kind) return null;
         const { color, shape } = NODE_KINDS[kind];
-        const stroke = Math.max(6, width / 120);
+        // Thicker in a large workflow, so it stays visible, but never wider
+        // than the node: past half its size the outline has a negative size.
+        const stroke = Math.min(Math.max(6, width / 120), Math.min(b.width, b.height) / 3);
         const filled = shape === "pill" || shape === "solid";
         const inset = filled ? 0 : stroke / 2;
         if (shape === "diamond") {

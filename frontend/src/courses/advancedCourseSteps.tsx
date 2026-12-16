@@ -205,7 +205,7 @@ const FAILURES: CourseStep[] = [
       <>
         Fix it: double-click <strong>SHOUT</strong>, open its <strong>Code</strong> tab and{" "}
         <strong>Edit custom node</strong> (the code shown in the tab is read-only). Change <code>trr</code> to{" "}
-        <code>tr</code> and <strong>Save Node</strong>.
+        <code>tr</code> and <strong>Save Changes</strong>.
       </>
     ),
     target: "[data-edit-custom-node]",
@@ -227,8 +227,9 @@ const FAILURES: CourseStep[] = [
   {
     text: (
       <>
-        SAY_HELLO is <strong>cached</strong> (it didn&apos;t run again), SHOUT ran. For a full run, switch{" "}
-        <strong>Resume</strong> off and <strong>Run</strong> again: every step runs, the cache stays.
+        SAY_HELLO is <strong>cached</strong> (it didn&apos;t run again), SHOUT ran. For a full run,{" "}
+        <strong>Run</strong> again with <strong>Resume</strong> off: after a run that succeeded it is off by default.
+        Every step runs, the cache stays.
       </>
     ),
     target: RUN,
@@ -463,7 +464,7 @@ const STRUCTURE: CourseStep[] = [
       <>
         Now an error: double-click <strong>QC</strong>, open its <strong>Code</strong> tab and{" "}
         <strong>Edit custom node</strong>. Change <code>{"${reads}"}</code> to <code>{"${read}"}</code>,{" "}
-        <strong>Save Node</strong>, and <strong>Analyse</strong> again. The problem shows on the node and in the workflow
+        <strong>Save Changes</strong>, and <strong>Analyse</strong> again. The problem shows on the node and in the workflow
         check.
       </>
     ),
