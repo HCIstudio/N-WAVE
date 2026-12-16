@@ -1,7 +1,8 @@
 import { expect, test } from "./fixtures";
 
-// With the keyboard alone: a node reached with Tab shows that it has the focus.
-test("a node reached with Tab shows a focus outline", async ({ page }) => {
+// With the keyboard alone: a node reached with Tab shows that it has the focus,
+// and Enter opens it.
+test("a node reached with Tab shows a focus outline, and Enter opens it", async ({ page }) => {
   await page.goto("./workflow/builtin:demo-basic");
   await expect(page.locator(".react-flow__node").first()).toBeVisible();
   let onNode = false;
@@ -16,4 +17,7 @@ test("a node reached with Tab shows a focus outline", async ({ page }) => {
   });
   expect(outline.style).not.toBe("none");
   expect(Number.parseFloat(outline.width)).toBeGreaterThanOrEqual(2);
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Close Panel" })).toBeVisible();
 });
