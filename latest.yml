@@ -56,9 +56,27 @@ services:
       # A GitHub access token for downloading nf-core pipelines past GitHub's
       # limit for anonymous downloads (set it in the shell or a .env file).
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      # The backend's settings (see the README's "Backend environment
+      # variables"), taken from the shell or a .env file next to this file, so
+      # they survive downloading a new latest.yml. Unset, each has its default.
+      # For example: NWAVE_FEATURES="ioMonitor=on" docker compose -f latest.yml up -d
+      NWAVE_MAX_CPUS: ${NWAVE_MAX_CPUS:-}
+      NWAVE_MAX_MEMORY: ${NWAVE_MAX_MEMORY:-}
+      NWAVE_EXECUTION_TIMEOUT: ${NWAVE_EXECUTION_TIMEOUT:-}
+      NWAVE_FEATURES: ${NWAVE_FEATURES:-}
+      NWAVE_VERBOSE_VALUES: ${NWAVE_VERBOSE_VALUES:-}
       # The workflow analysis (BioFlow-Insight) runs hcistudio/nwave-bioflow
       # of this version, downloaded on first use; NWAVE_BIOFLOW=off switches it off.
-      # NWAVE_BIOFLOW: "off"
+      NWAVE_BIOFLOW: ${NWAVE_BIOFLOW:-}
+      NWAVE_BIOFLOW_IMAGE: ${NWAVE_BIOFLOW_IMAGE:-}
+      NWAVE_BIOFLOW_TIMEOUT: ${NWAVE_BIOFLOW_TIMEOUT:-}
+      NWAVE_LINT: ${NWAVE_LINT:-}
+      NWAVE_LINT_IMAGE: ${NWAVE_LINT_IMAGE:-}
+      NWAVE_LINT_TIMEOUT: ${NWAVE_LINT_TIMEOUT:-}
+      NWAVE_IO_MONITOR: ${NWAVE_IO_MONITOR:-}
+      NWAVE_IO_MONITOR_IMAGE: ${NWAVE_IO_MONITOR_IMAGE:-}
+      NEXTFLOW_PLATFORM: ${NEXTFLOW_PLATFORM:-}
+      DOCKER_API_VERSION: ${DOCKER_API_VERSION:-}
     ports:
       - "${NWAVE_BIND_ADDRESS:-127.0.0.1}:5001:5001"
     volumes:
