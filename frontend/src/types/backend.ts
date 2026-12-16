@@ -39,6 +39,19 @@ export interface WorkflowDescriptor {
   revision?: number;
 }
 
+/** A connection as a workflow's preview draws it: a line between two nodes. */
+export type WorkflowPreviewEdge = Pick<WorkflowEdge, "source" | "target">;
+
+/**
+ * A workflow as the list gives it (GET /workflows), for its card: without its
+ * code and settings, each node with only its place, size and kind, and each
+ * pair of connected nodes once. Opening it fetches all of it.
+ */
+export interface WorkflowListEntry
+  extends Omit<WorkflowDescriptor, "edges" | "executionSettings" | "rawSource" | "importWarnings"> {
+  edges: WorkflowPreviewEdge[];
+}
+
 /** A saved workflow a custom node update moved to a new revision. */
 export interface WorkflowRevisionChange {
   id: string;

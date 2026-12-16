@@ -20,8 +20,10 @@ const { store, WorkflowModelMock } = vi.hoisted(() => {
       return this;
     }
 
-    static async find() {
-      return [...store.values()];
+    // A query as Mongoose gives it: awaited, or with lean(). The projection is the database's.
+    static find() {
+      const all = [...store.values()];
+      return Object.assign(Promise.resolve(all), { lean: async () => all });
     }
 
     static async findById(id: string) {
@@ -100,6 +102,52 @@ describe("/api/workflows", () => {
       "builtin:rnaseq-import",
     ]);
     expect(response.body.at(-1).name).toBe("Saved");
+  });
+
+  it("lists each workflow with what its card draws, and gives all of it when opened", async () => {
+    const node = {
+      id: "n1",
+      type: "process",
+      position: { x: 10, y: 20 },
+      measured: { width: 200, height: 80 },
+      data: {
+        processType: "custom",
+        branch: { id: "b1", arm: "if" },
+        customNodeDefinition: { script: "echo hello" },
+        inputs: [{ name: "reads" }],
+      },
+    };
+    const edge = { id: "e1", source: "n1", target: "n2", sourceHandle: "out", data: { channel: "ch_reads" } };
+    const sameNodes = { id: "e2", source: "n1", target: "n2", sourceHandle: "log" };
+    const created = await request(app)
+      .post("/api/workflows")
+      .send({ name: "Large", nodes: [node], edges: [edge, sameNodes], rawSource: "workflow { }" })
+      .expect(201);
+
+    const listed = (await request(app).get("/api/workflows").expect(200)).body;
+    const entry = listed.find((workflow: { _id: string }) => workflow._id === created.body._id);
+    expect(entry).toMatchObject({ name: "Large", isBuiltin: false, origin: { canDuplicate: true } });
+    expect(entry.nodes).toEqual([
+      {
+        id: "n1",
+        type: "process",
+        position: { x: 10, y: 20 },
+        measured: { width: 200, height: 80 },
+        data: { processType: "custom", branch: { id: "b1", arm: "if" } },
+      },
+    ]);
+    // Two connections between the same nodes: one line.
+    expect(entry.edges).toEqual([{ source: "n1", target: "n2" }]);
+    expect(entry).not.toHaveProperty("rawSource");
+    expect(entry).not.toHaveProperty("executionSettings");
+    // A built-in workflow is listed the same way.
+    const builtin = listed.find((workflow: { _id: string }) => workflow._id === "builtin:rnaseq-star-salmon");
+    expect(builtin.nodes.length).toBeGreaterThan(0);
+    for (const listedNode of builtin.nodes) expect(Object.keys(listedNode.data ?? {})).not.toContain("inputs");
+
+    const opened = (await request(app).get(`/api/workflows/${created.body._id}`).expect(200)).body;
+    expect(opened.nodes[0].data.customNodeDefinition).toEqual({ script: "echo hello" });
+    expect(opened.edges[0]).toEqual(edge);
   });
 
   it("serves the RNA-seq (STAR + Salmon) example built from nf-core nodes", async () => {
