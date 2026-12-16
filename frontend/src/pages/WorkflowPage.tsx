@@ -193,16 +193,17 @@ const WorkflowPageContent: React.FC = () => {
     navigate(location.pathname, { replace: true });
   }, [notifiedRun, run.lastRunId, run.setPanelTab, run.openPanel, navigate, location.pathname]);
   // Closing or reloading the tab while a run goes asks first (the run goes
-  // on, and opening the workflow again follows it).
+  // on, and opening the workflow again follows it), and so does closing it
+  // with a change not saved yet (autosave waits a moment after the last one).
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning && !isDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [isRunning]);
+  }, [isRunning, isDirty]);
   const guards = useEditGuards({
     isRunning,
     readOnly,

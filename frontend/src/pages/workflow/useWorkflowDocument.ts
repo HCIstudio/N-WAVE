@@ -399,6 +399,23 @@ export const useWorkflowDocument = ({
     saveRef,
   ]);
 
+  // Leaving the page (Home, a link) before the timer above saves: save now,
+  // or the last change is lost. Only when the page goes, so it never saves
+  // one workflow's canvas under another's id.
+  const saveOnLeave = useLatestRef(() => {
+    if (
+      isDirty &&
+      !isSaving &&
+      workflowId &&
+      !readOnly &&
+      !conflict &&
+      !isUnchangedSince(failedSave.current)
+    ) {
+      void saveRef.current();
+    }
+  });
+  useEffect(() => () => saveOnLeave.current(), [saveOnLeave]);
+
   // Coming back to the tab: a workflow saved elsewhere meanwhile is shown
   // as saved when nothing here is unsaved, else it is a conflict now
   // rather than at the next save.

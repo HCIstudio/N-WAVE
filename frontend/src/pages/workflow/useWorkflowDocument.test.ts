@@ -144,6 +144,30 @@ describe("useWorkflowDocument", () => {
     unmount();
   });
 
+  it("saves a change at once when the page goes before autosave would", async () => {
+    get.mockResolvedValueOnce({ data: { name: "Mine", nodes: [], edges: [] } });
+    vi.useFakeTimers();
+    const props = options();
+    const { rerender, unmount } = renderHook(useWorkflowDocument, { initialProps: props });
+    await flush();
+    rerender({ ...props, nodes: [storedNode as Node], isDirty: true });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(put).not.toHaveBeenCalled();
+    unmount();
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(put).toHaveBeenCalledWith("/workflows/wf1", expect.objectContaining({ name: "Mine" }));
+  });
+
+  it("saves nothing when the page goes with nothing changed", async () => {
+    get.mockResolvedValueOnce({ data: { name: "Mine", nodes: [], edges: [] } });
+    const { unmount } = renderHook(useWorkflowDocument, { initialProps: options() });
+    await flush();
+    unmount();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it("keeps an edit made while a save is sent unsaved", async () => {
     get.mockResolvedValueOnce({ data: { name: "Mine", nodes: [], edges: [] } });
     vi.useFakeTimers();
