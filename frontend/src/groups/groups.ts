@@ -7,7 +7,7 @@
 // steps outside read its outputs as `GROUP.out.<emit>`
 // (generateNextflowScript.ts). Its name is the workflow's name in the code.
 
-import { branchChain, branchOf, isBranchNode } from "../branches/branches";
+import { type BranchMembership, branchChain, branchOf, edgeWhen, isBranchNode } from "../branches/branches";
 import type { Edge, Node } from "@xyflow/react";
 import { placementOf } from "../generators/core/placement";
 import { upperSnake } from "../generators/core/naming";
@@ -117,6 +117,53 @@ export const contractedEdges = (nodes: AnyNode[], edges: Edge[]): Edge[] => {
 };
 
 /**
+ * The steps of the group `name` that come after its data has left it and come
+ * back: through a step outside, another group or a branch (if/else). The
+ * script calls a group in one statement and writes a branch as one `if`
+ * block, so these steps can't be in the group: it would read a channel that
+ * is set only after it is called. Other groups and branches count as one
+ * block each. Steps in a branch's arm are written there, not in their group
+ * (generateNextflowScript.ts), so they count as the branch's.
+ */
+export const loopingSteps = (nodes: AnyNode[], edges: Array<Pick<Edge, "source" | "target" | "data">>, name: string): string[] => {
+  const grouped = (node: AnyNode) => (branchChain(node, nodes).length === 0 && !isBranchNode(node) ? groupOf(node) : null);
+  const members = new Set(nodes.filter((node) => grouped(node) === name).map((node) => node.id));
+  if (members.size === 0) return [];
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  // The outermost branch of a chain (innermost first).
+  const outermost = (chain: BranchMembership[]) => chain.at(-1);
+  const blockOf = (id: string): string => {
+    const node = byId.get(id);
+    if (members.has(id) || !node) return id;
+    const top = outermost([...(isBranchNode(node) ? [{ id: node.id, arm: "" }] : []), ...branchChain(node, nodes)]);
+    if (top) return `branch:${top.id}`;
+    const group = grouped(node);
+    return group ? `group:${group}` : id;
+  };
+  const next = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    // Data that holds in an arm only comes out of that arm's branch.
+    const when = members.has(edge.source) ? null : edgeWhen(edge, nodes);
+    const whenNode = when ? byId.get(when.id) : undefined;
+    const held = when && whenNode ? outermost([when, ...branchChain(whenNode, nodes)]) : undefined;
+    const source = held ? `branch:${held.id}` : blockOf(edge.source);
+    const target = blockOf(edge.target);
+    if (source === target) continue;
+    next.set(source, (next.get(source) ?? new Set()).add(target));
+  }
+  // Everything after a block outside that the group's data reaches.
+  const seen = new Set<string>();
+  const queue = [...members].flatMap((id) => [...(next.get(id) ?? [])].filter((target) => !members.has(target)));
+  while (queue.length > 0) {
+    const current = queue.pop() as string;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    queue.push(...(next.get(current) ?? []));
+  }
+  return [...members].filter((id) => seen.has(id));
+};
+
+/**
  * Why these steps can't be grouped under this name, or null when they can:
  * they must be steps, and the data mustn't leave the group and come back
  * into it (that would be a loop between the group and a step outside).
@@ -142,8 +189,8 @@ export const groupProblem = (
     return `“${String((branched.data as { label?: unknown }).label || branched.type)}” is in an arm of a branch (if/else): its steps stay in their arm.`;
   }
   const grouped = nodes.map((node) => (ids.includes(node.id) ? { ...node, data: { ...node.data, group: name } } : node));
-  if (findCycle(contractedEdges(grouped, edges))) {
-    return "Data would leave the group and come back into it through a step outside. Add that step to the group, or leave out the steps after it.";
+  if (findCycle(contractedEdges(grouped, edges)) || loopingSteps(grouped, edges, name).length > 0) {
+    return "Data would leave the group and come back into it through a step or a branch (if/else) outside. Add that step to the group, or leave out the steps after it.";
   }
   return null;
 };

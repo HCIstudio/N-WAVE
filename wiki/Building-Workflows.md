@@ -310,8 +310,9 @@ workflow {
 ```
 
 - Only steps can be grouped: inputs, outputs, Parameters and notes stay outside.
-- Data can't leave a group and come back into it through a step outside: add that step to
-  the group, or leave out the steps after it. The workflow check says when that's the case.
+- Data can't leave a group and come back into it through a step or a branch (if/else)
+  outside: add that step to the group, or leave out the steps after it. The workflow check says
+  when that's the case.
 - Channel code inside a group that names a channel outside it by name (not through a
   connection) can't see that channel in the subworkflow; connect it instead.
 - [Importing](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows) a script or project

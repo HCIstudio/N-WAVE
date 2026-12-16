@@ -14,7 +14,7 @@ import { getSamplesheetMapping, parseSamplesheet } from "../../registry/samplesh
 import type { ExecutionSettings } from "../../types/execution";
 import { getNodeInputFiles, getWorkflowInputFiles, isFileContentMissing } from "../../utils/inputFiles";
 import { describeCycle, findCycle } from "../../registry/workflowCycles";
-import { contractedEdges, groupOf, groupTitle } from "../../groups/groups";
+import { contractedEdges, groupOf, groupTitle, loopingSteps } from "../../groups/groups";
 import { isPlaceholder } from "../../metamodel/placeholder";
 
 export type ProblemLevel = "error" | "warning";
@@ -235,6 +235,18 @@ const checkWorkflowWide = (
         message: `Data leaves the group “${groupTitle(group)}” and comes back into it through a step outside. Add that step to the group, or take steps out of it.`,
         nodeId: nodes.find((node) => groupOf(node) === group)?.id,
       });
+    } else {
+      // Through a branch (if/else): the group is called before the branch's block, which sets what it reads.
+      for (const name of new Set(nodes.map(groupOf).filter((name): name is string => name !== null))) {
+        const looping = loopingSteps(nodes, edges, name);
+        if (looping.length === 0) continue;
+        problems.push({
+          id: `group-cycle:${name}`,
+          level: "error",
+          message: `Data leaves the group “${groupTitle(name)}” and comes back into it through a branch (if/else) or a step outside. Take the steps after it out of the group.`,
+          nodeId: looping[0],
+        });
+      }
     }
   }
 
