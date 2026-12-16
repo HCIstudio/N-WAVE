@@ -1378,6 +1378,16 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
             values[argument.name] = text.trim();
             return;
           }
+          // `true`, `3`: a step of the project's own files gets a setting of
+          // that type, or the export would write the text 'true' (which
+          // Groovy reads as true, also for 'false').
+          const input = stored.id.startsWith("local-")
+            ? stored.inputs.find((candidate) => candidate.name === argument.name)
+            : undefined;
+          if (input && typeof literal !== "string" && (input.settingType ?? "text") === "text") {
+            input.settingType =
+              typeof literal === "boolean" ? "boolean" : Number.isInteger(literal) ? "integer" : "float";
+          }
           values[argument.name] = String(literal);
           return;
         }

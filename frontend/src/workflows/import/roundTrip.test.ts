@@ -89,6 +89,36 @@ describe("export project, import project, export", () => {
   }
 });
 
+describe("export of a step's true, false and number arguments", () => {
+  // A process of the script itself (as a pipeline's own modules are read):
+  // its `val` inputs get their settings from the call.
+  const script = [
+    "process FASTP {",
+    "    input:",
+    "    val reads",
+    "    val discard",
+    "    val save",
+    "    val threads",
+    "    val ratio",
+    "    val label",
+    "    output:",
+    "    val reads, emit: out",
+    "    script:",
+    '    "echo"',
+    "}",
+    "workflow {",
+    "    FASTP(1, false, true, 4, 0.5, 'qc')",
+    "}",
+  ].join("\n");
+
+  it("writes them as written, not as text ('false' is true in Groovy)", () => {
+    const imported = importNextflowScript(script);
+    registerDynamicNodeDefinitions(imported.definitions);
+    const exported = generate(imported.nodes, imported.edges, "wf");
+    expect(exported).toMatch(/FASTP\([^)]*, false, true, 4, 0\.5, 'qc'\)/);
+  });
+});
+
 describe("export of an imported if block", () => {
   it("writes a channel read inside the block before the block, wherever its step was moved", () => {
     const script = [
