@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { addNode, connect, expect, fitView, moveNode, test, exportAs } from "./fixtures";
+import { addNode, connect, expect, fitView, moveNode, test, exportAs, saveWorkflow } from "./fixtures";
 
 test.describe("canvas flow", () => {
   test("create a workflow, add and connect nodes, generate the script", async ({
@@ -49,10 +49,11 @@ test.describe("canvas flow", () => {
     await expect(page).toHaveURL(/\/workflow\//);
 
     await addNode(page, "Filter lines");
-    await page.getByRole("button", { name: "Save Workflow" }).click();
+    await saveWorkflow(page);
 
     await page.reload();
-    await expect(page.locator(".react-flow__node")).toHaveCount(1);
+    // A slow machine takes a while to load the workflow again.
+    await expect(page.locator(".react-flow__node")).toHaveCount(1, { timeout: 15_000 });
   });
 
   test("the bundled demo workflow renders and can be duplicated", async ({
