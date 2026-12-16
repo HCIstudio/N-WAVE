@@ -19,7 +19,13 @@ test("a change made just before going Home is saved", async ({ page }) => {
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page).not.toHaveURL(/\/workflow\//);
 
-  await page.goto(url);
+  // Back to the workflow as a user goes back (no page load), then a reload:
+  // a reload at once can cut short the save that leaving started.
+  await page.goBack();
+  await expect(page).toHaveURL(url);
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
+  await expect.poll(place).toBe(moved);
+  await page.reload();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
   await expect.poll(place).toBe(moved);
 });

@@ -267,6 +267,10 @@ export const useWorkflowDocument = ({
   // a failed one isn't retried until something changes.
   const current = useLatestRef({ nodes, edges, workflowName, executionSettings });
   const failedSave = useRef<typeof current.current | null>(null);
+  /** A save is being sent (the state lags behind, and is gone when the page goes). */
+  const saving = useRef(false);
+  /** The page has gone. */
+  const left = useRef(false);
   const isUnchangedSince = (snapshot: typeof current.current | null) =>
     snapshot !== null &&
     snapshot.nodes === current.current.nodes &&
@@ -317,6 +321,7 @@ export const useWorkflowDocument = ({
       ? conflict?.storedRevision
       : revision.current;
     let saveAgain = false;
+    saving.current = true;
     setIsSaving(true);
     try {
       const { data } = await api.put<WorkflowDescriptor>(
@@ -363,8 +368,18 @@ export const useWorkflowDocument = ({
         console.error(error);
       }
     } finally {
+      saving.current = false;
       setIsSaving(false);
     }
+    // The page went while this was sent, with a change made after it:
+    // nothing is left on the page to save it later.
+    if (
+      !saveAgain &&
+      left.current &&
+      !isUnchangedSince(sent) &&
+      !isUnchangedSince(failedSave.current)
+    )
+      saveAgain = true;
     if (saveAgain) await saveRef.current();
   };
 
@@ -402,10 +417,12 @@ export const useWorkflowDocument = ({
   // Leaving the page (Home, a link) before the timer above saves: save now,
   // or the last change is lost. Only when the page goes, so it never saves
   // one workflow's canvas under another's id.
+  // A save still being sent then saves again when done.
   const saveOnLeave = useLatestRef(() => {
+    left.current = true;
     if (
       isDirty &&
-      !isSaving &&
+      !saving.current &&
       workflowId &&
       !readOnly &&
       !conflict &&
@@ -414,7 +431,11 @@ export const useWorkflowDocument = ({
       void saveRef.current();
     }
   });
-  useEffect(() => () => saveOnLeave.current(), [saveOnLeave]);
+  useEffect(() => {
+    // Mounted again (React's dev double mount): the page hasn't gone.
+    left.current = false;
+    return () => saveOnLeave.current();
+  }, [saveOnLeave]);
 
   // Coming back to the tab: a workflow saved elsewhere meanwhile is shown
   // as saved when nothing here is unsaved, else it is a conflict now
