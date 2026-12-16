@@ -11,6 +11,7 @@ import { looksLikeDawModel } from "../../metamodel/dawModel";
 import { importDawWorkflow } from "../../workflows/importDawWorkflow";
 import { importNextflowWorkflow } from "../../workflows/importNextflowWorkflow";
 import { useFeature } from "../../settings/useFeatures";
+import { saveProjectFiles } from "../../api/projectFiles";
 import { type ImportProject, readFolder, readProject, readZip } from "../../workflows/import/readProject";
 
 interface ImportForm {
@@ -44,6 +45,8 @@ const ImportWorkflowDialog: React.FC<{
   const navigate = useNavigate();
   const [form, setForm] = useState<ImportForm>(EMPTY);
   const [isImporting, setIsImporting] = useState(false);
+  /** While a project's other files are stored: how many are. */
+  const [storedFiles, setStoredFiles] = useState<{ stored: number; total: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const change = (patch: Partial<ImportForm>) => setForm((current) => ({ ...current, ...patch }));
@@ -59,11 +62,14 @@ const ImportWorkflowDialog: React.FC<{
   /** Show a project's main script, keeping its other files for the import. */
   const loadProject = (project: ImportProject, label: string) => {
     const scripts = Object.keys(project.files).filter((path) => path.endsWith(".nf")).length;
+    const others = Object.keys(project.support).length;
     setForm((current) => ({
       ...current,
       project,
       source: project.source,
-      fileName: `${label} (${project.path}, ${scripts} Nextflow file${scripts === 1 ? "" : "s"})`,
+      fileName: `${label} (${project.path}, ${scripts} Nextflow file${scripts === 1 ? "" : "s"}${
+        others > 0 ? `, ${others} other file${others === 1 ? "" : "s"}` : ""
+      })`,
       name: current.name.trim() ? current.name : label.replace(/\.zip$/, "").replace(/_/g, " "),
     }));
   };
@@ -132,7 +138,24 @@ const ImportWorkflowDialog: React.FC<{
                 }
               : {}),
           });
+      const skipped = form.project?.skipped ?? [];
+      if (skipped.length > 0) {
+        draft.importWarnings = [
+          ...(draft.importWarnings ?? []),
+          `Too large to keep with the workflow, so not in its runs or export: ${skipped.join(", ")}.`,
+        ];
+      }
       const response = await api.post("/workflows", draft);
+      // The project's other files (lib/, bin/, assets/, …), for its runs and its export.
+      const support = form.project?.support ?? {};
+      if (Object.keys(support).length > 0) {
+        try {
+          await saveProjectFiles(response.data._id, support, (stored, total) => setStoredFiles({ stored, total }));
+        } catch (error) {
+          await api.delete(`/workflows/${response.data._id}`).catch(() => undefined);
+          throw error;
+        }
+      }
       logActivity("workflow.imported", {
         format: isDawModel ? "daw-model" : "nextflow",
         groupSubworkflows: isDawModel ? undefined : form.groupSubworkflows,
@@ -147,6 +170,7 @@ const ImportWorkflowDialog: React.FC<{
       onError("Failed to import workflow.", error);
     } finally {
       setIsImporting(false);
+      setStoredFiles(null);
     }
   };
 
@@ -171,7 +195,11 @@ const ImportWorkflowDialog: React.FC<{
             className="rounded-md bg-nextflow-green px-4 py-2 text-white hover:bg-nextflow-green-dark disabled:opacity-50"
             disabled={isImporting || !form.source.trim()}
           >
-            {isImporting ? "Importing..." : "Import"}
+            {isImporting
+              ? storedFiles
+                ? `Importing... ${storedFiles.stored}/${storedFiles.total} files`
+                : "Importing..."
+              : "Import"}
           </button>
         </div>
       }

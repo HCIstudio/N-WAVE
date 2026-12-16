@@ -233,7 +233,7 @@ const RunDetails: React.FC<{
       {linkWorkflow && run.workflowId && (
         <Link
           to={`/workflow/${run.workflowId}`}
-          className="self-start text-xs font-medium text-nextflow-green hover:underline"
+          className="self-start text-xs font-medium text-nextflow-green underline underline-offset-2"
         >
           Open {run.workflowName ?? "the workflow"}
         </Link>

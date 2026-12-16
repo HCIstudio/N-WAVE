@@ -1,0 +1,113 @@
+import fs from "node:fs";
+import path from "node:path";
+import { getNwaveDataRoot } from "../execution/nfcoreModules";
+
+// The files of an imported project that aren't turned into nodes: a pipeline's
+// lib/, bin/ and assets/ folders, module templates, nextflow_schema.json, ….
+// Its export writes them back, and its runs get them next to their script.
+// They are kept on disk (some are tens of MB), one folder per workflow.
+
+/** The most one file may have: what the frontend's nginx passes on (frontend/nginx.conf). */
+export const MAX_PROJECT_FILE_BYTES = 50 * 1024 * 1024;
+/** The most all files of one workflow may have together. */
+export const MAX_PROJECT_BYTES = 512 * 1024 * 1024;
+
+const WORKFLOW_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+export const isValidWorkflowId = (id: string): boolean => WORKFLOW_ID.test(id);
+
+/**
+ * A safe path inside a workflow's folder: relative, `/`-separated, without
+ * `.`/`..` or hidden parts. Null if it isn't one.
+ */
+export const safeProjectPath = (value: string): string | null => {
+  const parts = value.split("/");
+  if (value.length === 0 || value.length > 512) return null;
+  if (parts.some((part) => part === "" || part.startsWith(".") || part.includes("\\") || part.includes("\0"))) return null;
+  return parts.join("/");
+};
+
+export const projectFilesRoot = (): string => path.join(getNwaveDataRoot(), "project-files");
+
+export const projectFilesDir = (workflowId: string): string => {
+  if (!isValidWorkflowId(workflowId)) throw new Error(`Invalid workflow id: ${workflowId}`);
+  return path.join(projectFilesRoot(), workflowId);
+};
+
+export interface ProjectFileEntry {
+  path: string;
+  bytes: number;
+}
+
+/** The workflow's files, by path, sorted; [] when it has none. */
+export const listProjectFiles = (workflowId: string): ProjectFileEntry[] => {
+  const root = projectFilesDir(workflowId);
+  if (!fs.existsSync(root)) return [];
+  const entries: ProjectFileEntry[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        entries.push({ path: path.relative(root, full).split(path.sep).join("/"), bytes: fs.statSync(full).size });
+      }
+    }
+  };
+  walk(root);
+  return entries.sort((a, b) => a.path.localeCompare(b.path));
+};
+
+/** The file's full path on disk, or null when the path isn't safe or there is no such file. */
+export const projectFilePath = (workflowId: string, relative: string): string | null => {
+  const safe = safeProjectPath(relative);
+  if (!safe) return null;
+  const full = path.join(projectFilesDir(workflowId), ...safe.split("/"));
+  return fs.existsSync(full) && fs.statSync(full).isFile() ? full : null;
+};
+
+/** Writes one file; throws when the path isn't safe or the workflow would hold too much. */
+export const writeProjectFile = (workflowId: string, relative: string, content: Buffer): void => {
+  const safe = safeProjectPath(relative);
+  if (!safe) throw new Error(`Not a safe path in a project: ${relative}`);
+  if (content.length > MAX_PROJECT_FILE_BYTES) throw new Error(`${safe} is larger than ${MAX_PROJECT_FILE_BYTES / 1024 / 1024} MB.`);
+  const full = path.join(projectFilesDir(workflowId), ...safe.split("/"));
+  const others = listProjectFiles(workflowId)
+    .filter((entry) => entry.path !== safe)
+    .reduce((sum, entry) => sum + entry.bytes, 0);
+  if (others + content.length > MAX_PROJECT_BYTES) {
+    throw new Error(`The project's files would be larger than ${MAX_PROJECT_BYTES / 1024 / 1024} MB.`);
+  }
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content);
+};
+
+/** Removes all files of the workflow (nothing happens if it has none). */
+export const removeProjectFiles = (workflowId: string): void => {
+  fs.rmSync(projectFilesDir(workflowId), { recursive: true, force: true });
+};
+
+/** Gives the copy of a workflow the same files. */
+export const copyProjectFiles = (fromId: string, toId: string): void => {
+  const from = projectFilesDir(fromId);
+  if (!fs.existsSync(from)) return;
+  fs.cpSync(from, projectFilesDir(toId), { recursive: true });
+};
+
+/**
+ * Puts the workflow's files next to a run's script, keeping what is there
+ * already (the script N-WAVE generated). Returns how many were copied.
+ */
+export const copyProjectFilesInto = (workflowId: string, targetDir: string): number => {
+  if (!isValidWorkflowId(workflowId)) return 0;
+  let copied = 0;
+  for (const entry of listProjectFiles(workflowId)) {
+    const target = path.join(targetDir, ...entry.path.split("/"));
+    if (fs.existsSync(target)) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(projectFilesDir(workflowId), ...entry.path.split("/")), target);
+    // bin/ scripts are run as commands.
+    if (entry.path.startsWith("bin/")) fs.chmodSync(target, 0o755);
+    copied += 1;
+  }
+  return copied;
+};

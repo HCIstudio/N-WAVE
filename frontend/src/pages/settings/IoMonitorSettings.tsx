@@ -70,7 +70,7 @@ const IoMonitorSettings: React.FC = () => {
       <p className="mt-1 text-sm text-text-light">
         Records every file a run's steps open, read and write, and when, with the eBPF monitor of
         Witzke et al., "Low-level I/O Monitoring for Scientific Workflows" (
-        <a href={IO_MONITOR_PAPER} target="_blank" rel="noreferrer" className="text-nextflow-green hover:underline">
+        <a href={IO_MONITOR_PAPER} target="_blank" rel="noreferrer" className="text-nextflow-green underline underline-offset-2">
           arXiv:2408.00411
         </a>
         ). Each step's <strong>Results</strong> then shows how it read and wrote its files. The

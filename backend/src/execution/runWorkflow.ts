@@ -3,6 +3,7 @@
 // recording how it ended.
 
 import { isDeletingRunDir } from "../runs/deleteRun";
+import { copyProjectFilesInto } from "../workflows/projectFiles";
 import fs from "node:fs";
 import path from "node:path";
 import type { Response } from "express";
@@ -262,6 +263,12 @@ export const runNextflowWorkflow = async (
           }
         );
     writeInputFiles(dirs.inputs, request.fileContent, request.fileEncoding);
+    // An imported project's other files (lib/, bin/, assets/, …) next to the
+    // script, where its code finds them (projectDir).
+    if (!pipeline && request.workflowId) {
+      const copied = copyProjectFilesInto(request.workflowId, dirs.workflow);
+      if (copied > 0) send(`N-WAVE: added ${copied} file${copied === 1 ? "" : "s"} of the imported project (lib/, bin/, assets/, …)\n`);
+    }
     if (resumed) restoreNextflowMetadata(dirs);
 
     const selectedNextflowVersion =

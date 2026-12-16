@@ -36,6 +36,8 @@ export interface WorkflowSource {
    */
   rawSource: string | null;
   sourceFormat: "visual" | "nextflow";
+  /** The stored workflow's id: its imported project's other files go into the export. */
+  workflowId?: string;
 }
 
 const fileBaseName = (workflowName: string) =>
@@ -132,7 +134,10 @@ export const exportProject = async (source: WorkflowSource): Promise<string> => 
         source.settings?.output?.namingPattern ?? "{workflow_name}_{timestamp}",
       );
   const { exportWorkflowProject } = await import("../../export/exportWorkflow");
+  const { readProjectFiles } = await import("../../api/projectFiles");
+  const projectFiles = source.workflowId ? await readProjectFiles(source.workflowId) : {};
   const { fileName, blob } = await exportWorkflowProject({
+    projectFiles,
     workflowName: name,
     script,
     nodes: source.nodes,

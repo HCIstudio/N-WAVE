@@ -7,6 +7,13 @@ import {
   deleteWorkflow,
   duplicateWorkflow,
 } from "../controllers/workflowController";
+import {
+  deleteWorkflowProjectFiles,
+  listWorkflowProjectFiles,
+  readWorkflowProjectFile,
+  writeWorkflowProjectFile,
+} from "../controllers/projectFilesController";
+import { MAX_PROJECT_FILE_BYTES } from "../workflows/projectFiles";
 
 const router: Router = express.Router();
 
@@ -36,6 +43,17 @@ router.put("/:id", updateWorkflow);
 // @route   DELETE /api/workflows/:id
 // @desc    Delete a workflow
 router.delete("/:id", deleteWorkflow);
+
+// The files of an imported project that aren't nodes (lib/, bin/, assets/, …):
+// the list, one file's bytes, writing one, and removing all.
+router.get("/:id/project-files", listWorkflowProjectFiles);
+router.get("/:id/project-files/*path", readWorkflowProjectFile);
+router.put(
+  "/:id/project-files/*path",
+  express.raw({ type: "application/octet-stream", limit: MAX_PROJECT_FILE_BYTES }),
+  writeWorkflowProjectFile
+);
+router.delete("/:id/project-files", deleteWorkflowProjectFiles);
 
 // We will add other routes like GET / etc. later
 

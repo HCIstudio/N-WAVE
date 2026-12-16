@@ -23,7 +23,7 @@ const SettingsPage: React.FC = () => {
     <PageLayout>
       <main aria-labelledby={headingId} className="mx-auto max-w-3xl space-y-6 p-8">
         <div>
-          <Link to="/" className="inline-flex items-center gap-1 text-sm text-nextflow-green hover:underline">
+          <Link to="/" className="inline-flex items-center gap-1 text-sm text-nextflow-green underline underline-offset-2">
             <ArrowLeft size={16} aria-hidden />
             Workflows
           </Link>
@@ -56,7 +56,7 @@ const SettingsPage: React.FC = () => {
           <p className="mt-1">
             N-WAVE {buildInfo.version} ({buildInfo.displayBuildDate}).{" "}
             {glossaryOn && (
-              <Link to="/help" className="text-nextflow-green hover:underline">
+              <Link to="/help" className="text-nextflow-green underline underline-offset-2">
                 Help
               </Link>
             )}

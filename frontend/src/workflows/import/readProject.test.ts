@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectFiles } from "../../export/exportProject";
 import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
 import { importNextflowScript } from "./importScript";
-import { readFolder, readProject, readZip } from "./readProject";
+import { MAX_SUPPORT_FILE_BYTES, readFolder, readProject, readZip } from "./readProject";
 
 const SCRIPT = [
   "process COUNT {",
@@ -35,7 +35,38 @@ describe("reading a project to import", () => {
       files: { "main.nf": "workflow {\n}", "modules/local/count/main.nf": "process COUNT {}", "nextflow.config": "process { cpus = 2 }" },
       config: "process { cpus = 2 }",
       inputs: { "notes.txt": { content: "Barry" }, "reads.fq.gz": { content: "H4sIAP8=", encoding: "base64" } },
+      support: { "README.md": strToU8("# Readme") },
+      skipped: [],
     });
+  });
+
+  it("keeps the project's other files: lib/, bin/, assets/, module templates", () => {
+    const project = readProject({
+      "pipeline-1.0/main.nf": "workflow {\n}",
+      "pipeline-1.0/lib/WorkflowMain.groovy": "class WorkflowMain {}",
+      "pipeline-1.0/bin/check_samplesheet.py": "#!/usr/bin/env python3",
+      "pipeline-1.0/assets/schema_input.json": "{}",
+      "pipeline-1.0/modules/local/tool/templates/run.py": "print(1)",
+      "pipeline-1.0/nextflow_schema.json": "{}",
+      "pipeline-1.0/.github/workflows/ci.yml": "on: push",
+      "pipeline-1.0/.nextflow.log": "log",
+    });
+    expect(Object.keys(project.support)).toEqual([
+      "assets/schema_input.json",
+      "bin/check_samplesheet.py",
+      "lib/WorkflowMain.groovy",
+      "modules/local/tool/templates/run.py",
+      "nextflow_schema.json",
+    ]);
+    expect(new TextDecoder().decode(project.support["lib/WorkflowMain.groovy"])).toBe("class WorkflowMain {}");
+    expect(project.skipped).toEqual([]);
+  });
+
+  it("leaves out a file too large to keep, and names it", () => {
+    const large = new Uint8Array(MAX_SUPPORT_FILE_BYTES + 1);
+    const project = readProject({ "P/main.nf": "workflow {\n}", "P/assets/huge.bin": large, "P/assets/small.txt": "x" });
+    expect(Object.keys(project.support)).toEqual(["assets/small.txt"]);
+    expect(project.skipped).toEqual(["assets/huge.bin"]);
   });
 
   it("takes the top-most script with an entry workflow when there's no main.nf", () => {
@@ -48,10 +79,17 @@ describe("reading a project to import", () => {
     const zip = zipSync({ "P/main.nf": strToU8("workflow {\n}"), "P/data.bin": new Uint8Array([0, 1]) });
     const text = (entries: Record<string, Uint8Array>) =>
       Object.fromEntries(Object.entries(entries).map(([path, bytes]) => [path, new TextDecoder().decode(bytes)]));
-    expect(text(await readZip(zip))).toEqual({ "P/main.nf": "workflow {\n}" });
-    const file = new File(["workflow {\n}"], "main.nf");
-    Object.defineProperty(file, "webkitRelativePath", { value: "P/main.nf" });
-    expect(text(await readFolder([file, new File(["x"], "notes.txt")]))).toEqual({ "P/main.nf": "workflow {\n}" });
+    const zipped = zipSync({ "P/main.nf": strToU8("workflow {\n}"), "P/data.bin": new Uint8Array([0, 1]), "P/.git/HEAD": strToU8("ref") });
+    expect(Object.keys(await readZip(zipped)).sort()).toEqual(["P/data.bin", "P/main.nf"]);
+    expect(text(await readZip(zip))["P/main.nf"]).toBe("workflow {\n}");
+    const inFolder = (content: string, path: string) => {
+      const file = new File([content], path.split("/").pop() ?? path);
+      Object.defineProperty(file, "webkitRelativePath", { value: path });
+      return file;
+    };
+    expect(
+      text(await readFolder([inFolder("workflow {\n}", "P/main.nf"), inFolder("x", "P/bin/run.sh"), inFolder("y", "P/work/ab/out")])),
+    ).toEqual({ "P/main.nf": "workflow {\n}", "P/bin/run.sh": "x" });
   });
 
   it("imports an exported project zip as the workflow it came from", async () => {

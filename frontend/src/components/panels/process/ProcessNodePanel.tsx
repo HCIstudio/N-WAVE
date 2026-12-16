@@ -97,7 +97,7 @@ const ProcessNodePanel: React.FC<ProcessNodePanelProps> = ({
         <button
           type="button"
           onClick={handleAddInput}
-          className="mt-2 flex items-center text-sm text-nextflow-green hover:underline"
+          className="mt-2 flex items-center text-sm text-nextflow-green underline underline-offset-2"
         >
           <Plus size={16} className="mr-1" />
           Add Input

@@ -126,7 +126,7 @@ const PipelinePicker: React.FC<PipelinePickerProps> = ({
       href={pipelinePageUrl(name)}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 text-nextflow-green hover:underline"
+      className="inline-flex items-center gap-1 text-nextflow-green underline underline-offset-2"
     >
       {name ? `nf-core/${name} on nf-co.re` : "nf-co.re/pipelines"}
       <ExternalLink className="h-3 w-3" aria-hidden />
@@ -183,7 +183,7 @@ const PipelinePicker: React.FC<PipelinePickerProps> = ({
             href={pipelinePageUrl("")}
             target="_blank"
             rel="noreferrer"
-            className="text-nextflow-green hover:underline"
+            className="text-nextflow-green underline underline-offset-2"
           >
             nf-co.re/pipelines
           </a>{" "}

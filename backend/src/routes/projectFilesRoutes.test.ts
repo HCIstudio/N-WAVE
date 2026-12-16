@@ -1,0 +1,150 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import request from "supertest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The files of an imported project kept with its workflow, on disk under the
+// data folder; the workflows themselves in an in-memory fake.
+const { store, WorkflowModelMock } = vi.hoisted(() => {
+  const store = new Map<string, Record<string, unknown>>();
+  let nextId = 1;
+  const toId = () => (nextId++).toString(16).padStart(24, "0");
+
+  class WorkflowModelMock {
+    [key: string]: unknown;
+
+    constructor(data: Record<string, unknown>) {
+      Object.assign(this, { nodes: [], edges: [], ...data, _id: toId() });
+    }
+
+    async save() {
+      store.set(String(this._id), { ...this });
+      return this;
+    }
+
+    static async findById(id: string) {
+      return store.get(id) ?? null;
+    }
+
+    static async exists(filter: { _id: string }) {
+      return store.has(filter._id) ? { _id: filter._id } : null;
+    }
+
+    static async findByIdAndDelete(id: string) {
+      const existing = store.get(id) ?? null;
+      store.delete(id);
+      return existing;
+    }
+  }
+
+  return { store, WorkflowModelMock };
+});
+
+vi.mock("../models/WorkflowModel", () => ({ default: WorkflowModelMock }));
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "nwave-project-files-"));
+// A hidden folder, as the default results/.nwave is.
+const dataDir = path.join(tempDir, ".nwave");
+process.env.NWAVE_DATA_DIR = dataDir;
+
+const { createApp } = await import("../app");
+const { copyProjectFilesInto, MAX_PROJECT_FILE_BYTES } = await import("../workflows/projectFiles");
+
+const app = createApp();
+
+const put = (id: string, filePath: string, content: string | Buffer) =>
+  request(app)
+    .put(`/api/workflows/${id}/project-files/${filePath}`)
+    .set("Content-Type", "application/octet-stream")
+    .send(Buffer.isBuffer(content) ? content : Buffer.from(content));
+
+const create = async (): Promise<string> =>
+  (await request(app).post("/api/workflows").send({ nodes: [], edges: [] }).expect(201)).body._id;
+
+describe("/api/workflows/:id/project-files", () => {
+  beforeEach(() => {
+    store.clear();
+    fs.rmSync(path.join(dataDir, "project-files"), { recursive: true, force: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterAll(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+  it("keeps files by path, lists them and gives their bytes back", async () => {
+    const id = await create();
+    await put(id, "lib/WorkflowMain.groovy", "class WorkflowMain {}").expect(204);
+    await put(id, "assets/logo.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0])).expect(204);
+    const list = await request(app).get(`/api/workflows/${id}/project-files`).expect(200);
+    expect(list.body).toEqual({
+      files: [
+        { path: "assets/logo.png", bytes: 5 },
+        { path: "lib/WorkflowMain.groovy", bytes: 21 },
+      ],
+      bytes: 26,
+    });
+    const file = await request(app)
+      .get(`/api/workflows/${id}/project-files/assets/logo.png`)
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect([...(file.body as Buffer)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0]);
+    await request(app).get(`/api/workflows/${id}/project-files/assets/missing.png`).expect(404);
+  });
+
+  it("refuses paths outside the project, hidden files, other content and unknown workflows", async () => {
+    const id = await create();
+    await put(id, "..%2Fescape.txt", "x").expect(400);
+    await put(id, ".github/ci.yml", "x").expect(400);
+    await put(id, "lib/%2E%2E/x", "x").expect(400);
+    await request(app)
+      .put(`/api/workflows/${id}/project-files/lib/a.groovy`)
+      .set("Content-Type", "application/json")
+      .send({ a: 1 })
+      .expect(400);
+    await put("ffffffffffffffffffffffff", "lib/a.groovy", "x").expect(404);
+    await put("not-an-id", "lib/a.groovy", "x").expect(400);
+    expect(fs.existsSync(path.join(dataDir, "escape.txt"))).toBe(false);
+    expect(fs.existsSync(path.join(dataDir, "project-files", "escape.txt"))).toBe(false);
+  });
+
+  it("refuses a file larger than a project may keep", async () => {
+    const id = await create();
+    await put(id, "assets/big.bin", Buffer.alloc(MAX_PROJECT_FILE_BYTES + 1)).expect(413);
+  });
+
+  it("removes the files with their workflow, and copies them with it", async () => {
+    const id = await create();
+    await put(id, "bin/run.sh", "#!/bin/sh\necho hi\n").expect(204);
+    const copy = await request(app).post(`/api/workflows/${id}/duplicate`).expect(201);
+    const copied = await request(app).get(`/api/workflows/${copy.body._id}/project-files`).expect(200);
+    expect(copied.body.files).toEqual([{ path: "bin/run.sh", bytes: 18 }]);
+    await request(app).delete(`/api/workflows/${id}`).expect(200);
+    const gone = await request(app).get(`/api/workflows/${id}/project-files`).expect(200);
+    expect(gone.body.files).toEqual([]);
+    // The copy keeps its own.
+    const kept = await request(app).get(`/api/workflows/${copy.body._id}/project-files`).expect(200);
+    expect(kept.body.files).toHaveLength(1);
+  });
+
+  it("puts the files next to a run's script, bin/ executable, without replacing what is there", async () => {
+    const id = await create();
+    await put(id, "bin/run.sh", "#!/bin/sh\n").expect(204);
+    await put(id, "assets/schema.json", "{}").expect(204);
+    await put(id, "README.md", "the project's").expect(204);
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "nwave-run-"));
+    try {
+      fs.writeFileSync(path.join(runDir, "README.md"), "N-WAVE's");
+      expect(copyProjectFilesInto(id, runDir)).toBe(2);
+      expect(fs.readFileSync(path.join(runDir, "assets/schema.json"), "utf8")).toBe("{}");
+      expect(fs.readFileSync(path.join(runDir, "README.md"), "utf8")).toBe("N-WAVE's");
+      expect(fs.statSync(path.join(runDir, "bin/run.sh")).mode & 0o111).not.toBe(0);
+      expect(copyProjectFilesInto("not/an/id", runDir)).toBe(0);
+    } finally {
+      fs.rmSync(runDir, { recursive: true, force: true });
+    }
+  });
+});

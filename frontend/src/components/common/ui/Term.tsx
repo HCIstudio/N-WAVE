@@ -135,7 +135,7 @@ const Term: React.FC<{ id: GlossaryId; children?: React.ReactNode }> = ({ id, ch
                 to={`/help#${entry.id}`}
                 target="_blank"
                 rel="noreferrer"
-                className="text-nextflow-green underline-offset-2 hover:underline"
+                className="text-nextflow-green underline-offset-2 underline"
               >
                 All terms in the glossary (Help)
               </Link>
@@ -144,7 +144,7 @@ const Term: React.FC<{ id: GlossaryId; children?: React.ReactNode }> = ({ id, ch
                   href={wikiUrl(entry.docs)}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-nextflow-green underline-offset-2 hover:underline"
+                  className="text-nextflow-green underline-offset-2 underline"
                 >
                   Guide: {WIKI_PAGES[entry.docs.page]}
                 </a>
@@ -155,7 +155,7 @@ const Term: React.FC<{ id: GlossaryId; children?: React.ReactNode }> = ({ id, ch
                 rel="noreferrer"
                 // The card closes when focus leaves its last link.
                 onBlur={hideSoon}
-                className="text-nextflow-green underline-offset-2 hover:underline"
+                className="text-nextflow-green underline-offset-2 underline"
               >
                 Where this comes from
               </a>
