@@ -99,3 +99,21 @@ export const removeCustomNode = (
     ),
   };
 };
+
+/**
+ * The definition to open in the custom node editor. A process imported from a
+ * script (`local-…`) lives only in its workflow, so it opens with the code its
+ * node carries and runs, not a library entry of the same name that editing
+ * another workflow's process left there. Any other custom node opens as the
+ * library has it, or as the placed node carries it once the library doesn't.
+ */
+export const customNodeToEdit = (
+  customNodeId: string,
+  library: StoredCustomNode[],
+  nodes: Node<NodeData>[],
+): StoredCustomNode | undefined => {
+  const placed = nodes.find((node) => node.data.customNodeId === customNodeId)?.data
+    .customNodeDefinition as StoredCustomNode | undefined;
+  if (customNodeId.startsWith("local-") && placed) return placed;
+  return library.find((candidate) => candidate.id === customNodeId) ?? placed;
+};

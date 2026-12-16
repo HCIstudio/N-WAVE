@@ -2,7 +2,7 @@ import type { Edge, Node } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import type { StoredCustomNode } from "../../registry/customNodes";
-import { applyCustomNodeDefinition, removeCustomNode } from "./customNodeUpdates";
+import { applyCustomNodeDefinition, customNodeToEdit, removeCustomNode } from "./customNodeUpdates";
 
 const definition = {
   id: "c1",
@@ -76,5 +76,29 @@ describe("removeCustomNode", () => {
     expect(next?.nodes.map((node) => node.id)).toEqual(["n2"]);
     expect(next?.edges).toEqual([]);
     expect(removeCustomNode(nodes, edges, "unused")).toBeNull();
+  });
+});
+
+describe("customNodeToEdit", () => {
+  const imported = (source: string) =>
+    ({ id: "local-shout", label: "SHOUT", processType: "local_shout", source, inputs: [], outputs: [] }) as unknown as StoredCustomNode;
+  const placed = (definition: StoredCustomNode) =>
+    [{ id: "n-shout", type: "process", position: { x: 0, y: 0 }, data: { label: "SHOUT", customNodeId: definition.id, customNodeDefinition: definition } }] as Node<NodeData>[];
+
+  it("opens an imported process with the code its node runs, not another workflow's process of the same name", () => {
+    const own = imported("trr a-z A-Z");
+    const otherWorkflows = imported("tr a-z A-Z");
+    expect(customNodeToEdit("local-shout", [otherWorkflows], placed(own))).toBe(own);
+  });
+
+  it("opens a library custom node as the library has it", () => {
+    const stale = { ...definition, label: "Count words v1" } as StoredCustomNode;
+    expect(customNodeToEdit("c1", [definition], placed(stale))).toBe(definition);
+  });
+
+  it("falls back to the placed node's definition once the library doesn't have it", () => {
+    expect(customNodeToEdit("c1", [], placed(definition))).toBe(definition);
+    expect(customNodeToEdit("local-shout", [imported("x")], [])?.source).toBe("x");
+    expect(customNodeToEdit("gone", [], [])).toBeUndefined();
   });
 });
