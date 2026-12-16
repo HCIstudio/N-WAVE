@@ -46,6 +46,7 @@ export const exportWorkflowProject = async ({
   nextflowVersion,
   profiles,
   errorStrategy,
+  projectFiles,
 }: {
   workflowName: string;
   script: string;
@@ -53,6 +54,7 @@ export const exportWorkflowProject = async ({
   nextflowVersion?: string;
   profiles?: RunProfile[];
   errorStrategy?: ProjectExportInput["errorStrategy"];
+  projectFiles?: ProjectExportInput["projectFiles"];
 }): Promise<{ fileName: string; blob: Blob }> => {
   const workflowScript = extractNextflowConfig(script).script;
 
@@ -99,6 +101,7 @@ export const exportWorkflowProject = async ({
     nextflowVersion,
     profiles,
     errorStrategy,
+    projectFiles,
   });
   return {
     fileName: `${toProjectName(workflowName)}.zip`,

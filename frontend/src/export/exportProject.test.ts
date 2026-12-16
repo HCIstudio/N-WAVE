@@ -113,6 +113,28 @@ describe("buildProjectFiles", () => {
     expect(files["inputs/sample.txt"]).toBe("hello");
   });
 
+  it("writes an imported project's other files back, below the files N-WAVE generates", () => {
+    const withKept = buildProjectFiles({
+      workflowName: "QC run",
+      script,
+      inputFiles: [],
+      moduleFiles,
+      projectFiles: {
+        "lib/WorkflowMain.groovy": "class WorkflowMain {}",
+        "bin/check.py": new Uint8Array([0x23, 0x21]),
+        "assets/schema_input.json": "{}",
+        "README.md": "the project's own readme",
+        "../outside.txt": "x",
+      },
+    });
+    expect(withKept["lib/WorkflowMain.groovy"]).toBe("class WorkflowMain {}");
+    expect(withKept["bin/check.py"]).toEqual(new Uint8Array([0x23, 0x21]));
+    expect(withKept["assets/schema_input.json"]).toBe("{}");
+    expect(withKept["README.md"]).not.toBe("the project's own readme");
+    expect(withKept["main.nf"]).toContain("workflow {");
+    expect(Object.keys(withKept)).not.toContain("../outside.txt");
+  });
+
   it("keeps Nextflow's error strategy, or the one the execution settings chose", () => {
     expect(files["nextflow.config"]).not.toContain("errorStrategy");
     const ignoring = buildProjectFiles({
@@ -319,6 +341,21 @@ describe("zipProject", () => {
       "QC_run/main.nf",
     ]);
     expect(strFromU8(entries["QC_run/main.nf"])).toBe("workflow {}");
+  });
+
+  it("keeps bin/ scripts executable", async () => {
+    const blob = await zipProject("P", { "bin/run.py": "#!/usr/bin/env python3", "lib/A.groovy": "class A {}" });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    // The Unix mode is in each central directory entry's external attributes.
+    const view = new DataView(bytes.buffer);
+    const modes: Record<string, number> = {};
+    for (let at = 0; at + 46 <= bytes.length; at++) {
+      if (view.getUint32(at, true) !== 0x02014b50) continue;
+      const nameLength = view.getUint16(at + 28, true);
+      const name = strFromU8(bytes.subarray(at + 46, at + 46 + nameLength));
+      modes[name] = (view.getUint32(at + 38, true) >>> 16) & 0o777;
+    }
+    expect(modes).toEqual({ "P/bin/run.py": 0o755, "P/lib/A.groovy": 0 });
   });
 
   it("names projects safely", () => {

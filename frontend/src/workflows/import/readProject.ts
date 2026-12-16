@@ -1,6 +1,8 @@
 // A Nextflow project to import, from a zip or a folder: its main script,
-// the other .nf files its includes read, its nextflow.config, and the files
-// in its inputs/ folder (where "Export project" puts uploaded files).
+// the other .nf files its includes read, its nextflow.config, the files in
+// its inputs/ folder (where "Export project" puts uploaded files), and every
+// other file it has (lib/, bin/, assets/, module templates, …), which the
+// workflow keeps for its runs and its export.
 
 import { encodeFileContent, type FileContent } from "../../utils/fileContent";
 
@@ -14,11 +16,22 @@ export interface ImportProject {
   config: string;
   /** The files in inputs/, by name. */
   inputs: Record<string, FileContent>;
+  /** Every other file (lib/, bin/, assets/, …), by path from the project folder. */
+  support: Record<string, Uint8Array>;
+  /** Files left out because they are too large to keep. */
+  skipped: string[];
 }
 
+/** The most one kept file may have (as the backend takes). */
+export const MAX_SUPPORT_FILE_BYTES = 50 * 1024 * 1024;
+/** The most all kept files may have together (as the backend takes). */
+export const MAX_SUPPORT_BYTES = 512 * 1024 * 1024;
+
 const TEXT_FILE = /\.(nf|config)$/;
-/** What a project import reads: scripts, config and input files. */
-const WANTED = (path: string) => TEXT_FILE.test(path) || /(^|\/)inputs\/[^/]+$/.test(path);
+/** Hidden files and folders (.git, .github, …) and Nextflow's work folder aren't part of a project. */
+const LEFT_OUT = (path: string) => path.split("/").some((part) => part.startsWith(".") || part === "work");
+/** What a project import reads: every file but those. */
+const WANTED = (path: string) => !path.endsWith("/") && !LEFT_OUT(path);
 
 const asText = (content: string | Uint8Array): string => (typeof content === "string" ? content : new TextDecoder().decode(content));
 
@@ -36,16 +49,27 @@ const sharedFolder = (paths: string[]): string => {
  * workflow (`workflow { … }`).
  */
 export const readProject = (entries: Record<string, string | Uint8Array>): ImportProject => {
-  const paths = Object.keys(entries).filter((path) => !path.split("/").some((part) => part.startsWith(".") || part === "work"));
+  const paths = Object.keys(entries).filter((path) => !LEFT_OUT(path));
   const folder = sharedFolder(paths);
   const files: Record<string, string> = {};
   const inputs: Record<string, FileContent> = {};
-  for (const path of paths) {
+  const support: Record<string, Uint8Array> = {};
+  const skipped: string[] = [];
+  let supportBytes = 0;
+  for (const path of [...paths].sort()) {
     const relative = folder ? path.slice(folder.length + 1) : path;
     const content = entries[path];
     if (TEXT_FILE.test(relative)) files[relative] = asText(content);
     else if (/^inputs\/[^/]+$/.test(relative)) {
       inputs[relative.slice("inputs/".length)] = typeof content === "string" ? { content } : encodeFileContent(content);
+    } else {
+      const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+      if (bytes.byteLength > MAX_SUPPORT_FILE_BYTES || supportBytes + bytes.byteLength > MAX_SUPPORT_BYTES) {
+        skipped.push(relative);
+        continue;
+      }
+      supportBytes += bytes.byteLength;
+      support[relative] = bytes;
     }
   }
   const scripts = Object.keys(files).filter((path) => path.endsWith(".nf"));
@@ -54,7 +78,7 @@ export const readProject = (entries: Record<string, string | Uint8Array>): Impor
     scripts.find((path) => path === "main.nf") ??
     scripts.filter((path) => /(^|\n)\s*workflow\s*\{/.test(files[path])).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))[0];
   if (!main) throw new Error("No Nextflow script with a workflow (`workflow { … }`) was found in the project.");
-  return { path: main, source: files[main], files, config: files["nextflow.config"] ?? "", inputs };
+  return { path: main, source: files[main], files, config: files["nextflow.config"] ?? "", inputs, support, skipped };
 };
 
 /** The files of a zip a project import reads, by path. */

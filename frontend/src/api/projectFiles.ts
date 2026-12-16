@@ -1,0 +1,78 @@
+import api, { isDemoMode } from "../api";
+import { demoProjectFiles } from "../demo/demoProjectFiles";
+
+// The files of an imported project that aren't nodes: a pipeline's lib/,
+// bin/ and assets/ folders, module templates, nextflow_schema.json, ….
+// They are kept with the workflow (backend: workflows/projectFiles.ts; the
+// demo: in the browser), go into its project export, and next to the script
+// of its runs.
+
+export interface ProjectFileEntry {
+  path: string;
+  bytes: number;
+}
+
+const base = (workflowId: string) => `/workflows/${encodeURIComponent(workflowId)}/project-files`;
+const filePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+/** The workflow's project files, by path ([] when it has none). */
+export const listProjectFiles = async (workflowId: string): Promise<ProjectFileEntry[]> => {
+  if (isDemoMode) return demoProjectFiles.list(workflowId);
+  const { data } = await api.get<{ files: ProjectFileEntry[] }>(base(workflowId));
+  return data.files ?? [];
+};
+
+/**
+ * Keeps the files with the workflow, a few at a time. `onProgress` gets how
+ * many are stored.
+ */
+export const saveProjectFiles = async (
+  workflowId: string,
+  files: Record<string, Uint8Array>,
+  onProgress?: (stored: number, total: number) => void,
+): Promise<void> => {
+  const entries = Object.entries(files);
+  if (isDemoMode) {
+    await demoProjectFiles.save(workflowId, files);
+    onProgress?.(entries.length, entries.length);
+    return;
+  }
+  let stored = 0;
+  const next = async (): Promise<void> => {
+    const entry = entries.shift();
+    if (!entry) return;
+    const [path, content] = entry;
+    await api.put(`${base(workflowId)}/${filePath(path)}`, content, {
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+    stored += 1;
+    onProgress?.(stored, stored + entries.length);
+    await next();
+  };
+  await Promise.all(Array.from({ length: 4 }, next));
+};
+
+/** The workflow's project files with their bytes, by path. */
+export const readProjectFiles = async (workflowId: string): Promise<Record<string, Uint8Array>> => {
+  if (isDemoMode) return demoProjectFiles.read(workflowId);
+  const entries = await listProjectFiles(workflowId);
+  const files: Record<string, Uint8Array> = {};
+  const queue = [...entries];
+  const next = async (): Promise<void> => {
+    const entry = queue.shift();
+    if (!entry) return;
+    const { data } = await api.get<ArrayBuffer>(`${base(workflowId)}/${filePath(entry.path)}`, {
+      responseType: "arraybuffer",
+    });
+    files[entry.path] = new Uint8Array(data);
+    await next();
+  };
+  await Promise.all(Array.from({ length: 4 }, next));
+  return files;
+};
+
+/** Removes the workflow's project files (when its import is given up). */
+export const removeProjectFiles = async (workflowId: string): Promise<void> => {
+  if (isDemoMode) return demoProjectFiles.remove(workflowId);
+  await api.delete(base(workflowId));
+};

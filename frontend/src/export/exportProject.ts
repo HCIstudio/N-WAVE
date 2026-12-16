@@ -53,6 +53,12 @@ export interface ProjectExportInput {
   profiles?: RunProfile[];
   /** What Nextflow does when a step fails, as in the execution settings. */
   errorStrategy?: ErrorStrategy;
+  /**
+   * The imported project's other files (lib/, bin/, assets/, …), by path.
+   * Written as they were; a file N-WAVE generates (main.nf, README.md, …)
+   * takes the place of one with the same path.
+   */
+  projectFiles?: Record<string, ProjectFileContent>;
 }
 
 /**
@@ -364,7 +370,11 @@ export const buildProjectFiles = (
 
   // Processes and named workflows in their own files, as Nextflow projects have them.
   const split = splitProject(script);
+  const kept = Object.fromEntries(
+    Object.entries(input.projectFiles ?? {}).filter(([path]) => isSafeRelativePath(path)),
+  );
   const files: Record<string, ProjectFileContent> = {
+    ...kept,
     ...split.files,
     "main.nf": split.main,
     "nextflow.config": buildNextflowConfig(config, input.profiles, input.errorStrategy),
@@ -495,17 +505,23 @@ export const buildPipelineProjectFiles = ({
  * Zip the project into a single folder named after the workflow. fflate is
  * loaded on demand so it stays out of the main bundle.
  */
+/** Files the project runs as commands. */
+export const isExecutable = (filePath: string): boolean => filePath.startsWith("bin/") || filePath === "run.sh";
+
 export const zipProject = async (
   workflowName: string,
   files: Record<string, ProjectFileContent>,
 ): Promise<Blob> => {
   const { strToU8, zipSync } = await import("fflate");
+  type Entry = Uint8Array | [Uint8Array, { os: number; attrs: number }];
   const projectName = toProjectName(workflowName);
   const entries = Object.fromEntries(
-    Object.entries(files).map(([filePath, content]) => [
-      `${projectName}/${filePath}`,
-      typeof content === "string" ? strToU8(content) : content,
-    ]),
+    Object.entries(files).map(([filePath, content]) => {
+      const bytes = typeof content === "string" ? strToU8(content) : content;
+      // Scripts run as commands (bin/, which Nextflow puts on the PATH, and run.sh) stay executable.
+      const entry: Entry = isExecutable(filePath) ? [bytes, { os: 3, attrs: 0o755 << 16 }] : bytes;
+      return [`${projectName}/${filePath}`, entry];
+    }),
   );
   const zipped = zipSync(entries, { level: 6 });
   return new Blob([zipped], { type: "application/zip" });

@@ -547,13 +547,35 @@ describe("HomePage", () => {
         dialog.getByLabelText("Nextflow File, Project Zip, Folder or DAW Model"),
         new File([zip], "Hello.zip", { type: "application/zip" }),
       );
-      expect(await dialog.findByText("Hello.zip (main.nf, 2 Nextflow files)")).toBeTruthy();
+      expect(await dialog.findByText("Hello.zip (main.nf, 2 Nextflow files, 1 other file)")).toBeTruthy();
       expect((dialog.getByLabelText("Name") as HTMLInputElement).value).toBe("Hello");
+      put.mockResolvedValue({ data: {} });
       await user.click(dialog.getByRole("button", { name: "Import" }));
       // HELLO comes from modules/local, as a step that keeps its code.
       const draft = post.mock.calls[0][1] as { nodes: Array<{ data: { label?: string; customNodeDefinition?: { source?: string } } }> };
       const hello = draft.nodes.find((node) => node.data.label === "HELLO");
       expect(hello?.data.customNodeDefinition?.source).toContain('"echo hi"');
+      // The project's other files are kept with the new workflow.
+      await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+      const [url, body, config] = put.mock.calls[0] as [string, Uint8Array, unknown];
+      expect(url).toBe("/workflows/imported-3/project-files/README.md");
+      expect(new TextDecoder().decode(body)).toBe("# Hello");
+      expect(config).toEqual({ headers: { "Content-Type": "application/octet-stream" } });
+    });
+
+    it("gives up the import when the project's other files can't be kept", async () => {
+      post.mockResolvedValue({ data: { _id: "imported-5" } });
+      put.mockRejectedValue(new Error("disk full"));
+      apiDelete.mockResolvedValue({ data: {} });
+      const { user } = await setup([]);
+      const dialog = await openImport(user);
+      const zip = zipSync({ "P/main.nf": strToU8("workflow {\n}\n"), "P/bin/run.sh": strToU8("echo") });
+      await user.upload(dialog.getByLabelText(/Nextflow File, Project Zip/), new File([zip], "P.zip", { type: "application/zip" }));
+      expect(await dialog.findByText("P.zip (main.nf, 1 Nextflow file, 1 other file)")).toBeTruthy();
+      await user.click(dialog.getByRole("button", { name: "Import" }));
+      await waitFor(() => expect(apiDelete).toHaveBeenCalledWith("/workflows/imported-5"));
+      expect(screen.queryByText("Opened imported-5")).toBeNull();
+      expect(dialog.getByRole("button", { name: "Import" })).toBeTruthy();
     });
 
     it("imports a chosen project folder", async () => {

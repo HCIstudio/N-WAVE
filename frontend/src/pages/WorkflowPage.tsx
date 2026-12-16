@@ -676,6 +676,7 @@ const WorkflowPageContent: React.FC = () => {
     settings: runSettings,
     rawSource: workflow.rawSource,
     sourceFormat: workflow.sourceFormat,
+    workflowId,
   };
 
   // The analysis's graphs, while it is of the workflow's steps as they are.

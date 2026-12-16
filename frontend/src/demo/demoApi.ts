@@ -6,6 +6,7 @@
 // status) don't change — they still get `{ data }` responses and axios-shaped
 // errors (`error.response.status`, `error.response.data.message`).
 
+import { demoProjectFiles } from "./demoProjectFiles";
 import { demoCustomNodes } from "./demoCustomNodes";
 import { demoStore, DemoStoreError, type WorkflowPayload } from "./demoStore";
 import { demoActivity } from "./demoActivity";
@@ -332,9 +333,13 @@ const demoApi = {
     }
     const duplicateMatch = path.match(/^\/workflows\/([^/]+)\/duplicate$/);
     if (duplicateMatch) {
-      return runWorkflows(
-        () => demoStore.duplicate(decodeURIComponent(duplicateMatch[1])) as T
-      );
+      const id = decodeURIComponent(duplicateMatch[1]);
+      return runWorkflows(() => demoStore.duplicate(id)).then(async (answer) => {
+        // The copy gets the project's files too.
+        const copyId = (answer.data as { _id?: string } | undefined)?._id;
+        if (copyId) await demoProjectFiles.copy(id, copyId);
+        return answer as DemoResponse<T>;
+      });
     }
 
     if (path === "/nfcore/install" || path === "/nfcore/uninstall") {
@@ -434,9 +439,14 @@ const demoApi = {
     }
     const workflowMatch = path.match(/^\/workflows\/([^/]+)$/);
     if (workflowMatch) {
+      const id = decodeURIComponent(workflowMatch[1]);
       return runWorkflows(() => {
-        demoStore.remove(decodeURIComponent(workflowMatch[1]));
+        demoStore.remove(id);
         return { message: "Workflow deleted successfully" } as T;
+      }).then(async (answer) => {
+        // Its project's files go with it.
+        await demoProjectFiles.remove(id);
+        return answer;
       });
     }
     const customNodeMatch = path.match(/^\/custom-nodes\/([^/]+)$/);
