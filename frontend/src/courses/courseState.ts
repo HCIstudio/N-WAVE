@@ -11,6 +11,7 @@ export type CourseId =
   | "own-steps"
   | "large-workflows"
   | "branches"
+  | "project"
   | "studies"
   | "run"
   | "failures"

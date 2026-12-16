@@ -28,7 +28,10 @@ Input, URLs, or (where Nextflow runs on the computer itself) absolute paths.
 Named values (**Text**, **Number**, **True/false**) and **Reference files** such as a genome
 FASTA, GTF or index. Each becomes `params.<name>`, so it can be changed when the exported
 project runs (`--fasta …`), and node settings can use it as `${params.name}`. Every reference
-file is an output to connect; its value is an uploaded file name, a path or a URL.
+file is an output to connect; its value is an uploaded file name, a path or a URL. A
+Parameters node with values only is held in the canvas's **Project** panel, not drawn on the
+canvas: its chips show where each value is read
+([Building Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#the-project-panel-what-the-workflow-needs-beside-its-flow)).
 
 ## Operators
 

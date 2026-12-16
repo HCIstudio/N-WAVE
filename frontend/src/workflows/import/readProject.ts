@@ -4,6 +4,7 @@
 // other file it has (lib/, bin/, assets/, module templates, …), which the
 // workflow keeps for its runs and its export.
 
+import { resolvedConfig } from "../../project/projectConfig";
 import { encodeFileContent, type FileContent } from "../../utils/fileContent";
 
 export interface ImportProject {
@@ -12,11 +13,11 @@ export interface ImportProject {
   source: string;
   /** Every .nf file, by path from the project folder. */
   files: Record<string, string>;
-  /** nextflow.config, when the project has one. */
+  /** nextflow.config with the files it includes in place (outside profiles), when the project has one. */
   config: string;
   /** The files in inputs/, by name. */
   inputs: Record<string, FileContent>;
-  /** Every other file (lib/, bin/, assets/, …), by path from the project folder. */
+  /** Every other file (lib/, bin/, assets/, …), and the config files as they are, by path from the project folder. */
   support: Record<string, Uint8Array>;
   /** Files left out because they are too large to keep. */
   skipped: string[];
@@ -60,17 +61,20 @@ export const readProject = (entries: Record<string, string | Uint8Array>): Impor
     const relative = folder ? path.slice(folder.length + 1) : path;
     const content = entries[path];
     if (TEXT_FILE.test(relative)) files[relative] = asText(content);
-    else if (/^inputs\/[^/]+$/.test(relative)) {
+    if (/^inputs\/[^/]+$/.test(relative)) {
       inputs[relative.slice("inputs/".length)] = typeof content === "string" ? { content } : encodeFileContent(content);
-    } else {
-      const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-      if (bytes.byteLength > MAX_SUPPORT_FILE_BYTES || supportBytes + bytes.byteLength > MAX_SUPPORT_BYTES) {
-        skipped.push(relative);
-        continue;
-      }
-      supportBytes += bytes.byteLength;
-      support[relative] = bytes;
+      continue;
     }
+    // Scripts become the canvas. Config files are read for the import and kept as they are, to be shown
+    // (runs and the export use the nextflow.config N-WAVE writes); every other file is kept for the runs.
+    if (relative.endsWith(".nf")) continue;
+    const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+    if (bytes.byteLength > MAX_SUPPORT_FILE_BYTES || supportBytes + bytes.byteLength > MAX_SUPPORT_BYTES) {
+      skipped.push(relative);
+      continue;
+    }
+    supportBytes += bytes.byteLength;
+    support[relative] = bytes;
   }
   const scripts = Object.keys(files).filter((path) => path.endsWith(".nf"));
   const depth = (path: string) => path.split("/").length;
@@ -78,7 +82,7 @@ export const readProject = (entries: Record<string, string | Uint8Array>): Impor
     scripts.find((path) => path === "main.nf") ??
     scripts.filter((path) => /(^|\n)\s*workflow\s*\{/.test(files[path])).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))[0];
   if (!main) throw new Error("No Nextflow script with a workflow (`workflow { … }`) was found in the project.");
-  return { path: main, source: files[main], files, config: files["nextflow.config"] ?? "", inputs, support, skipped };
+  return { path: main, source: files[main], files, config: files["nextflow.config"] === undefined ? "" : resolvedConfig(files), inputs, support, skipped };
 };
 
 /** The files of a zip a project import reads, by path. */

@@ -35,9 +35,44 @@ describe("reading a project to import", () => {
       files: { "main.nf": "workflow {\n}", "modules/local/count/main.nf": "process COUNT {}", "nextflow.config": "process { cpus = 2 }" },
       config: "process { cpus = 2 }",
       inputs: { "notes.txt": { content: "Barry" }, "reads.fq.gz": { content: "H4sIAP8=", encoding: "base64" } },
-      support: { "README.md": strToU8("# Readme") },
+      // The config is kept as it is too, to be shown.
+      support: { "README.md": strToU8("# Readme"), "nextflow.config": strToU8("process { cpus = 2 }") },
       skipped: [],
     });
+  });
+
+  it("reads the config files nextflow.config includes, as Nextflow does, and keeps them all", () => {
+    const project = readProject({
+      "p/main.nf": "workflow {\n}",
+      "p/nextflow.config": [
+        "params { outdir = 'results' }",
+        "includeConfig 'conf/base.config'",
+        "profiles {",
+        "    test { includeConfig 'conf/test.config' }",
+        "}",
+        "includeConfig !params.igenomes_ignore ? 'conf/igenomes.config' : 'conf/empty.config'",
+        "includeConfig 'conf/modules.config'",
+      ].join("\n"),
+      "p/conf/base.config": "process { withLabel: process_low { cpus = 2 } }",
+      "p/conf/test.config": "process { withName: 'FASTQC' { cpus = 1 } }",
+      "p/conf/modules.config": "includeConfig 'more/star.config'\nprocess { withName: 'FASTQC' { ext.args = '--quiet' } }",
+      "p/conf/more/star.config": "process { withName: 'STAR_ALIGN' { ext.args = '--twopass' } }",
+      "p/conf/igenomes.config": "params { genomes = [:] }",
+    });
+    // Included in place, nested includes too; not those of a profile or chosen by a condition.
+    expect(project.config).toContain("withLabel: process_low");
+    expect(project.config).toContain("ext.args = '--quiet'");
+    expect(project.config).toContain("ext.args = '--twopass'");
+    expect(project.config).not.toContain("cpus = 1");
+    expect(project.config).not.toContain("genomes = [:]");
+    expect(Object.keys(project.support).sort()).toEqual([
+      "conf/base.config",
+      "conf/igenomes.config",
+      "conf/modules.config",
+      "conf/more/star.config",
+      "conf/test.config",
+      "nextflow.config",
+    ]);
   });
 
   it("keeps the project's other files: lib/, bin/, assets/, module templates", () => {

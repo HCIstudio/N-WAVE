@@ -547,7 +547,7 @@ describe("HomePage", () => {
         dialog.getByLabelText("Nextflow File, Project Zip, Folder or DAW Model"),
         new File([zip], "Hello.zip", { type: "application/zip" }),
       );
-      expect(await dialog.findByText("Hello.zip (main.nf, 2 Nextflow files, 1 other file)")).toBeTruthy();
+      expect(await dialog.findByText("Hello.zip (main.nf, 2 Nextflow files, 1 config file, 1 other file)")).toBeTruthy();
       expect((dialog.getByLabelText("Name") as HTMLInputElement).value).toBe("Hello");
       put.mockResolvedValue({ data: {} });
       await user.click(dialog.getByRole("button", { name: "Import" }));
@@ -555,12 +555,18 @@ describe("HomePage", () => {
       const draft = post.mock.calls[0][1] as { nodes: Array<{ data: { label?: string; customNodeDefinition?: { source?: string } } }> };
       const hello = draft.nodes.find((node) => node.data.label === "HELLO");
       expect(hello?.data.customNodeDefinition?.source).toContain('"echo hi"');
-      // The project's other files are kept with the new workflow.
-      await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-      const [url, body, config] = put.mock.calls[0] as [string, Uint8Array, unknown];
-      expect(url).toBe("/workflows/imported-3/project-files/README.md");
-      expect(new TextDecoder().decode(body)).toBe("# Hello");
-      expect(config).toEqual({ headers: { "Content-Type": "application/octet-stream" } });
+      // The project's other files are kept with the new workflow, its config as it is too.
+      await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+      const stored = Object.fromEntries(
+        (put.mock.calls as Array<[string, Uint8Array, unknown]>).map(([url, body, config]) => {
+          expect(config).toEqual({ headers: { "Content-Type": "application/octet-stream" } });
+          return [url, new TextDecoder().decode(body)];
+        }),
+      );
+      expect(stored).toEqual({
+        "/workflows/imported-3/project-files/README.md": "# Hello",
+        "/workflows/imported-3/project-files/nextflow.config": "docker.enabled = true",
+      });
     });
 
     it("gives up the import when the project's other files can't be kept", async () => {

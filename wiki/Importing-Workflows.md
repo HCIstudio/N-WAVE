@@ -17,7 +17,36 @@ configuration), module templates, `nextflow_schema.json` and the rest. Each run 
 to its script, where the code finds them (`projectDir`), and **Download project** writes them
 back. Hidden files and folders (`.git`, `.github`, …) and Nextflow's `work/` folder are left
 out. So are files larger than 50 MB, or past 512 MB for the whole project; the import notes
-name them. Deleting the workflow deletes its files, and **Duplicate** copies them.
+name them. Deleting the workflow deletes its files, and **Duplicate** copies them. The
+config files are kept too, under **Configuration** in the Project panel; see
+[Config files](#config-files). The
+**Files** part of the canvas's **Project** panel lists them, with the nodes that use each
+([Building Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#the-project-panel-what-the-workflow-needs-beside-its-flow)).
+
+### Config files
+
+N-WAVE reads `nextflow.config` as Nextflow does for a run without a profile. A file it includes
+(`includeConfig 'conf/modules.config'`) is read in its place, and so are the files that file
+includes. Only files of the project count, named by a plain path. A file a profile includes
+(`test { includeConfig 'conf/test.config' }`) isn't read, nor is one a condition chooses
+(`params.x ? 'a.config' : 'b.config'`).
+
+The step settings come from every `withName:` block that picks a step. N-WAVE matches its
+selector as Nextflow does: against the step's name, or the calls that lead to it through the
+project's subworkflows (`.*:ALIGN_STAR:STAR_ALIGN`). Of several blocks, the last one wins. The
+node takes what it can hold and write back as it was:
+
+- the arguments (`ext.args`) and the prefix (`ext.prefix`), as a string;
+- CPUs, memory and time as a number, a size or a duration;
+- whether the step publishes its outputs: a `publishDir` that isn't `enabled: false`.
+
+An expression (`{ [ '--a', params.b ? '--c' : '' ].join(' ') }`, `{ 6.GB * task.attempt }`)
+or arguments that read a parameter the workflow doesn't set are left out, and the import notes
+count them. The rest of the config (its parameters, profiles, plugins and resources by label)
+isn't used for runs. N-WAVE writes its own `nextflow.config` for them. The Project panel shows
+both. A run leaves the project's `nextflow.config` out, because Nextflow would read it from the
+script's folder by itself. **Download project** writes N-WAVE's `nextflow.config` in its place,
+and the other config files go along as they are.
 
 ## What becomes what
 

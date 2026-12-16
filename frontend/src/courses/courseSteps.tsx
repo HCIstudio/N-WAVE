@@ -754,6 +754,128 @@ const STUDIES: CourseStep[] = [
   },
 ];
 
+const PROJECT_PANEL = "[data-project-panel]";
+/** The Parameters node's value of a parameter. */
+const parameterValue = ({ nodes }: CourseContext, name: string) =>
+  nodes
+    .filter((node) => node.type === "parameters")
+    .flatMap((node) => getNodeParameters(node.data))
+    .find((parameter) => parameter.name === name)?.value;
+const panelOpen = () => document.querySelector(`${PROJECT_PANEL} [aria-expanded][aria-controls="project-panel-body"]`)?.getAttribute("aria-expanded") === "true";
+
+const PROJECT: CourseStep[] = [
+  {
+    text: (
+      <>
+        A workflow imported for this course: it reads a list of names, <strong>GREET</strong> greets each, and{" "}
+        <strong>LOUD</strong> shouts when a parameter says so. That is its <strong>flow</strong>: what the lines
+        carry. Top left, under the canvas&apos;s bar, is <strong>Project</strong>: what the workflow needs beside its
+        flow.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+  },
+  {
+    text: (
+      <>
+        Click <strong>Project</strong> to open it. It is part of the workflow, not a setting of N-WAVE: what it holds
+        goes into the export and into each run. Folded, it is one line, and it is there for every workflow, empty when
+        there is nothing beside the flow.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+    done: () => panelOpen(),
+  },
+  {
+    text: (
+      <>
+        <strong>In the code</strong>, under <strong>Parameters</strong>, click <strong>greeting</strong>. No line
+        carries a parameter, but steps read it: GREET stays bright on the canvas, the rest dims. The list under it
+        names every node that reads it, print too, which runs as code.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+    done: ({ clicked }) => clicked.has("Parameter greeting"),
+  },
+  {
+    text: (
+      <>
+        Click <strong>Edit in the Parameters node</strong> and set greeting to <strong>Hi</strong>. The Parameters
+        node isn&apos;t on the canvas: values aren&apos;t data that flows. A reference file (a genome, say) is: a
+        Parameters node with one stays on the canvas, connected to the steps that read it.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+    done: (context) => (parameterValue(context, "greeting") ?? "").trim() === "Hi",
+  },
+  {
+    text: (
+      <>
+        <strong>Code outside the flow</strong> runs, but no data goes in or out of it.{" "}
+        <strong>Code after the workflow</strong> runs when the workflow is done (<code>onComplete</code>), and{" "}
+        <strong>Script code</strong> sets <code>params.names</code> before the processes. Click <strong>print</strong>,
+        then <strong>Open its code</strong>: a line that prints a banner, run for what it does.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+    done: ({ nodes, openPanels }) =>
+      openPanels.some((id) => nodes.find((node) => node.id === id)?.data.label === "print"),
+  },
+  {
+    text: (
+      <>
+        <strong>Files</strong> are the project&apos;s other files. Open the folder <strong>bin/</strong> and click{" "}
+        <strong>greet.sh</strong>: GREET runs it, so GREET lights up. Nextflow puts <code>bin/</code> on the path of
+        every task. <strong>Open</strong> shows what it says.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+    done: ({ clicked }) => clicked.has("File bin/greet.sh"),
+  },
+  {
+    text: (
+      <>
+        <strong>lib/Banner.groovy</strong> is the class print calls, and <strong>assets/names.txt</strong> the list of
+        names that <code>params.names</code> points at. Where a file is used is found in the code: a good guess, not a
+        proof. <strong>Add files</strong> puts your own into a folder, and the bin icon removes one.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+  },
+  {
+    text: (
+      <>
+        <strong>Configuration</strong> has two. The <code>nextflow.config</code> <strong>written by N-WAVE</strong> is
+        the one runs and the export use: <strong>Open</strong> shows it. <strong>As imported</strong> is the
+        project&apos;s own, kept as it is, with the files it includes and its profiles. Click{" "}
+        <strong>As imported</strong>. The step settings N-WAVE could read from it went into the nodes; the import
+        notes name the rest.
+      </>
+    ),
+    target: PROJECT_PANEL,
+    dock: "right",
+    done: ({ clicked }) => clicked.has("As imported"),
+  },
+  {
+    text: (
+      <>
+        <strong>That&apos;s beside the flow.</strong> An imported nf-core pipeline brings its <code>lib/</code>,{" "}
+        <code>bin/</code> and <code>assets/</code> along, and they show here. <strong>Export project</strong> writes
+        them next to <code>main.nf</code>, and a run gets them next to its script. Building Workflows in the wiki has
+        the Project panel in full.
+      </>
+    ),
+    dock: "right",
+  },
+];
+
 /** The canvas part of each course (the home page course has none: pages/home/HomeTutorial.tsx). */
 export const COURSE_STEPS: Record<Exclude<CourseId, "home">, CourseStep[]> = {
   canvas: CANVAS,
@@ -761,6 +883,7 @@ export const COURSE_STEPS: Record<Exclude<CourseId, "home">, CourseStep[]> = {
   "own-steps": OWN_STEPS,
   "large-workflows": LARGE,
   branches: BRANCHES,
+  project: PROJECT,
   studies: STUDIES,
   "nfcore-modules": NFCORE,
   ...ADVANCED_COURSE_STEPS,

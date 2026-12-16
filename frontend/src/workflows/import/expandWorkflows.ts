@@ -43,6 +43,12 @@ export interface ExpandedWorkflows {
   groups: Map<string, string>;
   /** The subworkflows written out, by the name the code called them. */
   expanded: string[];
+  /**
+   * The calls that lead to each step of a written-out subworkflow, by its name in the one
+   * workflow: the subworkflows as called, then the step (`RNASEQ:ALIGN_STAR:STAR_ALIGN`), the
+   * name Nextflow matches a config's `withName:` against.
+   */
+  callPaths: Map<string, string[]>;
 }
 
 const MAX_DEPTH = 12;
@@ -161,7 +167,7 @@ const isSimple = (argument: string): boolean =>
 const isPlainValue = (argument: string): boolean => /^[\w.\s!&|=<>'"+\-*/?:]+$/.test(argument) && !argument.includes("\n");
 
 export const expandWorkflows = (original: string, { files: projectFiles = {}, path = "main.nf", keepsWhole }: ExpandOptions = {}): ExpandedWorkflows => {
-  const none: ExpandedWorkflows = { source: original, groups: new Map(), expanded: [] };
+  const none: ExpandedWorkflows = { source: original, groups: new Map(), expanded: [], callPaths: new Map() };
   // `STEP\n.out\n.bam` read as `STEP.out.bam`, here and in the project's files.
   const source = joinOutputReferences(original);
   const joined = new Map<string, string>();
@@ -236,6 +242,7 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
   const groupNames = new Set<string>();
   const groups = new Map<string, string>();
   const expanded: string[] = [];
+  const callPaths = new Map<string, string[]>();
 
   // Closures' parameters anywhere in the project: a variable of that name in
   // the one workflow would be declared again where they are (strict syntax).
@@ -369,7 +376,10 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
       if (isFunction && known === line(called)) continue;
       const alias = isFunction && !known ? called : uniqueStep(called);
       includes.set(alias, line(alias));
-      if (!isFunction) stepsCalled.add(alias);
+      if (!isFunction) {
+        stepsCalled.add(alias);
+        callPaths.set(alias, [...trail, called]);
+      }
       if (alias !== called) stepNames.set(called, alias);
     }
     const allRenames = new Map([...renames, ...stepNames]);
@@ -446,5 +456,5 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
   if (!edits.some((edit) => edit.start === firstInclude.start) && added) {
     rebuilt = `${rebuilt.slice(0, firstInclude.start)}${added}\n${rebuilt.slice(firstInclude.start)}`;
   }
-  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, expanded };
+  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, expanded, callPaths };
 };

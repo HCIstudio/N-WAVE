@@ -63,8 +63,8 @@ test.describe("export project", () => {
     await page.goto("./");
     await page.getByRole("button", { name: "Import Workflow" }).click();
     await page.getByLabel("Nextflow File, Project Zip, Folder or DAW Model").setInputFiles(await download.path());
-    // README.md is kept as the project's other file.
-    await expect(page.getByText(/\(main\.nf, 3 Nextflow files, 1 other file\)/)).toBeVisible();
+    // nextflow.config is kept as it is, and README.md as the project's other file.
+    await expect(page.getByText(/\(main\.nf, 3 Nextflow files, 1 config file, 1 other file\)/)).toBeVisible();
     await expect(page.getByLabel("Nextflow Source")).toHaveValue(/workflow \{/);
     await page.getByRole("button", { name: "Import", exact: true }).click();
 

@@ -26,8 +26,9 @@ interface GroupBarProps {
   view?: { mode: MetroMode; onChange: (mode: MetroMode) => void };
 }
 
+// Placed by the page, at the top left of the canvas, with the Project panel under it.
 const BAR =
-  "absolute left-3 top-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-md border border-panel-border bg-panel-background px-2 py-1 text-sm text-text shadow-sm";
+  "pointer-events-auto flex max-w-full items-center gap-2 rounded-md border border-panel-border bg-panel-background px-2 py-1 text-sm text-text shadow-sm";
 const BUTTON = "flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-text hover:bg-accent";
 
 /** "Channel code" on or off: a switch, on while the channel code is shown. */

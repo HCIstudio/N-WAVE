@@ -251,7 +251,8 @@ const configBlocks = (config: string): Map<string, string[]> => {
     }
     // The selector as written (the masked text blanks the quoted name).
     const selector = config.slice(match.index ?? 0).match(/withName:\s*'([^']+)'/)?.[1] ?? "";
-    blocks.set(selector, dedent(config.slice(open + 1, end)).trim().split("\n"));
+    // The same selector in two files: both, in order (the later wins, as in Nextflow).
+    blocks.set(selector, [...(blocks.get(selector) ?? []), ...dedent(config.slice(open + 1, end)).trim().split("\n")]);
   }
   return blocks;
 };
@@ -795,6 +796,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   const settingsFor = configBlocks(config);
   const headerName = source.match(/^\s*\/\/\s*(.+)\n\/\/ Written by N-WAVE/)?.[1]?.trim() ?? null;
 
+  /** Settings of the config that are expressions, which the nodes can't hold (see applyNfCoreConfig). */
+  const settingsLeft = { count: 0 };
   const { files, inputs, scriptPath, inputFilesFor, rootPath, readLocalInclude, functionsCalled } = createProjectReader(options);
   /** Which file each included named workflow comes from. */
   const workflowFiles = new Map<string, string>();
@@ -1267,7 +1270,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       if (!definitions.some((known) => known.id === definition.id)) definitions.push(definition);
       const data: Partial<NodeData> = JSON.parse(JSON.stringify(definition.defaults ?? {}));
       node = addNode(key, definition.type, data, name);
-      applyNfCoreConfig(node, name, settingsFor);
+      settingsLeft.count += applyNfCoreConfig(node, name, settingsFor, written.callPaths.get(name) ?? [name], (param) => params.has(param));
     } else {
       return false;
     }
@@ -2102,6 +2105,12 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     );
   }
 
+  if (settingsLeft.count > 0) {
+    warnings.push(
+      `${settingsLeft.count === 1 ? "A step setting" : `${settingsLeft.count} step settings`} of the project's config (ext.args, resources, …) ${settingsLeft.count === 1 ? "is an expression" : "are expressions"} N-WAVE doesn't take into the nodes: runs and the export leave ${settingsLeft.count === 1 ? "it" : "them"} out. The Project panel shows the config as imported.`,
+    );
+  }
+
   const channels: ImportedCanvas["channels"] = {};
   for (const [name, source] of sources) channels[name] = [{ nodeId: source.nodeId, port: source.port }];
   for (const [name, list] of branchSources) {
@@ -2139,32 +2148,83 @@ const catalogGroups = (moduleId: string): NfCoreModuleInputGroup[] | null =>
     ?.inputGroups ?? null);
 
 /** Settings N-WAVE writes into the config for an nf-core step (ext.args, prefix, publishing, resources). */
-const applyNfCoreConfig = (node: Node<NodeData>, name: string, blocks: Map<string, string[]>) => {
-  const lines = blocks.get(name) ?? blocks.get(`${name}:.*`) ?? [];
+/** Whether a `withName:` selector picks a step, as Nextflow matches it: its name, or the calls that lead to it. */
+const selectorMatches = (selector: string, names: string[]): boolean => {
+  let pattern: RegExp;
+  try {
+    pattern = new RegExp(`^(?:${selector})$`);
+  } catch {
+    return false;
+  }
+  return names.some((name) => pattern.test(name));
+};
+
+/**
+ * A setting's value as N-WAVE can write it back unchanged: a string, a
+ * `{ "…" }` closure of one string, a number, a size or a duration. An
+ * expression (a list joined, a condition, `task.attempt`) gives null: the
+ * node can't hold it, and the Project panel shows the config as it is.
+ */
+const literalSetting = (raw: string, allowed: (dollar: string) => boolean): string | null => {
+  const closure = raw.match(/^\{\s*"((?:[^"\\]|\\.)*)"\s*\}$/);
+  const doubled = raw.match(/^"((?:[^"\\]|\\.)*)"$/);
+  const text = closure?.[1] ?? doubled?.[1];
+  if (text !== undefined) {
+    const dollars = text.match(/\$\{[^}]*\}|\$\w+/g) ?? [];
+    return dollars.every(allowed) ? text.replace(/\\(["\\])/g, "$1") : null;
+  }
+  const single = raw.match(/^'((?:[^'\\]|\\.)*)'$/);
+  if (single) return single[1].replace(/\\(.)/g, "$1");
+  if (/^\d+(\.\d+)?(\.[A-Za-z]+)?$/.test(raw)) return raw;
+  return null;
+};
+
+/**
+ * The project config's settings for an nf-core step: from every `withName:`
+ * block that picks it (its name, or its call path through the project's
+ * subworkflows), in order, the last one winning. Only what the node can
+ * hold and write back as it was; returns how many settings were left out.
+ */
+const applyNfCoreConfig = (
+  node: Node<NodeData>,
+  name: string,
+  blocks: Map<string, string[]>,
+  callPath: string[],
+  knownParam: (name: string) => boolean,
+): number => {
+  const names = [callPath[callPath.length - 1] ?? name, callPath.join(":")];
+  const matched = [...blocks].filter(([selector]) => selectorMatches(selector, names)).flatMap(([, lines]) => lines);
+  const lines = matched.length > 0 ? matched : (blocks.get(`${name}:.*`) ?? []);
   const text = lines.join("\n");
-  const value = (key: string): string | null => {
-    const match = text.match(new RegExp(`^\\s*${key.replace(".", "\\.")}\\s*=\\s*(.+)$`, "m"));
-    if (!match) return null;
-    const raw = match[1].trim();
-    const closure = raw.match(/^\{\s*"([\s\S]*)"\s*\}$/);
-    if (closure) return closure[1].replace(/\\(["\\])/g, "$1");
-    const single = raw.match(/^'((?:[^'\\]|\\.)*)'$/);
-    if (single) return single[1].replace(/\\(.)/g, "$1");
-    return raw;
+  let left = 0;
+  const raw = (key: string): string | null =>
+    [...text.matchAll(new RegExp(`^\\s*${key.replace(".", "\\.")}\\s*=\\s*(.+)$`, "gm"))].at(-1)?.[1].trim() ?? null;
+  const value = (key: string, allowed: (dollar: string) => boolean = () => false): string | null => {
+    const written = raw(key);
+    if (written === null) return null;
+    const literal = literalSetting(written, allowed);
+    if (literal === null) left += 1;
+    return literal;
   };
   const data: Record<string, unknown> = {};
-  const args = value("ext.args");
+  // `${params.x}` in the arguments is read when the task runs: only of a parameter the workflow sets.
+  const args = value("ext.args", (dollar) => {
+    const param = dollar.match(/^\$\{params\.([A-Za-z_]\w*)\}$/)?.[1];
+    return param !== undefined && knownParam(param);
+  });
   if (args !== null) data.nfcoreExtArgs = args;
-  const prefix = value("ext.prefix");
+  // The prefix is read per task: `${meta.id}` and the like.
+  const prefix = value("ext.prefix", (dollar) => /^\$\{(meta|task)(\.[\w]+)+\}$/.test(dollar));
   if (prefix !== null) data.nfcoreExtPrefix = prefix;
-  // A step that saves its outputs has a publishDir.
-  data.nfcorePublish = /publishDir\s*=/.test(text);
+  // A step that saves its outputs has a publishDir that isn't switched off.
+  data.nfcorePublish = /publishDir\s*=/.test(text) && !/\benabled\s*:\s*false\b/.test(text);
   const cpus = value("cpus");
   const memory = value("memory");
   const time = value("time");
-  if (cpus !== null || memory !== null || time !== null) {
+  const wholeCpus = cpus !== null && /^\d+$/.test(cpus) ? Number(cpus) : null;
+  if (wholeCpus !== null || memory !== null || time !== null) {
     data.overrideResources = true;
-    if (cpus !== null) data.cpus = Number(cpus);
+    if (wholeCpus !== null) data.cpus = wholeCpus;
     if (memory !== null) data.memory = memory;
     if (time !== null) data.timeLimit = time;
   }
@@ -2173,6 +2233,7 @@ const applyNfCoreConfig = (node: Node<NodeData>, name: string, blocks: Map<strin
   );
   if (extra.length > 0 && blocks.has(`${name}:.*`)) data.nfcoreProcessConfig = extra.join("\n");
   node.data = { ...node.data, ...data };
+  return left;
 };
 
 export type { LayoutEntry };

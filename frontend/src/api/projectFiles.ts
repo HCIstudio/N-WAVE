@@ -71,6 +71,26 @@ export const readProjectFiles = async (workflowId: string): Promise<Record<strin
   return files;
 };
 
+/** One project file's bytes. */
+export const readProjectFile = async (workflowId: string, path: string): Promise<Uint8Array> => {
+  if (isDemoMode) {
+    const content = (await demoProjectFiles.read(workflowId))[path];
+    if (!content) throw new Error(`No file ${path} in the workflow's project`);
+    return content;
+  }
+  const { data } = await api.get<ArrayBuffer>(`${base(workflowId)}/${filePath(path)}`, { responseType: "arraybuffer" });
+  return new Uint8Array(data);
+};
+
+/** Removes one project file. */
+export const removeProjectFile = async (workflowId: string, path: string): Promise<void> => {
+  if (isDemoMode) {
+    await demoProjectFiles.removeOne(workflowId, path);
+    return;
+  }
+  await api.delete(`${base(workflowId)}/${filePath(path)}`);
+};
+
 /** Removes the workflow's project files (when its import is given up). */
 export const removeProjectFiles = async (workflowId: string): Promise<void> => {
   if (isDemoMode) return demoProjectFiles.remove(workflowId);

@@ -132,6 +132,17 @@ export const COURSES: CourseInfo[] = [
     minutes: 7,
     level: "basics",
     topics: ["Branch nodes", "if / else if / else", "Switches and skip flags", "Loops"],
+    next: "project",
+  },
+  {
+    id: "project",
+    course: "project",
+    title: "Beside the flow",
+    summary:
+      "What a workflow needs that no line carries: its parameters and where they are read, code that runs outside the flow, and the files of its project, in the Project panel.",
+    minutes: 5,
+    level: "basics",
+    topics: ["The Project panel", "Parameters and their use", "Code outside the flow", "Project files"],
     next: "studies",
   },
   {

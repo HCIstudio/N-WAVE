@@ -81,6 +81,19 @@ export const writeProjectFile = (workflowId: string, relative: string, content: 
   fs.writeFileSync(full, content);
 };
 
+/** Removes one file, and the folders it leaves empty; false when there is no such file. */
+export const removeProjectFile = (workflowId: string, relative: string): boolean => {
+  const full = projectFilePath(workflowId, relative);
+  if (!full) return false;
+  fs.rmSync(full);
+  const root = projectFilesDir(workflowId);
+  for (let folder = path.dirname(full); folder.startsWith(root) && folder !== root; folder = path.dirname(folder)) {
+    if (fs.readdirSync(folder).length > 0) break;
+    fs.rmdirSync(folder);
+  }
+  return true;
+};
+
 /** Removes all files of the workflow (nothing happens if it has none). */
 export const removeProjectFiles = (workflowId: string): void => {
   fs.rmSync(projectFilesDir(workflowId), { recursive: true, force: true });
@@ -97,10 +110,17 @@ export const copyProjectFiles = (fromId: string, toId: string): void => {
  * Puts the workflow's files next to a run's script, keeping what is there
  * already (the script N-WAVE generated). Returns how many were copied.
  */
+/** Project files a run leaves out: the configs Nextflow reads by itself from the script's folder. */
+const RUN_SKIPS = new Set(["nextflow.config"]);
+
 export const copyProjectFilesInto = (workflowId: string, targetDir: string): number => {
   if (!isValidWorkflowId(workflowId)) return 0;
   let copied = 0;
   for (const entry of listProjectFiles(workflowId)) {
+    // The project's own nextflow.config is kept to be shown: next to the script, Nextflow would
+    // read it in every run. Runs use the settings N-WAVE writes; the files it includes are only
+    // read through it.
+    if (RUN_SKIPS.has(entry.path)) continue;
     const target = path.join(targetDir, ...entry.path.split("/"));
     if (fs.existsSync(target)) continue;
     fs.mkdirSync(path.dirname(target), { recursive: true });

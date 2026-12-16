@@ -5,6 +5,7 @@ import { getErrorMessage } from "../utils/errors";
 import {
   listProjectFiles,
   projectFilePath,
+  removeProjectFile,
   removeProjectFiles,
   safeProjectPath,
   writeProjectFile,
@@ -71,6 +72,17 @@ export const writeWorkflowProjectFile = async (req: Request, res: Response): Pro
   } catch (error: unknown) {
     res.status(400).json({ message: getErrorMessage(error) });
   }
+};
+
+export const deleteWorkflowProjectFile = (req: Request, res: Response): void => {
+  const id = workflowId(req, res);
+  if (!id) return;
+  const relative = filePath(req);
+  if (!relative || !removeProjectFile(id, relative)) {
+    res.status(404).json({ message: "No such file in the workflow's project" });
+    return;
+  }
+  res.status(204).end();
 };
 
 export const deleteWorkflowProjectFiles = (req: Request, res: Response): void => {
