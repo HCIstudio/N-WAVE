@@ -18,6 +18,9 @@ test("a change made just before going Home is saved", async ({ page }) => {
   const moved = await place();
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page).not.toHaveURL(/\/workflow\//);
+  // The Home page shown: the workflow's page has gone. (Its code loads on demand, and a Back
+  // before it shows keeps the workflow's page as it was, with nothing left.)
+  await expect(page.getByRole("button", { name: "New Workflow" })).toBeVisible();
 
   // Back to the workflow as a user goes back (no page load), then a reload:
   // a reload at once can cut short the save that leaving started.
