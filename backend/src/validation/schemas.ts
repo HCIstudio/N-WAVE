@@ -109,6 +109,7 @@ export const executionSettingsSchema = z.object({
   /** Delete the run's work directory (its cache) when it fails. */
   cleanupOnFailure: z.boolean().default(false),
   nextflowVersion: nextflowVersion.optional(),
+  requiredNextflowVersion: nextflowVersion.optional(),
 });
 
 /** A whole nf-core pipeline to run (Pipeline node). */
@@ -144,6 +145,14 @@ export const executeRequestSchema = z
     workflowId: z.string().max(255).optional(),
     /** Resume the workflow's last run (Nextflow -resume); needs workflowId. */
     resume: z.boolean().optional(),
+    /**
+     * nf-core component folders ("modules/nf-core/fastqc") whose catalog version
+     * the nodes need: the project's own copy of these isn't used.
+     */
+    catalogComponents: z
+      .array(z.string().max(512).regex(/^(modules|subworkflows)\/nf-core\/[A-Za-z0-9_/-]+$/))
+      .max(2_000)
+      .optional(),
     /** Run the steps through this run profile (SLURM, or this computer). */
     runProfile: runProfileSchema.optional(),
     fileContent: z

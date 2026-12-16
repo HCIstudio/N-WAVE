@@ -164,4 +164,31 @@ describe("/api/workflows/:id/project-files", () => {
       fs.rmSync(runDir, { recursive: true, force: true });
     }
   });
+
+  it("puts the project's own nf-core components in place of the catalog's, but those the nodes need from the catalog", async () => {
+    const id = await create();
+    await put(id, "modules/nf-core/fastqc/main.nf", "project fastqc").expect(204);
+    await put(id, "modules/nf-core/fastqc/fastqc.diff", "patch").expect(204);
+    await put(id, "modules/nf-core/samtools/sort/main.nf", "project sort").expect(204);
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "nwave-run-"));
+    try {
+      // What the run installed from the catalog.
+      for (const module of ["fastqc", "samtools/sort"]) {
+        fs.mkdirSync(path.join(runDir, "modules/nf-core", module), { recursive: true });
+        fs.writeFileSync(path.join(runDir, "modules/nf-core", module, "main.nf"), "catalog");
+        fs.writeFileSync(path.join(runDir, "modules/nf-core", module, "environment.yml"), "catalog");
+      }
+      expect(
+        copyProjectFilesInto(id, runDir, { ownComponents: true, catalogComponents: ["modules/nf-core/samtools/sort"] })
+      ).toBe(2);
+      const read = (file: string) => fs.readFileSync(path.join(runDir, file), "utf8");
+      expect(read("modules/nf-core/fastqc/main.nf")).toBe("project fastqc");
+      expect(read("modules/nf-core/fastqc/fastqc.diff")).toBe("patch");
+      expect(fs.existsSync(path.join(runDir, "modules/nf-core/fastqc/environment.yml"))).toBe(false);
+      expect(read("modules/nf-core/samtools/sort/main.nf")).toBe("catalog");
+      expect(read("modules/nf-core/samtools/sort/environment.yml")).toBe("catalog");
+    } finally {
+      fs.rmSync(runDir, { recursive: true, force: true });
+    }
+  });
 });

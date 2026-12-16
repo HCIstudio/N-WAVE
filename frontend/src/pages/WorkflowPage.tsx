@@ -1,3 +1,4 @@
+import { type RunValue, withRunValues } from "../project/runValues";
 import type { SaveNodeData } from "../components/panels/base/saveNodeData";
 import { Loader } from "lucide-react";
 import type React from "react";
@@ -614,6 +615,27 @@ const WorkflowPageContent: React.FC = () => {
   ]);
   useEffect(() => () => publishCourseStage(null), []);
 
+  // Values of the imported project's config, for runs: into a Parameters node (a new one off the canvas if there is none).
+  const takeIntoRuns = useCallback(
+    (values: RunValue[], from: string): string | null => {
+      if (!canEdit() || values.length === 0) return null;
+      // The workflow's nodes (all of them, in folded groups too), not the ones the canvas draws.
+      const result = withRunValues(nodes, values, () => ({
+        id: `node-${Date.now()}`,
+        type: "parameters",
+        position: findFreePosition(screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 3 }), getNodes()),
+        data: { label: "Parameters", icon: "Settings2", parameters: [], outputs: [] },
+      }));
+      if (result.added + result.changed === 0) return `The Parameters node has these values of ${from} already.`;
+      setNodes(result.nodes);
+      setIsDirty(true);
+      logActivity("canvas.projectUsedInRuns", { added: result.added, changed: result.changed });
+      const parts = [result.added > 0 && `${result.added} added`, result.changed > 0 && `${result.changed} changed`].filter(Boolean);
+      return `Parameters of ${from} in the Parameters node, for runs: ${parts.join(", ")}.`;
+    },
+    [canEdit, nodes, getNodes, screenToFlowPosition, setNodes, setIsDirty],
+  );
+
   const handleProcessSelect = useCallback(
     (process: NextflowProcess) => {
       if (blockedByRun()) return;
@@ -963,6 +985,8 @@ const WorkflowPageContent: React.FC = () => {
                 onShowNode={showNode}
                 editable={!readOnly && !isRunning}
                 workflowConfig={() => nextflowConfigFor(workflowSource)}
+                carried={executionSettings.project}
+                onUseInRuns={takeIntoRuns}
               />
             </div>
           )}

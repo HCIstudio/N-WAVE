@@ -146,6 +146,29 @@ describe("buildRunRequest", () => {
     });
   });
 
+  it("carries the imported project's config, its Nextflow version and the components it needs from the catalog", () => {
+    const step = {
+      id: "s1",
+      type: "nfcore",
+      position: { x: 0, y: 0 },
+      data: { label: "FASTQC", nfcoreCopy: "catalog", nfcoreCatalogDirs: ["modules/nf-core/fastqc"] },
+    } as unknown as Node<NodeData>;
+    const body = buildRunRequest({
+      ...base,
+      nodes: [step],
+      settings: {
+        ...DEFAULT_EXECUTION_SETTINGS,
+        project: { config: "plugins {\n    id 'nf-schema@2.5.1'\n}", nextflowVersion: "25.10.0" },
+      },
+    }) as { nextflowScript: string; catalogComponents?: string[]; executionSettings: Record<string, unknown> };
+    expect(body.nextflowScript).toMatch(/^\/\* N-WAVE_NEXTFLOW_CONFIG\n\/\/ From the imported project's config\nplugins/);
+    expect(body.catalogComponents).toEqual(["modules/nf-core/fastqc"]);
+    expect(body.executionSettings.requiredNextflowVersion).toBe("25.10.0");
+    const plain = buildRunRequest({ ...base, nodes: [] }) as Record<string, unknown>;
+    expect(plain).not.toHaveProperty("catalogComponents");
+    expect(plain.executionSettings).not.toHaveProperty("requiredNextflowVersion");
+  });
+
   it("generates the script from the canvas, into the chosen directory", () => {
     const body = buildRunRequest({
       ...base,

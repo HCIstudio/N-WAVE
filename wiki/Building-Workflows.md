@@ -245,18 +245,25 @@ Config files (`*.config`) are under **Configuration**, not here.
 
 - **`nextflow.config` written by N-WAVE**: the config every run and **Download project** use.
   **Open** shows it as it is now: the step settings of the nodes, the run profiles and the
-  reports. It is there for every workflow.
+  reports. It is there for every workflow. For an imported project, the box under it names
+  what N-WAVE carries over from the project's own config: its plugins, its resources by label,
+  its environment and shell, and the least Nextflow version it needs.
 - **As imported**: an imported project's own config files, kept as they are and only shown. The
   tree starts at its `nextflow.config` and puts under each file the files it includes
   (`includeConfig`), marked when a profile or a condition chooses them. Below it are its
   profiles, the config files nothing includes, and those for nf-test. Click a file to read it.
-  Runs don't read these files. What N-WAVE could take from them is in the nodes (see
+  Runs don't read these files: what N-WAVE could take from them is in the nodes and in its own
+  `nextflow.config` (see
   [Importing Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows#config-files)).
+  A profile that sets parameters says how many, and **Use in runs** puts them into a
+  Parameters node.
 
 The parameters the imported `nextflow.config` sets show their values on the chips, and
 `nextflow_schema.json` gives their descriptions. Those that no step reads are listed under the
-chips, folded. A value from the imported config is not one runs use. To use it, set it in a
-Parameters node.
+chips, folded. A value from the imported config is not one runs use until it is in a Parameters
+node: click the chip and **Use in runs**, or **Use the config's values in runs** for all the
+parameters the workflow reads and nothing in it sets. The Parameters node they go to is the one
+that sets the parameter already, the first one, or a new one.
 
 The course **Beside the flow** (Courses page, Basics) walks through it.
 

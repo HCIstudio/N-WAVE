@@ -13,4 +13,6 @@ export interface ExecutionSettings {
   /** Delete the run's work directory (its cache) when it fails. */
   cleanupOnFailure: boolean;
   nextflowVersion?: string;
+  /** The least version an imported project's manifest asks for: the run raises its version to it. */
+  requiredNextflowVersion?: string;
 }

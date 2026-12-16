@@ -1,11 +1,22 @@
 // The Project panel's Configuration: the nextflow.config N-WAVE writes, which
-// runs and the export use, and the project's own config files as imported
-// (nextflow.config and what it includes, its profiles), shown as they are.
+// runs and the export use, what of the project's own config it carries over,
+// and the project's config files as imported (nextflow.config and what it
+// includes, its profiles), shown as they are.
 
 import { ChevronDown, ChevronRight, FileText, Settings2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
-import { type ConfigInclude, configIncludes, configProfiles, isTestConfig } from "../../project/projectConfig";
+import {
+  carriedSummary,
+  type ConfigInclude,
+  configIncludes,
+  configParameters,
+  configProfiles,
+  isTestConfig,
+  profileParameters,
+} from "../../project/projectConfig";
+import { type RunValue, runValuesOf } from "../../project/runValues";
+import type { ExecutionSettings } from "../../types/execution";
 
 const SMALL_BUTTON = "rounded-sm border border-panel-border px-1.5 py-0.5 text-xs hover:bg-accent disabled:opacity-50";
 
@@ -16,6 +27,10 @@ interface ProjectConfigurationProps {
   readText: (path: string) => Promise<string | null>;
   /** The nextflow.config N-WAVE writes for the workflow now. */
   workflowConfig: () => Promise<string>;
+  /** What runs carry over from the project's config (the workflow's settings). */
+  carried?: ExecutionSettings["project"];
+  /** Puts values into a Parameters node, for runs; a message on what it did, or null when it can't. */
+  onUseInRuns?: (values: RunValue[], from: string) => string | null;
 }
 
 /** One config file, with what it includes under it. */
@@ -34,7 +49,43 @@ const Preview: React.FC<{ label: string; text: string }> = ({ label, text }) => 
   </pre>
 );
 
-const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({ configPaths, readText, workflowConfig }) => {
+/** What runs carry over from the project's config, named. */
+const Carried: React.FC<{ carried: NonNullable<ExecutionSettings["project"]> }> = ({ carried }) => {
+  const summary = carriedSummary(carried.config ?? "");
+  const parts = [
+    summary.plugins.length > 0 && `plugins ${summary.plugins.join(", ")}`,
+    summary.labels.length > 0 && `resources for ${summary.labels.length} label${summary.labels.length === 1 ? "" : "s"} (${summary.labels.slice(0, 4).join(", ")}${summary.labels.length > 4 ? ", …" : ""})`,
+    summary.defaults.length > 0 && `step defaults (${summary.defaults.join(", ")})`,
+    summary.env.length > 0 && `environment ${summary.env.join(", ")}`,
+    summary.shell && "the shell steps run in",
+    carried.nextflowVersion && `Nextflow ${carried.nextflowVersion} or newer`,
+  ].filter((part): part is string => Boolean(part));
+  if (parts.length === 0 && !carried.leftOut?.length) return null;
+  return (
+    <section aria-label="Carried into runs" className="space-y-0.5 rounded-sm bg-accent/40 p-1.5 text-xs">
+      <p>
+        <span className="font-medium">From the project&apos;s config, in every run and the export: </span>
+        {parts.join("; ")}.
+      </p>
+      {carried.leftOut && carried.leftOut.length > 0 && (
+        <p className="text-text-light">
+          Left out: {carried.leftOut.slice(0, 6).join(", ")}
+          {carried.leftOut.length > 6 ? ` and ${carried.leftOut.length - 6} more` : ""}. They call a function the
+          project&apos;s config defines, and runs don&apos;t read that config.
+        </p>
+      )}
+    </section>
+  );
+};
+
+const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({
+  configPaths,
+  readText,
+  workflowConfig,
+  carried,
+  onUseInRuns,
+}) => {
+  const [used, setUsed] = useState<string | null>(null);
   const [written, setWritten] = useState<string | null>(null);
   const [importedOpen, setImportedOpen] = useState(false);
   const [texts, setTexts] = useState<Record<string, string>>({});
@@ -90,6 +141,18 @@ const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({ configPaths
     return all;
   }, [tree]);
   const profiles = useMemo(() => (root && texts[root] ? configProfiles(texts[root]) : []), [root, texts]);
+  // A profile's parameters a run can take (its other settings choose an executor or containers: run profiles do that).
+  const profileValues = useMemo(() => {
+    if (!root || texts[root] === undefined) return new Map<string, { values: RunValue[]; code: string[] }>();
+    const defaults = new Map(configParameters(texts[root], root).map((entry) => [entry.name, entry.value]));
+    return new Map(
+      profiles.map((profile) => {
+        const own = profileParameters(texts, profile, root);
+        const lookup = (name: string) => own.find((entry) => entry.name === name)?.value ?? defaults.get(name);
+        return [profile, runValuesOf(own, lookup)];
+      }),
+    );
+  }, [root, texts, profiles]);
   const others = configPaths.filter((path) => tree && !reached.has(path));
   const tests = others.filter(isTestConfig);
   const unused = others.filter((path) => !isTestConfig(path));
@@ -182,6 +245,7 @@ const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({ configPaths
           </button>
         </div>
         {written !== null && <Preview label="written nextflow.config" text={written} />}
+        {carried && <Carried carried={carried} />}
         {failed && (
           <p role="alert" className="text-xs text-danger">
             {failed}
@@ -207,7 +271,8 @@ const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({ configPaths
             <div className="mt-1 space-y-1.5">
               <p className="text-xs text-text-light">
                 The project&apos;s own config, kept as it is. Runs don&apos;t read it: the step settings N-WAVE could
-                take from it are in the nodes, and so in the config N-WAVE writes.
+                take from it are in the nodes, and what else it could carry is named above. All of it is in the
+                config N-WAVE writes.
               </p>
               {tree ? (
                 <ul aria-label="Config files as included" className="space-y-0.5">
@@ -217,10 +282,44 @@ const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({ configPaths
                 <p className="text-xs text-text-light">Reading …</p>
               ) : null}
               {profiles.length > 0 && (
-                <p className="text-xs">
-                  <span className="text-text-light">Profiles: </span>
-                  <span className="font-mono">{profiles.join(", ")}</span>
-                </p>
+                <div className="space-y-0.5">
+                  <p className="text-xs text-text-light">
+                    Profiles. Their parameters can go into runs; how to run the steps (containers, a cluster) is a run
+                    profile in the execution settings.
+                  </p>
+                  <ul aria-label="Profiles" className="space-y-0.5">
+                    {profiles.map((profile) => {
+                      const found = profileValues.get(profile);
+                      const count = found?.values.length ?? 0;
+                      return (
+                        <li key={profile} className="flex items-center gap-1 text-xs">
+                          <span className="font-mono">{profile}</span>
+                          {count > 0 && (
+                            <span className="text-text-light">
+                              {count} parameter{count === 1 ? "" : "s"}
+                              {found?.code.length ? `, ${found.code.length} as code` : ""}
+                            </span>
+                          )}
+                          {count > 0 && onUseInRuns && (
+                            <button
+                              type="button"
+                              className={`${SMALL_BUTTON} ml-auto`}
+                              aria-label={`Use the profile ${profile}'s parameters in runs`}
+                              onClick={() => setUsed(onUseInRuns(found?.values ?? [], `the profile ${profile}`))}
+                            >
+                              Use in runs
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {used && (
+                    <p role="status" className="text-xs text-nextflow-green">
+                      {used}
+                    </p>
+                  )}
+                </div>
               )}
               {flatList(root ? "Not included by nextflow.config" : "Config files", root ? unused : configPaths.filter((path) => !isTestConfig(path)))}
               {flatList("For nf-test", root ? tests : configPaths.filter(isTestConfig))}

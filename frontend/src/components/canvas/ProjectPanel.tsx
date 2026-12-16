@@ -18,6 +18,8 @@ import { MAX_SUPPORT_FILE_BYTES } from "../../workflows/import/readProject";
 import { type ConfigParameter, configParameters, type SchemaParameter, schemaParameters } from "../../project/projectConfig";
 import { fileUses, folderOf, type ProjectContents, type ProjectParameter } from "../../project/projectContents";
 import ProjectConfiguration from "./ProjectConfiguration";
+import { type RunValue, runValuesOf } from "../../project/runValues";
+import type { ExecutionSettings } from "../../types/execution";
 import type { NodeData } from "../nodes/BaseNode";
 import type { Node } from "@xyflow/react";
 
@@ -46,6 +48,10 @@ interface ProjectPanelProps {
   onFilesChanged?: () => void;
   /** The nextflow.config N-WAVE writes for the workflow now (what runs and the export use). */
   workflowConfig: () => Promise<string>;
+  /** What runs carry over from the project's config (the workflow's settings). */
+  carried?: ExecutionSettings["project"];
+  /** Puts values into a Parameters node, for runs; a message on what it did, or null when it can't. */
+  onUseInRuns?: (values: RunValue[], from: string) => string | null;
 }
 
 const CHIP =
@@ -133,6 +139,8 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
   editable,
   onFilesChanged,
   workflowConfig,
+  carried,
+  onUseInRuns,
 }) => {
   const [files, setFiles] = useState<ProjectFileEntry[]>([]);
   const [filesError, setFilesError] = useState<string | null>(null);
@@ -242,6 +250,26 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
   const focusedParameter =
     focus?.kind === "parameter" ? [...parameters, ...configOnly].find((entry) => entry.name === focus.key) : undefined;
   const focusedDefault = focusedParameter ? configParams.get(focusedParameter.name) : undefined;
+  // Runs don't read the project's config: its values go into a Parameters node to be used.
+  const [usedMessage, setUsedMessage] = useState<string | null>(null);
+  const configLookup = useCallback((name: string) => configParams.get(name)?.value, [configParams]);
+  const focusedRunValue = useMemo(
+    () => (focusedDefault ? runValuesOf([focusedDefault], configLookup) : null),
+    [focusedDefault, configLookup],
+  );
+  // The parameters the workflow reads that nothing in it sets, with a value in the config.
+  const unsetValues = useMemo(
+    () =>
+      runValuesOf(
+        contents.parameters.flatMap((entry) => (entry.setIn === undefined && configParams.has(entry.name) ? [configParams.get(entry.name) as ConfigParameter] : [])),
+        configLookup,
+      ).values,
+    [contents.parameters, configParams, configLookup],
+  );
+  const takeIntoRuns = (values: RunValue[], from: string) => {
+    const message = onUseInRuns?.(values, from);
+    if (message) setUsedMessage(message);
+  };
   const focusedSchema = focusedParameter ? schema.get(focusedParameter.name) : undefined;
   const focusedCode = focus?.kind === "code" ? code.find((entry) => entry.id === focus.key) : undefined;
 
@@ -357,6 +385,21 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
                   ))}
                 </ul>
               )}
+              {unsetValues.length > 0 && onUseInRuns && editable && (
+                <button
+                  type="button"
+                  className={`${SMALL_BUTTON} mt-1`}
+                  title="Put the imported nextflow.config's values of the parameters the workflow reads, and nothing in it sets, into a Parameters node"
+                  onClick={() => takeIntoRuns(unsetValues, "the imported nextflow.config")}
+                >
+                  Use the config&apos;s values in runs ({unsetValues.length})
+                </button>
+              )}
+              {usedMessage && (
+                <p role="status" className="mt-1 text-xs text-nextflow-green">
+                  {usedMessage}
+                </p>
+              )}
               {configOnly.length > 0 && (
                 <details className="mt-1">
                   <summary className="cursor-pointer text-xs text-text-light">
@@ -389,9 +432,24 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
                   {focusedDefault && (
                     <p className="text-xs">
                       The imported nextflow.config sets it to <code>{focusedDefault.value}</code>. Runs don&apos;t read that
-                      config: {focusedParameter.setIn === undefined ? "to give it this value, set it in a Parameters node." : "the value above is the one they use."}
+                      config:{" "}
+                      {focusedParameter.setIn !== undefined
+                        ? "the value above is the one they use."
+                        : focusedRunValue?.values.length
+                          ? "Use in runs puts this value in a Parameters node."
+                          : "that value is code, so N-WAVE can't take it; set one in a Parameters node."}
                     </p>
                   )}
+                  {focusedDefault && focusedParameter.setIn === undefined && focusedRunValue?.values.length && onUseInRuns && editable ? (
+                    <button
+                      type="button"
+                      className={SMALL_BUTTON}
+                      aria-label={`Use ${focusedParameter.name} in runs`}
+                      onClick={() => takeIntoRuns(focusedRunValue.values, "the imported nextflow.config")}
+                    >
+                      Use in runs
+                    </button>
+                  ) : null}
                   <UsedBy
                     users={focusedParameter.usedBy}
                     labels={labels}
@@ -441,7 +499,13 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
             </div>
           </section>
 
-          <ProjectConfiguration configPaths={configPaths} readText={readText} workflowConfig={workflowConfig} />
+          <ProjectConfiguration
+            configPaths={configPaths}
+            readText={readText}
+            workflowConfig={workflowConfig}
+            carried={carried}
+            onUseInRuns={editable ? onUseInRuns : undefined}
+          />
 
           <section aria-label="Files" className="space-y-1.5">
             <h3 className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-text-light">

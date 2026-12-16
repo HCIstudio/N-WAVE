@@ -1,6 +1,8 @@
 // What a run needs before it starts, what it sends, and how its output is
 // read when it ends.
 
+import { catalogComponentsOf } from "../../project/projectComponents";
+import { withProjectConfig } from "../../project/projectConfig";
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { generateNextflowScript } from "../../generators";
@@ -154,6 +156,8 @@ export const buildRunRequest = ({
           settings.output.directory || "results",
           namingPattern,
         );
+  // What the imported project's config gives every run: plugins, environment, resources by label.
+  const runScript = launch ? nextflowScript : withProjectConfig(nextflowScript, settings.project?.config);
   const runProfile = findRunProfile(settings);
   if (!launch && nextflowScript.trim() === "") {
     throw new Error(
@@ -171,7 +175,7 @@ export const buildRunRequest = ({
             params: launch.params,
           },
         }
-      : { nextflowScript }),
+      : { nextflowScript: runScript }),
     workflowName: workflowName || "workflow",
     useDocker: settings.container?.enabled,
     containerImage: settings.container?.defaultImage,
@@ -184,6 +188,8 @@ export const buildRunRequest = ({
     ...(Object.keys(fileEncoding).length > 0 ? { fileEncoding } : {}),
     // Keeps the run in this workflow's history.
     ...(workflowId ? { workflowId } : {}),
+    // nf-core components the nodes need in N-WAVE's catalog version, not the project's own copy.
+    ...(workflowId && catalogComponentsOf(nodes).length > 0 ? { catalogComponents: catalogComponentsOf(nodes) } : {}),
     ...(workflowId && resume ? { resume: true } : {}),
     ...(runProfile ? { runProfile } : {}),
   };

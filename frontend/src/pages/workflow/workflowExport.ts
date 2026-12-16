@@ -1,6 +1,8 @@
 // Downloading the workflow as a script and exporting it as a runnable
 // project.
 
+import { catalogComponentsOf } from "../../project/projectComponents";
+import { laterNextflowVersion, withProjectConfig } from "../../project/projectConfig";
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { generateNextflowScript } from "../../generators";
@@ -124,7 +126,11 @@ export const nextflowConfigFor = async (source: WorkflowSource): Promise<string>
         "results",
         source.settings?.output?.namingPattern ?? "{workflow_name}_{timestamp}",
       );
-  return buildNextflowConfig(extractNextflowConfig(script).config, profiles, source.settings?.errorHandling?.strategy);
+  return buildNextflowConfig(
+    extractNextflowConfig(withProjectConfig(script, source.settings?.project?.config)).config,
+    profiles,
+    source.settings?.errorHandling?.strategy,
+  );
 };
 
 /** Download the workflow as a zipped, runnable project; returns its file name. */
@@ -162,11 +168,12 @@ export const exportProject = async (source: WorkflowSource): Promise<string> => 
   const { fileName, blob } = await exportWorkflowProject({
     projectFiles,
     workflowName: name,
-    script,
+    script: withProjectConfig(script, source.settings?.project?.config),
     nodes: source.nodes,
-    nextflowVersion,
+    nextflowVersion: nextflowVersion ? laterNextflowVersion(nextflowVersion, source.settings?.project?.nextflowVersion) : source.settings?.project?.nextflowVersion,
     profiles,
     errorStrategy: source.settings?.errorHandling?.strategy,
+    catalogComponents: catalogComponentsOf(source.nodes),
   });
   downloadBlob(blob, fileName);
   logActivity("workflow.exported", { kind: "project" });

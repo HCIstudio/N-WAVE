@@ -123,4 +123,6 @@ export const flattenExecutionSettings = (settings: ExecutionSettings) => ({
   errorStrategy: settings.errorHandling?.strategy ?? "terminate",
   cleanupOnFailure: settings.cleanup?.onFailure ?? false,
   nextflowVersion: settings.nextflow?.version ?? "25.04.4",
+  // An imported project's minimum: the run raises its version to it.
+  ...(settings.project?.nextflowVersion ? { requiredNextflowVersion: settings.project.nextflowVersion } : {}),
 });

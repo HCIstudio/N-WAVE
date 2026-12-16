@@ -15,6 +15,7 @@ import { registerDynamicNodeDefinitions } from "../registry/nodeDefinitions";
 import type { ExecutionSettings } from "../types/execution";
 import type { FileContent } from "../utils/fileContent";
 import { DEFAULT_EXECUTION_SETTINGS } from "../pages/workflow/executionSettings";
+import { carriedConfigParts, laterNextflowVersion, requiredNextflowVersion } from "../project/projectConfig";
 import { importNextflowScript, type NfCoreCatalogForImport } from "./import/importScript";
 
 interface ImportNextflowWorkflowInput {
@@ -57,6 +58,26 @@ const inferWorkflowName = (rawSource: string): string | null =>
   null;
 
 const usesNfCore = (source: string): boolean => /\b(modules|subworkflows)\/nf-core\//.test(source);
+
+/**
+ * A project's workflow settings: what its config gives runs (plugins,
+ * environment, shell, resources by label), and the Nextflow version its
+ * manifest asks for at least, which the workflow then runs with.
+ */
+const projectSettings = (config: string | undefined): ExecutionSettings => {
+  const carried = config ? carriedConfigParts(config) : { text: "", leftOut: [] };
+  const nextflowVersion = config ? requiredNextflowVersion(config) : null;
+  if (!carried.text && !nextflowVersion && carried.leftOut.length === 0) return DEFAULT_EXECUTION_SETTINGS;
+  return {
+    ...DEFAULT_EXECUTION_SETTINGS,
+    nextflow: { version: laterNextflowVersion(DEFAULT_EXECUTION_SETTINGS.nextflow.version, nextflowVersion ?? undefined) },
+    project: {
+      ...(carried.text ? { config: carried.text } : {}),
+      ...(nextflowVersion ? { nextflowVersion } : {}),
+      ...(carried.leftOut.length > 0 ? { leftOut: carried.leftOut } : {}),
+    },
+  };
+};
 
 export const importNextflowWorkflow = async ({
   name,
@@ -108,7 +129,7 @@ export const importNextflowWorkflow = async ({
       "Imported from a Nextflow script: each process, module and channel step is a node.",
     nodes: imported.nodes,
     edges: imported.edges,
-    executionSettings: DEFAULT_EXECUTION_SETTINGS,
+    executionSettings: projectSettings(config),
     originType: "imported",
     sourceFormat: "nextflow",
     sourceKey: sourceKey?.trim() || null,

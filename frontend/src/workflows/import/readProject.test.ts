@@ -35,8 +35,12 @@ describe("reading a project to import", () => {
       files: { "main.nf": "workflow {\n}", "modules/local/count/main.nf": "process COUNT {}", "nextflow.config": "process { cpus = 2 }" },
       config: "process { cpus = 2 }",
       inputs: { "notes.txt": { content: "Barry" }, "reads.fq.gz": { content: "H4sIAP8=", encoding: "base64" } },
-      // The config is kept as it is too, to be shown.
-      support: { "README.md": strToU8("# Readme"), "nextflow.config": strToU8("process { cpus = 2 }") },
+      // The config is kept as it is too, to be shown; so is a script nothing includes.
+      support: {
+        "README.md": strToU8("# Readme"),
+        "modules/local/count/main.nf": strToU8("process COUNT {}"),
+        "nextflow.config": strToU8("process { cpus = 2 }"),
+      },
       skipped: [],
     });
   });

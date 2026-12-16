@@ -1,3 +1,4 @@
+import NfCoreCopyNote from "./NfCoreCopyNote";
 import React, { useState, useId } from "react";
 import type { Node } from "@xyflow/react";
 import type { NodeData } from "../../nodes/BaseNode";
@@ -88,6 +89,7 @@ const NfCoreModulePanel: React.FC<NfCoreModulePanelProps> = ({
         <p className="mt-1 text-sm text-text-light">
           {node.data.nwaveNfCoreModuleId || "Installed nf-core module"}
         </p>
+        <NfCoreCopyNote data={node.data} />
       </div>
 
       {node.data.nwaveNfCoreNeedsReview && (

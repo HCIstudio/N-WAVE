@@ -23,6 +23,18 @@ export interface ExecutionSettings {
    */
   runProfile?: string;
 
+  /**
+   * From an imported project's own config: what N-WAVE's runs and export
+   * carry over (plugins, environment, shell, resources by label; see
+   * project/projectConfig.ts), and the Nextflow version it needs at least.
+   */
+  project?: {
+    config?: string;
+    nextflowVersion?: string;
+    /** Settings left out of `config`: they call a function the project's config defines (`withLabel:x cpus`). */
+    leftOut?: string[];
+  };
+
   // Core execution mode
   mode: ExecutionMode;
 

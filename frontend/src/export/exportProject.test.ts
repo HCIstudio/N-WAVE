@@ -1,3 +1,4 @@
+import { withProjectConfig } from "../project/projectConfig";
 import { strFromU8, unzipSync } from "fflate";
 import type { Node } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
@@ -133,6 +134,39 @@ describe("buildProjectFiles", () => {
     expect(withKept["README.md"]).not.toBe("the project's own readme");
     expect(withKept["main.nf"]).toContain("workflow {");
     expect(Object.keys(withKept)).not.toContain("../outside.txt");
+  });
+
+  it("writes the project's own nf-core components, but those the nodes need from the catalog", () => {
+    const own = buildProjectFiles({
+      workflowName: "QC run",
+      script,
+      inputFiles: [],
+      moduleFiles,
+      projectFiles: {
+        "modules/nf-core/fastqc/main.nf": "process FASTQC { /* pinned */ }",
+        "modules/nf-core/fastqc/fastqc.diff": "a patch",
+        "modules/nf-core/multiqc/main.nf": "process MULTIQC { /* pinned */ }",
+        "modules/nf-core/multiqc/environment.yml": "the project's",
+      },
+      catalogComponents: ["modules/nf-core/multiqc"],
+    });
+    expect(own["modules/nf-core/fastqc/main.nf"]).toBe("process FASTQC { /* pinned */ }");
+    expect(own["modules/nf-core/fastqc/fastqc.diff"]).toBe("a patch");
+    expect(own["modules/nf-core/fastqc/meta.yml"]).toBeUndefined();
+    expect(own["modules/nf-core/multiqc/main.nf"]).toBe("process MULTIQC {}");
+    expect(own["modules/nf-core/multiqc/templates/report.py"]).toBe("print()");
+    expect(own["modules/nf-core/multiqc/environment.yml"]).toBeUndefined();
+  });
+
+  it("carries the project's config into nextflow.config, before N-WAVE's settings", () => {
+    const carried = buildProjectFiles({
+      workflowName: "QC run",
+      script: withProjectConfig(script, "plugins {\n    id 'nf-schema@2.5.1'\n}"),
+      inputFiles: [],
+      moduleFiles,
+    });
+    expect(carried["nextflow.config"]).toContain("id 'nf-schema@2.5.1'");
+    expect(carried["main.nf"]).not.toContain("nf-schema@2.5.1");
   });
 
   it("keeps Nextflow's error strategy, or the one the execution settings chose", () => {
