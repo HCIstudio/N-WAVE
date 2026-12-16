@@ -1314,6 +1314,9 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     if (groups.length > 0) {
       const values: Record<string, unknown> = { ...((data.nfcoreValues as Record<string, unknown>) ?? {}) };
       const expressions = new Set((data.nfcoreExpressions as string[] | undefined) ?? []);
+      // The first input with files, passed as an empty placeholder.
+      let emptyFirst = false;
+      let connectedBefore = false;
       [...groups]
         .sort((left, right) => left.argumentIndex - right.argumentIndex)
         .forEach((group, index) => {
@@ -1322,8 +1325,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
           const items = getGroupItems(group);
           const paths = items.filter((item) => item.kind === "path");
           const vals = items.filter((item) => item.kind === "val");
-          // A placeholder for nothing connected: `[]`, `[[:], [], …]`.
-          if (/^\[[\s[\]:,]*\]$/.test(argument.trim()) && paths.length > 0) return;
+          // A placeholder for nothing connected: `[]`, `[[:], [], …]`. For the
+          // first input with files, the step is called without it on purpose
+          // (`BBMAP_BBSPLIT([[:], []], …)` only builds the index): the export calls it so too.
+          if (/^\[[\s[\]:,]*\]$/.test(argument.trim()) && paths.length > 0) {
+            if (!emptyFirst && !connectedBefore) emptyFirst = true;
+            return;
+          }
+          if (paths.length > 0) connectedBefore = true;
           if (paths.length === 0) {
             for (const item of vals) setValue(values, expressions, item.name, argument);
             // A variable: the channel it is, if the value can't be written as code (keepWritableExpressions).
@@ -1348,6 +1357,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         });
       if (Object.keys(values).length > 0) node.data = { ...node.data, nfcoreValues: values };
       if (expressions.size > 0) node.data = { ...node.data, nfcoreExpressions: [...expressions] };
+      if (emptyFirst) node.data = { ...node.data, nfcoreWithoutPrimary: true };
       return complete;
     }
     // nf-core subworkflows: channel takes are ports, value takes settings.

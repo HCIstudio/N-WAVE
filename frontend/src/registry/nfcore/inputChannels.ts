@@ -143,7 +143,8 @@ const emptyGroupLiteral = (
 /**
  * Build one channel expression per module argument, in declaration order.
  * Returns null while the primary input (the first argument with path
- * fields) has nothing connected; other unconnected inputs are passed as
+ * fields) has nothing connected, unless the node says the pipeline calls it
+ * without (`nfcoreWithoutPrimary`, from an import); other unconnected inputs are passed as
  * empty placeholders, the way nf-core pipelines skip optional inputs.
  */
 export const buildNfCoreGroupChannels = (
@@ -217,7 +218,8 @@ export const buildNfCoreGroupChannels = (
       continue;
     }
     if (connected.length === 0) {
-      if (group === primaryGroup && hasPathPorts) return null;
+      // Nothing to run on yet; unless the pipeline calls it so (an import).
+      if (group === primaryGroup && hasPathPorts && !data.nfcoreWithoutPrimary) return null;
       channels.push({ name: emptyGroupLiteral(items, literalFor) });
       continue;
     }
