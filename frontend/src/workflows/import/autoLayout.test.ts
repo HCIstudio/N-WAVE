@@ -96,6 +96,25 @@ describe("autoLayout", () => {
     expect(next.x).toBeGreaterThanOrEqual(narrow.x + narrow.width);
   });
 
+  it("makes room in a branch for the parameters it is chosen by, which wrap", () => {
+    // Conditions of the same length: one parameter for all, or one each.
+    const one = estimatedSize(node("if", "branch", 0, 0, { conditions: Array.from({ length: 8 }, () => "params.reference_taxon_0") }));
+    const each = estimatedSize(node("if", "branch", 0, 0, { conditions: Array.from({ length: 8 }, (_, i) => `params.reference_taxon_${i}`) }));
+    expect(each.height).toBeGreaterThan(one.height);
+    // An if / else if chain of an nf-core pipeline (ampliseq's taxonomy), drawn 621 high.
+    const chain = [
+      "params.skip_taxonomy",
+      "params.multiregion",
+      "params.pplace_tree && params.pplace_taxonomy",
+      "params.dada_ref_taxonomy && !params.skip_dada_taxonomy",
+      "params.sintax_ref_taxonomy || params.sintax_ref_tax_custom",
+      "params.kraken2_ref_taxonomy || params.kraken2_ref_tax_custom",
+      "params.qiime_ref_taxonomy || params.qiime_ref_tax_custom || params.qiime_classifier",
+      "params.vsearch_lca_ref_tax_custom || params.vsearch_lca_ref_taxonomy",
+    ];
+    expect(estimatedSize(node("if", "branch", 0, 0, { conditions: chain })).height).toBeGreaterThanOrEqual(621);
+  });
+
   it("sizes a node by its longest line of text, and a branch by its conditions", () => {
     expect(estimatedSize(node("op", "operator", 0, 0, { subtitle: "channel.from → map → ".repeat(4) })).width).toBeGreaterThan(400);
     const short = estimatedSize(node("if", "branch", 0, 0, { conditions: ["a"] }));

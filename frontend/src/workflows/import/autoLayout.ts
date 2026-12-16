@@ -12,7 +12,7 @@
 // place keep it, and the others fill in by depth; notes go above.
 
 import type { Edge, Node } from "@xyflow/react";
-import { branchChain, branchConditions } from "../../branches/branches";
+import { branchChain, branchConditions, paramsRead } from "../../branches/branches";
 import { groupOf as groupOfStep } from "../../groups/groups";
 
 const GAP_X = 100;
@@ -44,10 +44,15 @@ interface Box {
  * (12px), the subtitle (10px, an operator's chain) and the note (8px).
  */
 export const estimatedSize = (node: Node): { width: number; height: number } => {
-  // A Branch (BranchNode) is 256 wide, with a line per arm that wraps its condition.
+  // A Branch (BranchNode) is 256 wide, with a line per arm that wraps its condition,
+  // under the parameters it is chosen by (10px, wrapping too: many in a long if / else if chain).
   if (node.type === "branch") {
-    const lines = [...branchConditions(node), ""].map((condition) => Math.max(1, Math.ceil(condition.length / 26)));
-    return { width: 256, height: 80 + lines.reduce((sum, count) => sum + count * 17 + 10, 0) };
+    const conditions = branchConditions(node);
+    const lines = [...conditions, ""].map((condition) => Math.max(1, Math.ceil(condition.length / 26)));
+    const params = [...new Set(conditions.flatMap(paramsRead))];
+    const chosenBy = `Chosen by the parameters ${params.join(", ")}`;
+    const chosenByLines = Math.max(1, Math.ceil(chosenBy.length / 44));
+    return { width: 256, height: 80 + (chosenByLines - 1) * 15 + lines.reduce((sum, count) => sum + count * 17 + 10, 0) };
   }
   const data = node.data as {
     inputs?: unknown[];
