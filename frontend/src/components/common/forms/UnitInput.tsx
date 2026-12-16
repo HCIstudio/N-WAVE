@@ -17,6 +17,8 @@ interface Units {
   units: string[];
   fallback: string;
   width: string;
+  /** The unit list's name, for screen readers (the field's label names the number). */
+  unitLabel: string;
 }
 
 const MEMORY: Units = {
@@ -24,12 +26,14 @@ const MEMORY: Units = {
   units: ["KB", "MB", "GB", "TB"],
   fallback: "GB",
   width: "min-w-[4.5rem]",
+  unitLabel: "Memory unit",
 };
 const TIME: Units = {
   pattern: /([0-9]+(?:\.[0-9]+)?)\s*\.?(s|m|h|d)/i,
   units: ["s", "m", "h", "d"],
   fallback: "h",
   width: "min-w-[3.5rem]",
+  unitLabel: "Time unit",
 };
 
 const FIELD = "p-2 border border-accent rounded-md bg-background focus:ring-2 focus:ring-nextflow-green focus:border-transparent";
@@ -60,7 +64,7 @@ const UnitInput: React.FC<UnitInputProps & { kind: Units }> = ({ value, onChange
         onChange={(e) => change({ amount: e.target.value, unit })}
         className={`flex-1 min-w-0 ${FIELD}`}
       />
-      <select value={unit} onChange={(e) => change({ amount, unit: e.target.value })} className={`${kind.width} ${FIELD}`}>
+      <select aria-label={kind.unitLabel} value={unit} onChange={(e) => change({ amount, unit: e.target.value })} className={`${kind.width} ${FIELD}`}>
         {kind.units.map((u) => (
           <option key={u} value={u}>
             {u}
