@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import type { NodeData } from "../../components/nodes/BaseNode";
+import { importNextflowScript } from "../../workflows/import/importScript";
 import { DEFAULT_EXECUTION_SETTINGS } from "./executionSettings";
 import { type CheckContext, checkWorkflow, connectedInCode, memoryBytes } from "./workflowCheck";
 
@@ -64,6 +65,41 @@ describe("checkWorkflow", () => {
       nodeId: "p1",
       message: expect.stringContaining("“COUNT_LINES” comes from the imported .nf file"),
     });
+  });
+
+  it("asks for a step's first input, unless the code calls the nf-core step without it on purpose", () => {
+    const inputs = [{ name: "reads", label: "Reads" }, { name: "index", label: "Index" }];
+    const source = node("src", "fileInput", { files: [file] });
+    const step = node("split", "process", { label: "BBMAP_BBSPLIT", inputs });
+    const into = [edge("src", "split", "out", "index")];
+    expect(messages([source, step], into)).toContainEqual({
+      level: "error",
+      nodeId: "split",
+      message: "Connect something to the “reads” input of “BBMAP_BBSPLIT”: it can't run without it.",
+    });
+    const indexOnly = node("split", "process", { label: "BBMAP_BBSPLIT", inputs, nfcoreWithoutPrimary: true });
+    expect(messages([source, indexOnly], into).filter((problem) => problem.level === "error")).toEqual([]);
+  });
+
+  it("doesn't call a step unconnected that kept code calls, only one nothing calls", () => {
+    const process = (name: string) => `process ${name} {\n    input:\n    path x\n    output:\n    path "out.txt"\n    script:\n    "touch out.txt"\n}\n`;
+    const script = [
+      process("UPGRADE"),
+      process("UNUSED"),
+      "workflow {",
+      "    ch_raw = channel.fromPath(params.index)",
+      "    ch_index = params.legacy ? UPGRADE(ch_raw).map { it } : ch_raw",
+      "    ch_index.view()",
+      "}",
+      "",
+    ].join("\n");
+    const imported = importNextflowScript(script);
+    const upgrade = imported.nodes.find((node) => node.data.label === "UPGRADE");
+    expect(messages(imported.nodes, imported.edges).filter((problem) => problem.nodeId === upgrade?.id)).toEqual([]);
+    const unconnected = messages(imported.nodes, imported.edges)
+      .filter((problem) => problem.message.includes("isn't connected to anything"))
+      .map((problem) => problem.message);
+    expect(unconnected).toEqual(["“UNUSED” isn't connected to anything, so it won't take part in the run."]);
   });
 
   it("stops an empty workflow", () => {
