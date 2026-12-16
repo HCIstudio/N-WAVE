@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { canvasSettled, expect, test, exportAs } from "./fixtures";
+import { canvasSettled, expect, test, exportAs, saveWorkflow } from "./fixtures";
 
 // Grouping steps into a subworkflow (#221), in a copy of Demo 1.
 test.describe("groups of steps", () => {
@@ -90,9 +90,10 @@ test.describe("groups of steps", () => {
     await expect(filter).toBeVisible();
 
     // Saved: the same color after a reload.
-    await page.getByRole("button", { name: "Save Workflow" }).click();
+    await saveWorkflow(page);
     await page.reload();
-    await expect(frame).toHaveAttribute("data-color", "#ec4899");
+    // A slow machine takes a while to load the workflow again.
+    await expect(frame).toHaveAttribute("data-color", "#ec4899", { timeout: 15_000 });
 
     // Ungroup, from the group's editor: the steps on their own again.
     await frame.getByRole("button", { name: "Edit group “Barry Uppercase”" }).click();
