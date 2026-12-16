@@ -72,6 +72,8 @@ import GraphView, { type GraphUnavailable } from "../components/graphView/GraphV
 import GroupDialog from "../components/canvas/GroupDialog";
 import { GroupActionsContext } from "../components/canvas/GroupNodes";
 import GroupBar from "../components/canvas/GroupBar";
+import ProjectPanel, { type ProjectFocus } from "../components/canvas/ProjectPanel";
+import { projectContents } from "../project/projectContents";
 import FindStep from "../components/canvas/FindStep";
 import type { FoundStep } from "../canvas/findSteps";
 import { ShowChannelCodeContext } from "../components/canvas/DerivedEdge";
@@ -93,7 +95,7 @@ import { useFeature, useFeatures } from "../settings/useFeatures";
 import { autoLayoutBranches } from "../workflows/import/autoLayout";
 import RunCacheSettings from "../components/common/workflow/RunCacheSettings";
 import { publishCourseStage } from "../courses/courseStage";
-import type { WorkflowSource } from "./workflow/workflowExport";
+import { nextflowConfigFor, type WorkflowSource } from "./workflow/workflowExport";
 import { useWorkflowExports } from "./workflow/useWorkflowExports";
 import { setMetroMode, useMetroMode } from "../canvas/metroView";
 import { useNfCoreInstall } from "./workflow/useNfCoreInstall";
@@ -368,8 +370,42 @@ const WorkflowPageContent: React.FC = () => {
     },
     [changeStepIn, nodes, fitNodes],
   );
+  // What the workflow holds besides its flow (the Project panel): its parameters, code outside the
+  // flow, its project's files. The nodes the panel holds aren't drawn on the canvas.
+  const panels = useNodePanels();
+  const project = useMemo(() => projectContents(nodes, edges), [nodes, edges]);
+  const [projectExpanded, setProjectExpanded] = useState(false);
+  const [projectFocus, setProjectFocus] = useState<ProjectFocus>(null);
+  const [projectFlash, setProjectFlash] = useState(false);
+  // Opened over the canvas: the whole workflow stays in view, clear of it (as for the run panel).
+  useKeepWholeInView(projectExpanded, "[data-project-panel]");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another workflow starts with nothing looked at.
+  useEffect(() => {
+    setProjectFocus(null);
+  }, [workflowId]);
+  // A node that was on the canvas and is now held by the panel (a Parameters node given values only):
+  // the panel opens and is outlined for a moment, to show where it went.
+  const shownBefore = useRef<{ workflowId?: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    const onCanvas = new Set(nodes.filter((node) => !project.offCanvas.has(node.id)).map((node) => node.id));
+    const before = shownBefore.current;
+    shownBefore.current = { workflowId, ids: onCanvas };
+    if (!before || before.workflowId !== workflowId || before.ids.size === 0) return;
+    if (![...project.offCanvas].some((id) => before.ids.has(id))) return;
+    setProjectExpanded(true);
+    setProjectFlash(true);
+    const timer = window.setTimeout(() => setProjectFlash(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [nodes, project.offCanvas, workflowId]);
+
   const showNode = useCallback(
     (nodeId: string) => {
+      // Held by the Project panel: its settings, and the panel open.
+      if (project.offCanvas.has(nodeId)) {
+        setProjectExpanded(true);
+        panels.open(nodeId);
+        return;
+      }
       // A step in a folded group: step into it. Stepped into a group, a node outside it: step out.
       const node = nodes.find((entry) => entry.id === nodeId);
       const group = node ? groupOf(node) : null;
@@ -385,7 +421,7 @@ const WorkflowPageContent: React.FC = () => {
       if (target === stepIn && !reveal) show();
       else window.setTimeout(show, 50);
     },
-    [nodes, stepIn, groupsOn, channelCodeHidden, setChannelCodeHidden, changeStepIn, setNodes, fitNodes]
+    [nodes, stepIn, groupsOn, channelCodeHidden, setChannelCodeHidden, changeStepIn, setNodes, fitNodes, project.offCanvas, panels]
   );
   // Find a step (#316): the chosen node (or group) outlined for a moment.
   const [findOpen, setFindOpen] = useState(false);
@@ -481,7 +517,6 @@ const WorkflowPageContent: React.FC = () => {
     onFind: canvasView.view === "editor" ? () => setFindOpen(true) : undefined,
     shown: selectShown,
   });
-  const panels = useNodePanels();
   const deletion = useNodeDeletion({
     readOnly,
     requestCopy,
@@ -703,17 +738,22 @@ const WorkflowPageContent: React.FC = () => {
   useEffect(() => setChainState([]), [run.lastRunId]);
   // A selected step's path (#317): the rest dimmed; not during a run, whose colors come first.
   const pathOn = useFeature("stepPath");
-  const path = useMemo(
-    () => (pathOn && !isRunning && canvasView.view === "editor" ? stepPath(canvasView.nodes, canvasView.edges) : null),
-    [pathOn, isRunning, canvasView.view, canvasView.nodes, canvasView.edges],
-  );
+  const path = useMemo(() => {
+    if (isRunning || canvasView.view !== "editor") return null;
+    // Something looked at in the Project panel: the nodes that use it, the rest dimmed.
+    const users = (projectFocus?.users ?? []).filter((id) => !project.offCanvas.has(id));
+    if (users.length > 0) return { nodes: new Set(users), edges: new Set<string>() };
+    return pathOn ? stepPath(canvasView.nodes, canvasView.edges) : null;
+  }, [pathOn, isRunning, canvasView.view, canvasView.nodes, canvasView.edges, projectFocus, project.offCanvas]);
   const canvasEdges = useMemo(
     () => (path ? canvasView.edges.map((edge) => dimEdgeOffPath(edge, path)) : canvasView.edges),
     [path, canvasView.edges],
   );
   const canvasNodes = useMemo(
     () =>
-      canvasView.nodes.map((shown) => dimOffPath(shown, path)).map((node) =>
+      canvasView.nodes
+        .map((shown) => (project.offCanvas.has(shown.id) ? { ...shown, hidden: true } : dimOffPath(shown, path)))
+        .map((node) =>
         node.id === flashId && (node.type === "groupFrame" || node.type === "groupFold")
           ? { ...node, className: [node.className, "find-flash"].filter(Boolean).join(" "), ...(node.type === "groupFold" ? { draggable: !isRunning } : {}) }
           : node.type === "groupFrame"
@@ -740,7 +780,7 @@ const WorkflowPageContent: React.FC = () => {
                   deletable: !isRunning,
                 },
       ),
-    [canvasView.nodes, panels.highlightedId, isRunning, criticalChain, flashId, path]
+    [canvasView.nodes, panels.highlightedId, isRunning, criticalChain, flashId, path, project.offCanvas]
   );
   // Each group's color (#318) in the graph views, by its subworkflow's name.
   const groupColorsByName = useMemo(
@@ -864,42 +904,67 @@ const WorkflowPageContent: React.FC = () => {
             )}
           </ErrorBoundary>
           {canvasView.view === "editor" && (
-            <GroupBar
-              find={<FindStep nodes={nodes} groups={groupsOn} open={findOpen} onOpenChange={setFindOpen} onChoose={goToFound} />}
-              workflowName={workflowName}
-              stepIn={stepIn}
-              steps={stepIn ? (grouping.groups.get(stepIn)?.length ?? 0) : 0}
-              groups={groupsOn ? grouping.groups.size : 0}
-              folded={foldedCount}
-              onFoldAll={(folded) => {
-                foldGroups(folded);
-                // The workflow takes another size: fit it.
-                window.setTimeout(() => void fitWhole({ duration: 300 }), 50);
-              }}
-              onStepOut={() => changeStepIn(null)}
-              channelCode={
-                channelCodeToggleOn && hasChannelCode
-                  ? {
-                      hidden: channelCodeHidden,
-                      onToggle: () => {
-                        setChannelCodeHidden(!channelCodeHidden);
-                        logActivity(channelCodeHidden ? "canvas.channelCodeShown" : "canvas.channelCodeHidden");
-                      },
-                    }
-                  : undefined
-              }
-              view={
-                metroOn
-                  ? {
-                      mode: metroMode,
-                      onChange: (mode) => {
-                        setMetroMode(mode);
-                        logActivity("canvas.viewChosen", { mode });
-                      },
-                    }
-                  : undefined
-              }
-            />
+            // Top left: the canvas's bar, and under it the Project panel.
+            <div className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
+              <GroupBar
+                find={<FindStep nodes={nodes} groups={groupsOn} open={findOpen} onOpenChange={setFindOpen} onChoose={goToFound} />}
+                workflowName={workflowName}
+                stepIn={stepIn}
+                steps={stepIn ? (grouping.groups.get(stepIn)?.length ?? 0) : 0}
+                groups={groupsOn ? grouping.groups.size : 0}
+                folded={foldedCount}
+                onFoldAll={(folded) => {
+                  foldGroups(folded);
+                  // The workflow takes another size: fit it.
+                  window.setTimeout(() => void fitWhole({ duration: 300 }), 50);
+                }}
+                onStepOut={() => changeStepIn(null)}
+                channelCode={
+                  channelCodeToggleOn && hasChannelCode
+                    ? {
+                        hidden: channelCodeHidden,
+                        onToggle: () => {
+                          setChannelCodeHidden(!channelCodeHidden);
+                          logActivity(channelCodeHidden ? "canvas.channelCodeShown" : "canvas.channelCodeHidden");
+                        },
+                      }
+                    : undefined
+                }
+                view={
+                  metroOn
+                    ? {
+                        mode: metroMode,
+                        onChange: (mode) => {
+                          setMetroMode(mode);
+                          logActivity("canvas.viewChosen", { mode });
+                        },
+                      }
+                    : undefined
+                }
+              />
+              <ProjectPanel
+                workflowId={workflowId}
+                nodes={nodes}
+                contents={project}
+                labels={nodeLabels}
+                expanded={projectExpanded}
+                onExpandedChange={(expanded) => {
+                  setProjectExpanded(expanded);
+                  if (!expanded) setProjectFocus(null);
+                  logActivity(expanded ? "canvas.projectOpened" : "canvas.projectFolded");
+                }}
+                flash={projectFlash}
+                focus={projectFocus}
+                onFocus={(focus) => {
+                  setProjectFocus(focus);
+                  if (focus) logActivity("canvas.projectLookedAt", { kind: focus.kind });
+                }}
+                onOpenNode={(id) => panels.open(id)}
+                onShowNode={showNode}
+                editable={!readOnly && !isRunning}
+                workflowConfig={() => nextflowConfigFor(workflowSource)}
+              />
+            </div>
           )}
           {canvasView.view === "editor" && groupsOn && grouping.selection.length > 0 && !isRunning && (
             <div

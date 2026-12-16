@@ -95,6 +95,18 @@ describe("/api/workflows/:id/project-files", () => {
     await request(app).get(`/api/workflows/${id}/project-files/assets/missing.png`).expect(404);
   });
 
+  it("removes one file, and the folders it leaves empty", async () => {
+    const id = await create();
+    await put(id, "bin/greet.sh", "echo hi").expect(204);
+    await put(id, "assets/names.txt", "Ada").expect(204);
+    await request(app).delete(`/api/workflows/${id}/project-files/bin/greet.sh`).expect(204);
+    await request(app).delete(`/api/workflows/${id}/project-files/bin/greet.sh`).expect(404);
+    await request(app).delete(`/api/workflows/${id}/project-files/..%2Fsecret`).expect(404);
+    const list = await request(app).get(`/api/workflows/${id}/project-files`).expect(200);
+    expect(list.body.files).toEqual([{ path: "assets/names.txt", bytes: 3 }]);
+    expect(fs.existsSync(path.join(dataDir, "project-files", id, "bin"))).toBe(false);
+  });
+
   it("refuses paths outside the project, hidden files, other content and unknown workflows", async () => {
     const id = await create();
     await put(id, "..%2Fescape.txt", "x").expect(400);
@@ -135,10 +147,15 @@ describe("/api/workflows/:id/project-files", () => {
     await put(id, "bin/run.sh", "#!/bin/sh\n").expect(204);
     await put(id, "assets/schema.json", "{}").expect(204);
     await put(id, "README.md", "the project's").expect(204);
+    // Shown in the Project panel, never read by a run.
+    await put(id, "nextflow.config", "plugins { id 'nf-schema' }").expect(204);
+    await put(id, "conf/base.config", "process { cpus = 2 }").expect(204);
     const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "nwave-run-"));
     try {
       fs.writeFileSync(path.join(runDir, "README.md"), "N-WAVE's");
-      expect(copyProjectFilesInto(id, runDir)).toBe(2);
+      expect(copyProjectFilesInto(id, runDir)).toBe(3);
+      expect(fs.existsSync(path.join(runDir, "nextflow.config"))).toBe(false);
+      expect(fs.existsSync(path.join(runDir, "conf/base.config"))).toBe(true);
       expect(fs.readFileSync(path.join(runDir, "assets/schema.json"), "utf8")).toBe("{}");
       expect(fs.readFileSync(path.join(runDir, "README.md"), "utf8")).toBe("N-WAVE's");
       expect(fs.statSync(path.join(runDir, "bin/run.sh")).mode & 0o111).not.toBe(0);

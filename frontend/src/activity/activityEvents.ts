@@ -64,6 +64,10 @@ export const ACTIVITY_TYPES = {
   /** `mode`: auto (the metro map zoomed far out), steps or map (at every zoom). */
   "canvas.viewChosen": "Steps or metro map chosen in the canvas's bar",
   "canvas.stepFound": "A step or group was found with Find a step and gone to",
+  "canvas.projectOpened": "The Project panel was opened (parameters, code outside the flow, project files)",
+  "canvas.projectFolded": "The Project panel was folded to one line",
+  /** `kind`: parameter, code or file. */
+  "canvas.projectLookedAt": "Something in the Project panel was looked at: where it is used is shown",
   "group.renamed": "A group was renamed",
   /** `lint`, `bioflow`: each tool's status (done, unavailable, failed); `errors`, `warnings`: counts; or `failed`. */
   "analysis.run": "The workflow was analysed (Analyse in the bottom bar)",

@@ -104,6 +104,29 @@ export const downloadDawModel = (source: WorkflowSource, description?: string): 
   return fileName;
 };
 
+/** The nextflow.config N-WAVE writes for the workflow: what its runs and its export use. */
+export const nextflowConfigFor = async (source: WorkflowSource): Promise<string> => {
+  const name = source.workflowName || "workflow";
+  const profiles = source.settings?.runProfiles ?? [];
+  const { buildNextflowConfig, buildPipelineProjectFiles, extractNextflowConfig } = await import("../../export/exportProject");
+  const launch = buildPipelineLaunch(source.nodes, source.edges);
+  if (launch) {
+    const files = buildPipelineProjectFiles({ workflowName: name, launch, nextflowVersion: source.settings?.nextflow?.version, profiles });
+    const config = files["nextflow.config"];
+    return typeof config === "string" ? config : new TextDecoder().decode(config);
+  }
+  const script = usesImportedSource(source)
+    ? (source.rawSource ?? "")
+    : generateNextflowScript(
+        source.nodes,
+        source.edges,
+        name,
+        "results",
+        source.settings?.output?.namingPattern ?? "{workflow_name}_{timestamp}",
+      );
+  return buildNextflowConfig(extractNextflowConfig(script).config, profiles, source.settings?.errorHandling?.strategy);
+};
+
 /** Download the workflow as a zipped, runnable project; returns its file name. */
 export const exportProject = async (source: WorkflowSource): Promise<string> => {
   const name = source.workflowName || "workflow";

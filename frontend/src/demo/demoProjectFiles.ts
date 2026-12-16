@@ -85,6 +85,16 @@ export const demoProjectFiles = {
     Object.fromEntries((await filesOf(workflowId)).map((file) => [file.path, file.content])),
   save: saveAll,
   remove: removeAll,
+  /** Removes one file; false when there is no such file. */
+  removeOne: async (workflowId: string, path: string): Promise<boolean> => {
+    const key = keyOf(workflowId, path);
+    if (!hasIndexedDb()) return memory.delete(key);
+    if (!(await filesOf(workflowId)).some((file) => file.key === key)) return false;
+    const transaction = (await openDb()).transaction(STORE, "readwrite");
+    transaction.objectStore(STORE).delete(key);
+    await done(transaction);
+    return true;
+  },
   /** Gives a copy of a workflow the same files. */
   copy: async (fromId: string, toId: string): Promise<void> => {
     const files = await demoProjectFiles.read(fromId);

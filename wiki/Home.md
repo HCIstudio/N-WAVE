@@ -43,6 +43,10 @@ links there.
     feed one report; add a Branch from the + menu, set its condition, put an aligner in each
     arm, switch the parameter and read the `if` / `else` in the export. Then else if,
     switches, nested branches, skip flags and why loops stay code.
+  - **Beside the flow**: in a workflow imported for the course with its `bin/`, `lib/` and
+    `assets/`, the Project panel: a parameter and the steps that read it, its value in the
+    Parameters node, code outside the flow, the project's files and where they are used, and
+    its configuration: the `nextflow.config` N-WAVE writes, and the project's own as imported.
   - **N-WAVE for studies**: in Global Settings, switch a help feature off and on, turn on
     verbose mode, set a participant ID, mark a test and download the recording.
 - **Advanced**, with an [installation](https://github.com/HCIstudio/N-WAVE/wiki/Installation)

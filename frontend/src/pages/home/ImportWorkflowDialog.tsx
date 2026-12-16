@@ -62,14 +62,16 @@ const ImportWorkflowDialog: React.FC<{
   /** Show a project's main script, keeping its other files for the import. */
   const loadProject = (project: ImportProject, label: string) => {
     const scripts = Object.keys(project.files).filter((path) => path.endsWith(".nf")).length;
-    const others = Object.keys(project.support).length;
+    const kept = Object.keys(project.support);
+    const configs = kept.filter((path) => path.endsWith(".config")).length;
+    const others = kept.length - configs;
     setForm((current) => ({
       ...current,
       project,
       source: project.source,
       fileName: `${label} (${project.path}, ${scripts} Nextflow file${scripts === 1 ? "" : "s"}${
-        others > 0 ? `, ${others} other file${others === 1 ? "" : "s"}` : ""
-      })`,
+        configs > 0 ? `, ${configs} config file${configs === 1 ? "" : "s"}` : ""
+      }${others > 0 ? `, ${others} other file${others === 1 ? "" : "s"}` : ""})`,
       name: current.name.trim() ? current.name : label.replace(/\.zip$/, "").replace(/_/g, " "),
     }));
   };

@@ -246,3 +246,62 @@ workflow {
     REPORT(COUNT_BASES.out.collect())
 }
 `;
+
+/**
+ * Greetings, with what the course Beside the flow shows in the Project panel:
+ * parameters (two set as values, one in code), code outside the flow (a log
+ * line after the steps, onComplete), and the project's files: a bin/ script
+ * GREET runs, a lib/ class the log line calls, the assets/ file of names.
+ */
+export const PROJECT_SCRIPT = `params.greeting = 'Hello'
+params.shout = false
+params.names = "\${projectDir}/assets/names.txt"
+
+process GREET {
+    input:
+    val name
+
+    output:
+    stdout
+
+    script:
+    """
+    greet.sh '\${params.greeting}' '\${name}'
+    """
+}
+
+process LOUD {
+    input:
+    val text
+
+    output:
+    stdout
+
+    script:
+    """
+    if [ '\${params.shout}' = 'true' ]; then echo '\${text}' | tr a-z A-Z; else echo '\${text}'; fi
+    """
+}
+
+workflow {
+    ch_names = channel.fromPath(params.names).splitText().map { line -> line.trim() }
+    GREET(ch_names)
+    LOUD(GREET.out)
+    Banner.print(params.greeting)
+}
+
+workflow.onComplete {
+    log.info "Greeted everyone"
+}
+`;
+
+/** The project files of PROJECT_SCRIPT, by path. */
+export const PROJECT_FILES: Record<string, string> = {
+  "bin/greet.sh": "#!/usr/bin/env bash\necho \"$1, $2!\"\n",
+  "lib/Banner.groovy": "class Banner {\n    static void print(String greeting) {\n        println \"== ${greeting} ==\"\n    }\n}\n",
+  "assets/names.txt": "Ada\nGrace\nKatherine\n",
+  "nextflow.config":
+    "params {\n    greeting = 'Hello'\n    shout    = false\n    outdir   = 'results'\n}\n\nincludeConfig 'conf/base.config'\n\nprofiles {\n    test { includeConfig 'conf/test.config' }\n}\n",
+  "conf/base.config": "process {\n    cpus   = 1\n    memory = '1.GB'\n}\n",
+  "conf/test.config": "params {\n    greeting = 'Hi'\n}\n",
+};

@@ -197,6 +197,69 @@ workflow.
   [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features): then
   channel code is always drawn.
 
+## The Project panel: what the workflow needs beside its flow
+
+Under the canvas's bar, at the top left, is **Project**. It holds what the workflow needs that
+no line carries: no data goes through it, but it changes what the steps do, and it goes into
+the export and into every run. It is part of the workflow, not a setting of N-WAVE. Folded, it
+is one line (`Project · 3 parameters · 2 code · 12 files`). It is on every canvas, empty when
+there is nothing beside the flow. Opening it keeps the whole workflow in view, clear of it.
+
+It has three parts.
+
+**In the code**
+
+- **Parameters**: one chip for each `params.<name>` the workflow sets or reads, with its value.
+  It lists those of the Parameters node, those set in code (`params.x = …`, a `params { }`
+  block) and those only read (given when the workflow runs). Click a chip to see where it is
+  set and which nodes read it: they stay bright on the canvas, the rest dims. A node's name
+  goes to it; **Edit in the Parameters node** or **Open the code that sets it** opens its
+  settings. Click the chip again, or fold the panel, to stop.
+- **Code outside the flow**: code that runs but takes no channel in and hands none on. That is
+  code at the top of the script, after the workflow (`onComplete`, `onError`, publishing), and a
+  line run for what it does (printing a banner, say). Click a chip for where it runs, and
+  **Open its code**.
+
+A Parameters node whose parameters are values only (text, numbers, true or false) is held here,
+not on the canvas: values aren't data that flows. One with a reference file stays on the
+canvas, connected to the steps that read it, and so does one a Branch reads, with its line to
+the Branch. A node you have just added stays where you put it. When a node on the canvas moves into the panel, the panel opens and is outlined for a
+moment. **Find a step** and a problem in the workflow check open the panel too, for a node it
+holds.
+
+**Files**
+
+The project's other files, by folder: `lib/`, `bin/`, `assets/`, templates and the rest, as an
+import keeps them ([Importing Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows)).
+Click a file for its size, the nodes that use it, and **Open** to read it (text only). Where a
+file is used comes from the code: a `bin/` script by its name, a `lib/` class by its own, a
+template by its file name, any other file by its path. That is a good guess, not a proof: a
+file the code reaches through another file, or through a path it puts together, shows no
+user. **Add files** puts files into the folder you name (up to 50 MB each), and the bin icon
+removes one. Neither is offered in a read-only example or during a run. Everything here goes
+into **Download project** and into each run, next to `main.nf`.
+
+Config files (`*.config`) are under **Configuration**, not here.
+
+**Configuration**
+
+- **`nextflow.config` written by N-WAVE**: the config every run and **Download project** use.
+  **Open** shows it as it is now: the step settings of the nodes, the run profiles and the
+  reports. It is there for every workflow.
+- **As imported**: an imported project's own config files, kept as they are and only shown. The
+  tree starts at its `nextflow.config` and puts under each file the files it includes
+  (`includeConfig`), marked when a profile or a condition chooses them. Below it are its
+  profiles, the config files nothing includes, and those for nf-test. Click a file to read it.
+  Runs don't read these files. What N-WAVE could take from them is in the nodes (see
+  [Importing Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows#config-files)).
+
+The parameters the imported `nextflow.config` sets show their values on the chips, and
+`nextflow_schema.json` gives their descriptions. Those that no step reads are listed under the
+chips, folded. A value from the imported config is not one runs use. To use it, set it in a
+Parameters node.
+
+The course **Beside the flow** (Courses page, Basics) walks through it.
+
 ## Views: the editor and the graphs of the code
 
 The switch in the bottom bar (**Editor** | **Specification** | **Dependencies**) chooses what
