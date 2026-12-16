@@ -192,6 +192,27 @@ export const listAllRunDirs = (): Array<{ dir: string; workflowId?: string }> =>
   return [...dirs].map(([dir, workflowId]) => ({ dir, workflowId }));
 };
 
+/** The runs recorded in the same folder as `id` (it and the runs that resumed in it), with that folder; null when unknown. */
+export const findRunsInFolderOf = (
+  id: string
+): { dir: string; runs: Array<{ id: string; workflowId?: string }> } | null => {
+  const index = readIndex();
+  const run = index[id];
+  if (!run) return null;
+  return {
+    dir: run.dir,
+    runs: Object.entries(index)
+      .filter(([, other]) => other.dir === run.dir)
+      .map(([otherId, other]) => ({ id: otherId, ...(other.workflowId ? { workflowId: other.workflowId } : {}) })),
+  };
+};
+
+/** Takes runs out of the history. */
+export const forgetRuns = (ids: string[]): void => {
+  const gone = new Set(ids);
+  writeIndex(Object.entries(readIndex()).filter(([id]) => !gone.has(id)));
+};
+
 /** Whether a run that is still going uses `dir`. */
 export const isRunDirInUse = (dir: string, isLive: (id: string) => boolean): boolean =>
   Object.entries(readIndex()).some(([id, run]) => run.dir === dir && isLive(id));

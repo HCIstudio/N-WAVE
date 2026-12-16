@@ -2,6 +2,7 @@
 // Nextflow, streaming its output to the browser (and the run's log), and
 // recording how it ended.
 
+import { isDeletingRunDir } from "../runs/deleteRun";
 import { copyProjectFilesInto } from "../workflows/projectFiles";
 import fs from "node:fs";
 import path from "node:path";
@@ -98,13 +99,13 @@ export const uniqueOutputName = (outputDirectory: string, outputName: string): s
 
 /**
  * The run a resumed run continues: the workflow's last run with a cache,
- * unless a run is still going in its folder (two runs can't share one) or the
- * cache is being cleared.
+ * unless a run is still going in its folder (two runs can't share one), the
+ * cache is being cleared or the folder is being deleted.
  */
 const findRunToResume = (workflowId: string | undefined): { id: string; dir: string } | null => {
   if (!workflowId || isClearingWorkflowCache(workflowId)) return null;
   const run = findResumableRun(workflowId);
-  return run && !isRunDirInUse(run.dir, isRunLive) ? run : null;
+  return run && !isRunDirInUse(run.dir, isRunLive) && !isDeletingRunDir(run.dir) ? run : null;
 };
 
 /**
@@ -400,7 +401,6 @@ export const runNextflowWorkflow = async (
       },
       onExit: (exit) => {
         openGate();
-        unregisterRun(id);
         const ending = describeRunExit(exit, {
           limits,
           timeoutMs,
@@ -409,29 +409,38 @@ export const runNextflowWorkflow = async (
         console.log(`Execution ${id} ${ending.status}`);
         send(ending.output);
         if (ending.status === "succeeded") moveNextflowMetadata(dirs);
-        recordEnd(id, ending.status, ending.summary);
-        const finish = () => {
-          if (ending.status === "failed" && settings.cleanupOnFailure) {
-            send("N-WAVE: cleanup on failure is on, so the run's work directory is deleted; Resume can't reuse its steps.\n");
-            clearRunCache(dirs.main).catch((error: unknown) =>
-              console.warn(`Could not delete the work directory of run ${id}:`, error)
-            );
-          }
-          log.end();
-          res.end();
-        };
-        if (!monitor) {
-          finish();
-          return;
+        // A failed run's cache is deleted before the run counts as ended, so
+        // no page offers to resume from it and no run resumes into it meanwhile.
+        let cleanup: Promise<void> = Promise.resolve();
+        if (ending.status === "failed" && settings.cleanupOnFailure) {
+          send("N-WAVE: cleanup on failure is on, so the run's work directory is deleted; Resume can't reuse its steps.\n");
+          cleanup = clearRunCache(dirs.main).catch((error: unknown) =>
+            console.warn(`Could not delete the work directory of run ${id}:`, error)
+          );
         }
-        // The monitor stops after the run, keeping its logs in the run's folder.
-        monitor
-          .stop()
-          .then(
-            (summary) => send(describeMonitorSummary(summary)),
-            (error: unknown) => send(`N-WAVE: the I/O monitor didn't stop cleanly: ${getErrorMessage(error)}\n`)
-          )
-          .finally(finish);
+        void cleanup.then(() => {
+          unregisterRun(id);
+          recordEnd(id, ending.status, ending.summary);
+          // The run has ended: the page may edit the workflow again.
+          res.end();
+          if (!monitor) {
+            log.end();
+            return;
+          }
+          // The monitor stops after the run, keeping its logs in the run's
+          // folder; its summary goes into the run's log (the run panel asks
+          // for the monitor's numbers until it has stopped).
+          const note = (text: string) => {
+            if (!logFailed) log.write(text);
+          };
+          monitor
+            .stop()
+            .then(
+              (summary) => note(describeMonitorSummary(summary)),
+              (error: unknown) => note(`N-WAVE: the I/O monitor didn't stop cleanly: ${getErrorMessage(error)}\n`)
+            )
+            .finally(() => log.end());
+        });
       },
     });
     registerRun(id, run);

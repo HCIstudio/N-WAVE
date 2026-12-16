@@ -29,8 +29,12 @@ const getRunLog = vi.fn(
 );
 const listRunResults = vi.fn(async (_id: string) => []);
 const cancelRun = vi.fn(async (_id: string) => undefined);
+const describeRunDeletion = vi.fn(async (_id: string) => ({ runs: ["bee_0", "bee_1"], bytes: 3 * 1024 * 1024 }));
+const deleteRun = vi.fn(async (_id: string) => ({ runs: ["bee_0", "bee_1"], bytes: 3 * 1024 * 1024 }));
 vi.mock("../../../api/runs", () => ({
   cancelRun: (id: string) => cancelRun(id),
+  describeRunDeletion: (id: string) => describeRunDeletion(id),
+  deleteRun: (id: string) => deleteRun(id),
   listRuns: (id?: string, limit?: number) => listRuns(id, limit),
   getRunLog: (id: string) => getRunLog(id),
   listRunResults: (id: string) => listRunResults(id),
@@ -112,6 +116,56 @@ describe("RunHistory", () => {
     await flush();
     const shown = [...container.querySelectorAll("button")].find((button) => button.textContent === "Shown on the canvas");
     expect(shown?.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("deletes a run after saying what goes, and lists the runs again", async () => {
+    act(() => root.render(<RunHistory workflowId="wf1" />));
+    await flush();
+    act(() => (container.querySelectorAll('[aria-label="Earlier runs"] button')[1] as HTMLButtonElement).click());
+    await flush();
+    const button = (text: string) =>
+      [...document.querySelectorAll("button")].find((element) => element.textContent === text) as HTMLButtonElement;
+    act(() => button("Delete run").click());
+    await flush();
+    expect(describeRunDeletion).toHaveBeenCalledWith("bee_1");
+    const dialog = document.querySelector("dialog");
+    expect(dialog?.textContent).toContain("Delete this run?");
+    expect(dialog?.textContent).toContain("(3.0 MB)");
+    expect(dialog?.textContent).toContain("1 other run was recorded in the same folder");
+    expect(deleteRun).not.toHaveBeenCalled();
+    listRuns.mockResolvedValueOnce([runs[0]]);
+    const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Delete run") as HTMLButtonElement;
+    act(() => confirm.click());
+    await flush();
+    expect(deleteRun).toHaveBeenCalledWith("bee_1");
+    expect(container.querySelectorAll('[aria-label="Earlier runs"] button')).toHaveLength(1);
+    expect(container.textContent).toContain("Pick a run");
+  });
+
+  it("says why a run couldn't be deleted, and keeps it", async () => {
+    deleteRun.mockRejectedValueOnce(new Error("The run, or a run resumed in its folder, is still going. Stop it first."));
+    act(() => root.render(<RunHistory workflowId="wf1" />));
+    await flush();
+    act(() => (container.querySelectorAll('[aria-label="Earlier runs"] button')[0] as HTMLButtonElement).click());
+    await flush();
+    const button = (text: string, scope: ParentNode = document) =>
+      [...scope.querySelectorAll("button")].find((element) => element.textContent === text) as HTMLButtonElement;
+    act(() => button("Delete run").click());
+    await flush();
+    act(() => button("Delete run", document.querySelector("dialog") as ParentNode).click());
+    await flush();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("still going");
+    expect(container.querySelectorAll('[aria-label="Earlier runs"] button')).toHaveLength(2);
+  });
+
+  it("has no Delete run while the run goes on", async () => {
+    listRuns.mockResolvedValueOnce([{ ...runs[0], status: "running" }]);
+    act(() => root.render(<RunHistory workflowId="wf1" />));
+    await flush();
+    act(() => (container.querySelector('[aria-label="Earlier runs"] button') as HTMLButtonElement).click());
+    await flush();
+    expect(container.textContent).toContain("Stop run");
+    expect(container.textContent).not.toContain("Delete run");
   });
 
   it("has no Show on canvas without a canvas (the home page's list)", async () => {

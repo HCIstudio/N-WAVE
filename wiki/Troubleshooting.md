@@ -63,8 +63,9 @@ process an image that does. Also check the command for typos.
 
 ### No space left on device
 
-The disk the run writes to is full. Delete old runs from `results/`, clear workflows'
-run caches (*Execution Settings → Run cache*) and remove unused Docker images
+The disk the run writes to is full. Delete old runs (**History** → **Delete run**, see
+[Deleting a run](https://github.com/HCIstudio/N-WAVE/wiki/Running-Workflows#deleting-a-run)),
+clear workflows' run caches (*Execution Settings → Run cache*) and remove unused Docker images
 (`docker system prune`). On Docker Desktop, raise the disk size (*Settings → Resources*).
 
 ### URL can't be reached
