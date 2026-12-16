@@ -536,9 +536,21 @@ const settingValue = (literal: string): string | number | boolean => {
 const setValue = (values: Record<string, unknown>, expressions: Set<string>, name: string, argument: string) => {
   const value = settingValue(argument);
   values[name] = value;
-  if (typeof value === "string" && !argument.trim().startsWith('"') && !isLiteral(argument)) expressions.add(name);
-  else expressions.delete(name);
+  const code = !argument.trim().startsWith('"') ? !isLiteral(argument) : readsCode(argument);
+  if (typeof value === "string" && code) {
+    values[name] = argument.trim();
+    expressions.add(name);
+  } else expressions.delete(name);
 };
+
+/**
+ * A GString that reads more than parameters (`"${prefix}_x"`): code, kept as
+ * written. A setting writes only `${params.x}` back as code.
+ */
+const readsCode = (gstring: string): boolean =>
+  (gstring.trim().replace(/\\./g, "").match(/\$\{[^}]*\}|\$[A-Za-z_]\w*/g) ?? []).some(
+    (reference) => !/^\$\{params\.[A-Za-z_]\w*\}$/.test(reference),
+  );
 
 /** Names code can read without the workflow defining them. */
 const GLOBAL_NAMES = new Set([

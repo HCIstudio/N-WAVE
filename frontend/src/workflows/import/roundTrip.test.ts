@@ -119,6 +119,24 @@ describe("export of a step's true, false and number arguments", () => {
   });
 });
 
+describe("export of an nf-core step's text that reads a variable", () => {
+  const script = [
+    "include { BBMAP_BBSPLIT } from './modules/nf-core/bbmap/bbsplit/main'",
+    "workflow {",
+    "    def mode = params.mode",
+    "    reads = channel.of([[id: 'a'], file('a.fq')])",
+    '    BBMAP_BBSPLIT(reads, [], [], [[], []], "${mode}")',
+    "}",
+  ].join("\n");
+
+  it("writes the GString as written, not as the text '${mode}'", () => {
+    const imported = importNextflowScript(script, { catalog: catalog as unknown as NfCoreCatalogForImport });
+    registerDynamicNodeDefinitions(imported.definitions);
+    const exported = generate(imported.nodes, imported.edges, "wf");
+    expect(exported).toMatch(/BBMAP_BBSPLIT\([^\n]*, "\$\{mode\}"\)/);
+  });
+});
+
 describe("export of an imported if block", () => {
   it("writes a channel read inside the block before the block, wherever its step was moved", () => {
     const script = [
