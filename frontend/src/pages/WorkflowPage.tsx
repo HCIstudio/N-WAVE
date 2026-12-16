@@ -10,7 +10,8 @@ import BottomBar from "../components/canvas/BottomBar";
 import Canvas from "../components/canvas/Canvas";
 import DeleteDropZone from "../components/canvas/DeleteDropZone";
 import WorkflowCheckButton from "../components/canvas/WorkflowCheckButton";
-import { useFitWhole } from "../components/canvas/useFitWhole";
+import { useFitNodes, useFitWhole } from "../components/canvas/useFitWhole";
+import { useKeepWholeInView } from "../components/canvas/useKeepWholeInView";
 import {
   ConfirmDialog,
   ErrorBoundary,
@@ -129,8 +130,9 @@ const WorkflowPageContent: React.FC = () => {
     [showToast]
   );
   const { id: workflowId } = useParams<{ id: string }>();
-  const { screenToFlowPosition, getNodes, fitView, getZoom, getViewport, setViewport } = useReactFlow();
+  const { screenToFlowPosition, getNodes, getZoom, getViewport, setViewport } = useReactFlow();
   const fitWhole = useFitWhole();
+  const fitNodes = useFitNodes();
 
   const workflow = useWorkflowDocument({
     workflowId,
@@ -183,6 +185,8 @@ const WorkflowPageContent: React.FC = () => {
     updateNodeData,
     showToast,
   });
+  // The run panel opening over the canvas: the whole workflow stays in view, clear of it.
+  useKeepWholeInView(!run.panelMinimized, '[aria-label="Run panel"]');
   const { isRunning } = run;
   // A notification about a run opens the workflow with its run panel.
   const notifiedRun = new URLSearchParams(location.search).get("run");
@@ -360,9 +364,9 @@ const WorkflowPageContent: React.FC = () => {
       changeStepIn(group);
       const ids = nodes.filter((node) => groupOf(node) === group).map((node) => ({ id: node.id }));
       // Once its steps show (they were hidden while folded).
-      window.setTimeout(() => void fitView({ nodes: ids, duration: 300, maxZoom: 1.2 }), 50);
+      window.setTimeout(() => void fitNodes(ids, { duration: 300, maxZoom: 1.2 }), 50);
     },
-    [changeStepIn, nodes, fitView],
+    [changeStepIn, nodes, fitNodes],
   );
   const showNode = useCallback(
     (nodeId: string) => {
@@ -377,11 +381,11 @@ const WorkflowPageContent: React.FC = () => {
       setNodes((current) =>
         current.map((node) => ({ ...node, selected: node.id === nodeId }))
       );
-      const show = () => void fitView({ nodes: [{ id: nodeId }], duration: 300, maxZoom: 1.2 });
+      const show = () => void fitNodes([{ id: nodeId }], { duration: 300, maxZoom: 1.2 });
       if (target === stepIn && !reveal) show();
       else window.setTimeout(show, 50);
     },
-    [nodes, stepIn, groupsOn, channelCodeHidden, setChannelCodeHidden, changeStepIn, setNodes, fitView]
+    [nodes, stepIn, groupsOn, channelCodeHidden, setChannelCodeHidden, changeStepIn, setNodes, fitNodes]
   );
   // Find a step (#316): the chosen node (or group) outlined for a moment.
   const [findOpen, setFindOpen] = useState(false);
@@ -404,10 +408,10 @@ const WorkflowPageContent: React.FC = () => {
       const ids = folded
         ? [{ id: foldId(found.group) }]
         : nodes.filter((node) => groupOf(node) === found.group).map((node) => ({ id: node.id }));
-      window.setTimeout(() => void fitView({ nodes: ids, duration: 300, maxZoom: 1.2 }), 50);
+      window.setTimeout(() => void fitNodes(ids, { duration: 300, maxZoom: 1.2 }), 50);
       flash(folded ? foldId(found.group) : `frame:${found.group}`);
     },
-    [nodes, stepIn, groupsOn, changeStepIn, showNode, flash, fitView],
+    [nodes, stepIn, groupsOn, changeStepIn, showNode, flash, fitNodes],
   );
   const [showShortcuts, setShowShortcuts] = useState(false);
   // The node whose steps inside are open (a subworkflow or pipeline).
@@ -619,7 +623,7 @@ const WorkflowPageContent: React.FC = () => {
           y - margin >= topLeft.y &&
           x + size.width + margin <= bottomRight.x &&
           y + size.height + margin <= bottomRight.y;
-        if (!inView) void fitView({ maxZoom: getZoom(), duration: 300 });
+        if (!inView) void fitWhole({ maxZoom: getZoom(), duration: 300 });
       }, 50);
     },
     [
@@ -627,7 +631,7 @@ const WorkflowPageContent: React.FC = () => {
       readOnly,
       requestCopy,
       screenToFlowPosition,
-      fitView,
+      fitWhole,
       getZoom,
       getNodes,
       setNodes,
@@ -901,6 +905,7 @@ const WorkflowPageContent: React.FC = () => {
             <div
               role="toolbar"
               aria-label="Selected steps"
+              data-canvas-overlay
               className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-md border border-panel-border bg-panel-background px-3 py-1.5 text-sm text-text shadow-sm"
             >
               {grouping.selection.length} {grouping.selection.length === 1 ? "step" : "steps"} selected

@@ -388,6 +388,7 @@ const BottomBar: React.FC<BottomBarProps> = ({
 
       <div
         ref={barRef}
+        data-canvas-overlay
         // In the bottom row between the canvas controls and Runs, or one row up when it doesn't fit.
         className={`absolute max-w-[calc(100vw-2rem)] bg-background text-text rounded-lg border border-accent flex items-center justify-between p-1 space-x-2 shadow-lg z-10 ${
           placement.row === "bottom" ? "bottom-4 -translate-x-1/2" : "bottom-[4.25rem] right-4"

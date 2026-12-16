@@ -62,7 +62,11 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
 - **Fit view** (the first button at the bottom left) zooms to fit the whole workflow (where that
   shows the metro map, with room at its sides for the names at its edges, more on the right,
   where names run); the
-  buttons next to it zoom in and out. A workflow opens fitted.
+  buttons next to it zoom in and out. A workflow opens fitted. The fit keeps the steps clear of
+  what is drawn over the canvas (the minimap, the zoom buttons, the bars, the course card), as far
+  as the steps stay readable: a large workflow keeps the zoom it fits at. Going to a step or a
+  group does the same. When the run panel opens over steps of a workflow that is in view as a
+  whole, the canvas zooms out to show them above it, and never zooms in.
 - **Steps or map**: the bar at the top left of the canvas chooses how the workflow is drawn.
   **Auto** (the default) draws the steps and switches to the metro map when you zoom far out;
   **Steps** always draws the steps, however far out; **Map** always draws the metro map, however

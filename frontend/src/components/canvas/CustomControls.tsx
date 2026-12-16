@@ -28,6 +28,7 @@ const CustomControls: React.FC<{
   return (
     <div
       data-canvas-controls
+      data-canvas-overlay
       className="absolute bottom-4 left-4 flex flex-row gap-2 z-10"
     >
       <button

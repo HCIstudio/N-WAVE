@@ -77,6 +77,7 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
   return (
     <section
       aria-label="Course"
+      data-canvas-overlay
       aria-live="polite"
       className={clsx(
         // Docked where it covers nothing a step asks for: on the canvas, top left
