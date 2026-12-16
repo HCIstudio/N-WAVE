@@ -281,6 +281,7 @@ const ExecutionStatusPanel: React.FC<ExecutionStatusPanelProps> = ({
   const bar = (
     <section
       aria-label="Runs"
+      data-canvas-overlay
       // Under the node menu (z-10), which can reach down to it.
       className="fixed bottom-4 right-4 z-[9] flex items-center gap-1 rounded-lg border border-accent bg-background p-1 text-text shadow-lg"
     >
@@ -362,6 +363,7 @@ const ExecutionStatusPanel: React.FC<ExecutionStatusPanelProps> = ({
       {bar}
       <section
         aria-label="Run panel"
+        data-canvas-overlay
         // Unfolded above the Runs bar (and the bottom bar's line).
         className={`fixed right-4 z-50 flex flex-col overflow-hidden rounded-lg border border-gray-600 bg-[#fcfcfc] shadow-lg ${
           maximized

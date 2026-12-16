@@ -37,7 +37,7 @@ const Header: React.FC<HeaderProps> = ({
   }, []);
 
   return (
-    <header className="absolute top-4 right-4 z-10">
+    <header className="absolute top-4 right-4 z-10" data-canvas-overlay>
       <div className="relative" ref={dropdownRef}>
         <button
           type="button"

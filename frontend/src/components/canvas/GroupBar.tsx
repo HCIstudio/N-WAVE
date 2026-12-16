@@ -103,7 +103,7 @@ const GroupBar: React.FC<GroupBarProps> = ({
   const choice = view && <ViewChoice {...view} />;
   if (stepIn) {
     return (
-      <div className={BAR}>
+      <div className={BAR} data-canvas-overlay>
         {find}
         <nav aria-label="Breadcrumb" className="min-w-0">
           <ol className="flex items-center gap-1 text-text-light">
@@ -134,7 +134,7 @@ const GroupBar: React.FC<GroupBarProps> = ({
   }
   if (groups === 0 && !toggle && !find && !choice) return null;
   return (
-    <div role="toolbar" aria-label="Canvas" className={BAR}>
+    <div role="toolbar" aria-label="Canvas" className={BAR} data-canvas-overlay>
       {find}
       {toggle}
       {choice}
