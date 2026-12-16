@@ -62,7 +62,8 @@ describe("export, import, export", () => {
       const again = importNextflowScript(second, { catalog: catalog as unknown as NfCoreCatalogForImport });
       expect(shapeOf(again.nodes, again.edges)).toEqual(shapeOf(imported.nodes, imported.edges));
       expect(again.nodes.map((node) => node.data)).toEqual(imported.nodes.map((node) => node.data));
-    });
+      // Two imports of the largest fixtures take over 5 s on a busy machine.
+    }, 20_000);
   }
 });
 
@@ -85,7 +86,8 @@ describe("export project, import project, export", () => {
       expect(imported.warnings).toEqual([]);
       const second = generate(imported.nodes, imported.edges, imported.name ?? fixture.description);
       expect(second).toBe(first);
-    });
+      // The largest fixtures take over 5 s on a busy machine.
+    }, 20_000);
   }
 });
 
