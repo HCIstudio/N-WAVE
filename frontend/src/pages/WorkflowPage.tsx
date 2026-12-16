@@ -603,16 +603,24 @@ const WorkflowPageContent: React.FC = () => {
       setIsDirty(true);
       // It goes where there is room, which can be off screen (right of
       // everything): the canvas then fits the whole workflow, the new node
-      // with what it is to be connected to, never zooming in.
-      const topLeft = screenToFlowPosition({ x: 0, y: 0 });
-      const bottomRight = screenToFlowPosition({ x: window.innerWidth, y: window.innerHeight });
-      const { x, y } = newNode.position;
-      const size = { width: 220, height: 140 };
-      const inView =
-        x >= topLeft.x && y >= topLeft.y && x + size.width <= bottomRight.x && y + size.height <= bottomRight.y;
-      if (!inView) {
-        window.setTimeout(() => void fitView({ maxZoom: getZoom(), duration: 300 }), 50);
-      }
+      // with what it is to be connected to, never zooming in. In view means
+      // whole, with the size it is drawn at: a Branch is wider than a step,
+      // and its exits on the right side are what the user connects next.
+      window.setTimeout(() => {
+        const drawn = getNodes().find((node) => node.id === newNode.id)?.measured;
+        const size = { width: drawn?.width ?? 220, height: drawn?.height ?? 140 };
+        // Room for the handles, which stick out of the node's edge.
+        const margin = 16 / getZoom();
+        const topLeft = screenToFlowPosition({ x: 0, y: 0 });
+        const bottomRight = screenToFlowPosition({ x: window.innerWidth, y: window.innerHeight });
+        const { x, y } = newNode.position;
+        const inView =
+          x - margin >= topLeft.x &&
+          y - margin >= topLeft.y &&
+          x + size.width + margin <= bottomRight.x &&
+          y + size.height + margin <= bottomRight.y;
+        if (!inView) void fitView({ maxZoom: getZoom(), duration: 300 });
+      }, 50);
     },
     [
       blockedByRun,
