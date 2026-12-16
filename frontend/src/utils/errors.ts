@@ -15,10 +15,6 @@ const nonEmptyString = (value: unknown): string | undefined =>
 export const getErrorMessage = (error: unknown, fallback: string): string =>
   nonEmptyString(asRecord(error)?.message) ?? fallback;
 
-/** `error.name` (e.g. "AbortError" for DOMExceptions), if any. */
-export const getErrorName = (error: unknown): string | undefined =>
-  nonEmptyString(asRecord(error)?.name);
-
 /** HTTP status of an axios-style error (`error.response.status`). */
 export const getResponseStatus = (error: unknown): number | undefined => {
   const status = asRecord(asRecord(error)?.response)?.status;

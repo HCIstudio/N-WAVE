@@ -605,15 +605,6 @@ const readSwitch = (text: string): ConditionalChain | null => {
   return { conditions, bodies, elseBody, switchOn: subject };
 };
 
-/**
- * `if (condition) { … } else { … }`: its condition and the code of its arms;
- * null for anything else (no braces, `else if`, code after it).
- */
-export const readIfElse = (text: string): { condition: string; ifBody: string; elseBody: string | null } | null => {
-  const chain = readIfChain(text);
-  return chain && chain.conditions.length === 1 ? { condition: chain.conditions[0], ifBody: chain.bodies[0], elseBody: chain.elseBody } : null;
-};
-
 /** The parts of a pipe, `a | B | view` → a, B, view (not `||`, and only at the top level). */
 const pipeParts = (text: string): string[] | null => {
   const masked = maskSource(text);

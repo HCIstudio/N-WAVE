@@ -6,7 +6,7 @@ import type { StoredCustomNode } from "../../../registry/customNodes";
 import { useInstalledNfCoreNodes } from "../../../hooks/nfcore/useInstalledNfCoreNodes";
 import {
   migrateLegacyCustomNodes,
-  refreshCustomNodes,
+  reloadCustomNodes,
 } from "../../../api/customNodes";
 import CustomNodeModal from "./CustomNodeModal";
 import DynamicIcon from "../ui/DynamicIcon";
@@ -56,7 +56,7 @@ const ProcessDropdown: React.FC<ProcessDropdownProps> = ({
   useEffect(() => {
     refresh().finally(async () => {
       await migrateLegacyCustomNodes().catch(() => 0);
-      await refreshCustomNodes().catch(() => 0);
+      await reloadCustomNodes();
       setRegistryVersion((version) => version + 1);
     });
   }, [refresh]);
@@ -227,7 +227,7 @@ const ProcessDropdown: React.FC<ProcessDropdownProps> = ({
         isOpen={isLibraryOpen}
         onClose={() => setIsLibraryOpen(false)}
         onInstalled={() => {
-          refreshCustomNodes().finally(() => {
+          void reloadCustomNodes().then(() => {
             setRegistryVersion((version) => version + 1);
           });
         }}
@@ -246,7 +246,7 @@ const ProcessDropdown: React.FC<ProcessDropdownProps> = ({
         }}
         onSaved={(savedNode) => {
           onCustomNodeSaved?.(savedNode);
-          refreshCustomNodes().finally(() => {
+          void reloadCustomNodes().then(() => {
             setRegistryVersion((version) => version + 1);
           });
         }}
