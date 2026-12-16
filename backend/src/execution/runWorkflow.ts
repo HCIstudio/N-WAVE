@@ -2,6 +2,7 @@
 // Nextflow, streaming its output to the browser (and the run's log), and
 // recording how it ended.
 
+import { isDeletingRunDir } from "../runs/deleteRun";
 import { copyProjectFilesInto } from "../workflows/projectFiles";
 import fs from "node:fs";
 import path from "node:path";
@@ -98,13 +99,13 @@ export const uniqueOutputName = (outputDirectory: string, outputName: string): s
 
 /**
  * The run a resumed run continues: the workflow's last run with a cache,
- * unless a run is still going in its folder (two runs can't share one) or the
- * cache is being cleared.
+ * unless a run is still going in its folder (two runs can't share one), the
+ * cache is being cleared or the folder is being deleted.
  */
 const findRunToResume = (workflowId: string | undefined): { id: string; dir: string } | null => {
   if (!workflowId || isClearingWorkflowCache(workflowId)) return null;
   const run = findResumableRun(workflowId);
-  return run && !isRunDirInUse(run.dir, isRunLive) ? run : null;
+  return run && !isRunDirInUse(run.dir, isRunLive) && !isDeletingRunDir(run.dir) ? run : null;
 };
 
 /**

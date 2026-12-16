@@ -11,6 +11,8 @@ import {
   deleteWorkflowCache,
   getAllCaches,
   getIoMonitor,
+  deleteRunHandler,
+  getRunDeletion,
   getRunLog,
   getRunMonitor,
   getRunAccesses,
@@ -38,6 +40,8 @@ router.get("/cache", getWorkflowCache);
 router.delete("/cache", deleteWorkflowCache);
 router.get("/caches", getAllCaches);
 router.delete("/caches", deleteAllCaches);
+router.get("/runs/:id/deletion", getRunDeletion);
+router.delete("/runs/:id", deleteRunHandler);
 router.get("/runs/:id/log", getRunLog);
 router.get("/runs/:id/files", listRunResultFiles);
 // Path-style, so a served report's relative links (report_files/x.png) work.

@@ -31,7 +31,8 @@ how the run ended, instead of starting it again.
 - **History**: the workflow's earlier runs, each with its outcome, log, results, its report
   buttons and the same time, memory and bytes per step. **Show on canvas** puts a finished run
   on the canvas: the nodes show what they did in it, their **Results** tab its numbers, and the
-  **Performance** tab opens for it.
+  **Performance** tab opens for it. **Delete run** deletes a finished run's folder on the server
+  and takes it out of the history (see [Deleting a run](#deleting-a-run)).
 
 On the canvas, each node shows **Running**, **Results ready**, **Failed** or **Reused from
 cache**. Double-click a node and open **Results** to see the files its tasks produced, with a
@@ -136,6 +137,23 @@ Each run has a folder in the output directory, named by the naming pattern, for 
 
 The run panel's **Results** and each node's **Results** tab open these files in the browser.
 A resumed run continues in the folder of the run it resumes.
+
+## Deleting a run
+
+With the Docker setup the run folders belong to the backend's user (root), so they can't be
+deleted from the computer by a normal user. Delete them in N-WAVE instead: in **History** (the
+run panel's, or the home page's **Runs**), pick a finished run and click **Delete run**. N-WAVE
+says how much space the folder takes and asks first. The whole folder goes (results, log, input
+files and the run cache), and the run leaves the history.
+
+- A resumed run shares its folder with the run it resumed, so all runs recorded in that folder
+  go together. The dialog says how many.
+- A run that is still going can't be deleted: stop it first.
+- To keep the results but free the space the cache takes, use **Run cache** instead (above).
+- N-WAVE deletes only run folders it made itself: a folder with `workflow/` and `nextflow/` that
+  doesn't hold N-WAVE's own data.
+- The [browser demo](https://hcistudio.github.io/N-WAVE/) has no **Delete run**: its runs are
+  recordings.
 
 ## See also
 
