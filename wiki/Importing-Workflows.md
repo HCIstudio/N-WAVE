@@ -11,6 +11,14 @@ For a project, N-WAVE reads `main.nf` (or, without one, the top-most script with
 `workflow { … }` block), the scripts its includes point to, `nextflow.config` and the files in
 `inputs/`.
 
+The project's other files are kept with the workflow as they are: `lib/` (Groovy classes such
+as `WorkflowMain`), `bin/` (scripts the processes call), `assets/` (schemas, MultiQC
+configuration), module templates, `nextflow_schema.json` and the rest. Each run gets them next
+to its script, where the code finds them (`projectDir`), and **Download project** writes them
+back. Hidden files and folders (`.git`, `.github`, …) and Nextflow's `work/` folder are left
+out. So are files larger than 50 MB, or past 512 MB for the whole project; the import notes
+name them. Deleting the workflow deletes its files, and **Duplicate** copies them.
+
 ## What becomes what
 
 | In the code | On the canvas |

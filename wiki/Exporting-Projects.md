@@ -20,6 +20,7 @@ choices; they work in the [browser demo](https://hcistudio.github.io/N-WAVE/) to
 ├─ modules/nf-core/       # the nf-core modules it uses, at N-WAVE's pinned version
 ├─ subworkflows/nf-core/  # the nf-core subworkflows it uses, if any
 ├─ inputs/                # the uploaded files and samplesheets
+├─ lib/, bin/, assets/, … # an imported project's other files, as they were
 └─ README.md              # how to run it, and which inputs it expects
 ```
 
@@ -34,6 +35,9 @@ nextflow run main.nf -profile docker
   a run.
 - Input files N-WAVE couldn't include (too large to keep, or not uploaded) are listed in the
   README as **not included**: put them in `inputs/` before running.
+- A workflow imported from a project gets its other files back (`lib/`, `bin/`, `assets/`,
+  …), with the `bin/` scripts executable. Where N-WAVE writes a file of its own (`main.nf`,
+  `nextflow.config`, `README.md`), its file takes the place of the project's.
 - Parameters from a Parameters node can be changed on the command line, for example
   `--fasta genome.fa`.
 - The workflow's [run profiles](https://github.com/HCIstudio/N-WAVE/wiki/Run-Profiles) can be

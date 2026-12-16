@@ -11,6 +11,7 @@ import {
   toWorkflowDescriptor,
 } from "../workflows";
 import { toWorkflowListEntry, WORKFLOW_LIST_PROJECTION } from "../workflows/listEntry";
+import { copyProjectFiles, removeProjectFiles } from "../workflows/projectFiles";
 import { atRevision, revisionOf, withNextRevision } from "../workflows/revisions";
 
 /** 500, with what went wrong while `doing` it. */
@@ -138,6 +139,8 @@ export const deleteWorkflow = async (req: Request, res: Response): Promise<void>
       res.status(404).json({ message: "Workflow not found for deletion" });
       return;
     }
+    // Its project's files (lib/, bin/, assets/, … of an import) go with it.
+    removeProjectFiles(workflowId);
     res.status(200).json({ message: "Workflow deleted successfully" });
   } catch (error: unknown) {
     serverError(res, "deleting workflow", error, `Error deleting workflow ${idParam(req)}:`);
@@ -187,7 +190,10 @@ export const duplicateWorkflow = async (req: Request, res: Response): Promise<vo
         sourceKey: workflow.sourceKey ?? String(workflow._id),
       });
     }
-    res.status(201).json(toWorkflowDescriptor(await copy.save()));
+    const saved = await copy.save();
+    // The copy gets the project's files too.
+    if (!builtinWorkflow) copyProjectFiles(String(id), String(saved._id));
+    res.status(201).json(toWorkflowDescriptor(saved));
   } catch (error: unknown) {
     serverError(res, "duplicating workflow", error, `Error duplicating workflow ${idParam(req)}:`);
   }
