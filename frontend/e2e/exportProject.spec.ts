@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import type { Download, Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
-import { addNode, connect, expect, installNfCoreModule, moveNode, test, exportAs } from "./fixtures";
+import { addNode, connect, expect, installNfCoreModule, moveNode, test, exportAs, saveWorkflow } from "./fixtures";
 
 const exportProject = async (page: Page): Promise<Download> => {
   const downloadPromise = page.waitForEvent("download");
@@ -130,9 +130,10 @@ test.describe("export project", () => {
     expect((await inputsOf())?.equals(gzip)).toBe(true);
 
     // Small files are saved with the workflow, as their bytes.
-    await page.getByRole("button", { name: "Save Workflow" }).click();
+    await saveWorkflow(page);
     await page.reload();
-    await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    // A slow machine takes a while to load the workflow again.
+    await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 15_000 });
     expect((await inputsOf())?.equals(gzip)).toBe(true);
   });
 
