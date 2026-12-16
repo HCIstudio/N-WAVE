@@ -38,6 +38,26 @@ Runs get at most what Docker gives them. On Docker Desktop, open *Settings → R
 give Docker enough memory: 8 GB for the examples, much more for real genomes. See
 [Running workflows: resources](https://github.com/HCIstudio/N-WAVE/wiki/Running-Workflows#resources-and-time-limits).
 
+### Backend settings
+
+The backend's settings, such as `NWAVE_MAX_MEMORY`, `NWAVE_FEATURES` or `NWAVE_BIOFLOW` (all
+in the README's [backend environment variables](https://github.com/HCIstudio/N-WAVE#backend-environment-variables)),
+are read from the shell or from a `.env` file next to `latest.yml`. They are kept when you
+download a new `latest.yml`:
+
+```bash
+NWAVE_MAX_MEMORY="12 GB" docker compose -f latest.yml up -d
+```
+
+or, in `.env`:
+
+```
+NWAVE_MAX_MEMORY=12 GB
+NWAVE_FEATURES=ioMonitor=on
+```
+
+A changed setting takes effect at the next `docker compose -f latest.yml up -d`.
+
 ## Who can reach N-WAVE
 
 Only this computer: the ports are bound to `127.0.0.1`. N-WAVE has no login, and it starts
