@@ -766,6 +766,25 @@ const WorkflowPageContent: React.FC = () => {
     );
   }
 
+  // A double-click, or Enter on the step that has the focus: its panel (a folded group: its steps).
+  const openNode = (node: Node) => {
+    if (node.type === "groupFrame" || node.className?.includes(CONTEXT_CLASS)) return;
+    if (node.type === "groupFold") {
+      stepIntoGroup((node.data as { group: string }).group);
+      return;
+    }
+    panels.open(node.id);
+    const component = (node.data as NodeData).nwaveNfCoreModuleId;
+    if (
+      typeof component === "string" &&
+      missingNfCoreComponents.includes(component) &&
+      askedForStep.current !== workflowId
+    ) {
+      askedForStep.current = workflowId;
+      setInstallNeed({ kind: "step", label: nodeLabels[node.id] ?? component, component });
+    }
+  };
+
   return (
     <RunTasksContext.Provider value={runTasks}>
       <NestedViewContext.Provider value={openNested}>
@@ -819,23 +838,8 @@ const WorkflowPageContent: React.FC = () => {
               onNodeDragStart={deletion.onNodeDragStart}
               onNodeDrag={deletion.onNodeDrag}
               onNodeDragStop={deletion.onNodeDragStop}
-              onNodeDoubleClick={(_, node) => {
-                if (node.type === "groupFrame" || node.className?.includes(CONTEXT_CLASS)) return;
-                if (node.type === "groupFold") {
-                  stepIntoGroup((node.data as { group: string }).group);
-                  return;
-                }
-                panels.open(node.id);
-                const component = (node.data as NodeData).nwaveNfCoreModuleId;
-                if (
-                  typeof component === "string" &&
-                  missingNfCoreComponents.includes(component) &&
-                  askedForStep.current !== workflowId
-                ) {
-                  askedForStep.current = workflowId;
-                  setInstallNeed({ kind: "step", label: nodeLabels[node.id] ?? component, component });
-                }
-              }}
+              onNodeDoubleClick={(_, node) => openNode(node)}
+              onNodeOpen={openNode}
               isValidConnection={isValidConnection}
               onConnectStart={onConnectStart}
               onConnectEnd={onConnectEnd}

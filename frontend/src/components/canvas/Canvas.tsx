@@ -72,6 +72,8 @@ interface CanvasProps {
   onConnect: OnConnect;
   isValidConnection: IsValidConnection;
   onNodeDoubleClick: (event: React.MouseEvent, node: Node) => void;
+  /** Enter on the node that has the focus: opens it, as a double-click does. */
+  onNodeOpen?: (node: Node) => void;
   onNodeDragStart: OnNodeDrag;
   onNodeDrag: OnNodeDrag;
   onNodeDragStop: OnNodeDrag;
@@ -168,6 +170,7 @@ const Canvas: FC<CanvasProps> = ({
   onConnect,
   isValidConnection,
   onNodeDoubleClick,
+  onNodeOpen,
   onNodeDragStart,
   onNodeDrag,
   onNodeDragStop,
@@ -210,6 +213,13 @@ const Canvas: FC<CanvasProps> = ({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodeDoubleClick={onNodeDoubleClick}
+        onKeyDown={(event) => {
+          // On the node itself (reached with Tab), not in a field inside it.
+          const target = event.target as HTMLElement;
+          if (event.key !== "Enter" || !onNodeOpen || !target.classList.contains("react-flow__node")) return;
+          const node = nodes.find((candidate) => candidate.id === target.dataset.id);
+          if (node) onNodeOpen(node);
+        }}
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
