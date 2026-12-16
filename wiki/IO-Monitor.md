@@ -47,7 +47,9 @@ deleted. Clearing the run cache keeps them:
 | `monitor.json` | What N-WAVE recorded about the monitor: whether it ran, on which kernel, how many accesses, and the check for lost events. |
 
 The run's log says when the monitor starts and what it recorded. The **Performance** tab says it
-too.
+too. The monitor takes a few seconds to stop after the run ends; the workflow can be edited
+meanwhile. What it recorded is then added to the run's saved log (**History**), and the
+**Performance** tab shows it as soon as it is there.
 
 ### Lost events
 
