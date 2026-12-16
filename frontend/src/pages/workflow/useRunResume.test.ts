@@ -58,6 +58,26 @@ describe("useRunResume", () => {
     expect(result.current.resume).toBe(false);
   });
 
+  it("keeps the user's choice when the defaults arrive after it, until the next run", async () => {
+    api.listRuns.mockResolvedValue([{ id: "r1", status: "failed" }]);
+    const { result, rerender } = renderHook((props: { mode: "after-failure" | "always"; isRunning: boolean }) =>
+      useRunResume({ workflowId: "wf1", enabled: true, ...props }),
+      { initialProps: { mode: "after-failure", isRunning: false } },
+    );
+    await waitFor(() => expect(result.current.resume).toBe(true));
+    act(() => result.current.setResume(false));
+    // The Settings defaults load later: Resume is asked for again.
+    rerender({ mode: "always", isRunning: false });
+    await waitFor(() => expect(api.listRuns).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(result.current.resume).toBe(false);
+
+    // A run ends: the default again.
+    rerender({ mode: "always", isRunning: true });
+    rerender({ mode: "always", isRunning: false });
+    await waitFor(() => expect(result.current.resume).toBe(true));
+  });
+
   it("starts with Resume off after a successful run", async () => {
     api.listRuns.mockResolvedValue([{ id: "r1", status: "succeeded" }]);
     const { result } = renderHook(() =>
