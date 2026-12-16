@@ -10,6 +10,7 @@ import { preparePipelineRun, prepareScriptRun } from "./prepareRun";
 import { getLiveRun, isRunLive } from "./runRegistry";
 import { startRun } from "./runner";
 import { runNextflowWorkflow } from "./runWorkflow";
+import { startIoMonitor } from "../monitor/ioMonitor";
 
 vi.mock("./prepareRun", () => ({
   preparePipelineRun: vi.fn(),
@@ -19,6 +20,10 @@ vi.mock("./nextflowLauncher", () => ({
   buildNextflowLaunch: vi.fn(async () => ({ command: "true" })),
 }));
 vi.mock("./runner", () => ({ startRun: vi.fn() }));
+vi.mock("../monitor/ioMonitor", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../monitor/ioMonitor")>()),
+  startIoMonitor: vi.fn(),
+}));
 vi.mock("../pipelines/nextflowRequirement", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../pipelines/nextflowRequirement")>()),
   getPipelineNextflowRequirement: vi.fn(async () => null),
@@ -281,6 +286,49 @@ describe("runNextflowWorkflow setup", () => {
     expect(res.output).toContain("cleanup on failure is on");
     await vi.waitFor(() => expect(fs.existsSync(path.join(root, "same", "nextflow", "work"))).toBe(false));
     expect(fs.existsSync(path.join(root, "same", ".nextflow"))).toBe(false);
+  });
+
+  it("counts a failed run as ended only once its cache is deleted", async () => {
+    vi.mocked(prepareScriptRun).mockResolvedValue({ hasNfCoreModules: false, useProcessDocker: false });
+    vi.mocked(startRun).mockImplementationOnce(({ onExit }) => {
+      fs.mkdirSync(path.join(root, "same", "nextflow", "work", "ab"), { recursive: true });
+      setTimeout(() => onExit({ code: 1, signal: null, stopReason: null, outputTail: "" }), 5);
+      return { stop: () => {} };
+    });
+    const res = fakeResponse();
+    // What the page and the history see when the stream ends.
+    let atEnd: { work: boolean; status?: string; live: boolean } | null = null;
+    res.end = vi.fn(() => {
+      const recorded = listRuns()[0];
+      atEnd = { work: fs.existsSync(path.join(root, "same", "nextflow", "work")), status: recorded?.status, live: isRunLive(recorded?.id ?? "") };
+    });
+    await run("h", res, { settings: { cleanupOnFailure: true } });
+    await vi.waitFor(() => expect(res.end).toHaveBeenCalled());
+    expect(atEnd).toEqual({ work: false, status: "failed", live: false });
+  });
+
+  it("ends the stream when Nextflow ends, before the I/O monitor has stopped", async () => {
+    vi.stubEnv("NWAVE_FEATURES", "ioMonitor=on");
+    let stopped: (summary: { status: "recorded" }) => void = () => {};
+    vi.mocked(startIoMonitor).mockResolvedValueOnce({
+      kernel: "test",
+      stop: () => new Promise((resolve) => (stopped = resolve as typeof stopped)),
+    } as never);
+    vi.mocked(prepareScriptRun).mockResolvedValue({ hasNfCoreModules: false, useProcessDocker: false });
+    vi.mocked(startRun).mockImplementationOnce(({ onExit }) => {
+      setTimeout(() => onExit({ code: 0, signal: null, stopReason: null, outputTail: "" }), 5);
+      return { stop: () => {} };
+    });
+    const res = await run("i");
+    await vi.waitFor(() => expect(res.end).toHaveBeenCalled());
+    const runId = listRuns()[0]?.id ?? "";
+    expect(listRuns()[0]?.status).toBe("succeeded");
+    expect(isRunLive(runId)).toBe(false);
+    // The monitor's summary goes into the run's log, not the closed stream.
+    stopped({ status: "recorded" });
+    const logFile = path.join(root, "same", RUN_LOG_FILE);
+    await vi.waitFor(() => expect(fs.readFileSync(logFile, "utf8")).toContain("I/O monitor"));
+    expect(res.output).not.toContain("I/O monitor");
   });
 
   it("keeps a failed run's cache, and Nextflow's own error strategy, by default", async () => {
