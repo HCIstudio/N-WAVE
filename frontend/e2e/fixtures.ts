@@ -37,6 +37,19 @@ export const canvasSettled = async (page: Page): Promise<void> => {
     .toBe(true);
 };
 
+/**
+ * Click "Save Workflow" and wait until the save is done: the button is then
+ * disabled and shows no spinner (while saving it is disabled and spins). A
+ * reload right after the click can come before the save has been stored.
+ */
+export const saveWorkflow = async (page: Page): Promise<void> => {
+  const button = page.getByRole("button", { name: "Save Workflow" });
+  await button.click();
+  await expect
+    .poll(async () => (await button.isDisabled()) && (await button.locator(".animate-spin").count()) === 0)
+    .toBe(true);
+};
+
 /** Click "Fit view" and wait for the canvas to get there. */
 export const fitView = async (page: Page): Promise<void> => {
   await page.getByRole("button", { name: "Fit view" }).click();
