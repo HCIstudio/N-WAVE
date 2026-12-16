@@ -37,6 +37,26 @@ describe("WorkflowPreview", () => {
     expect(Number(output.getAttribute("rx"))).toBeGreaterThan(12);
   });
 
+  it("keeps outlined nodes a valid size in a very wide workflow", () => {
+    // As wide as an imported nf-core pipeline: the outline thickens with the width.
+    const { container } = render(
+      <WorkflowPreview
+        nodes={[
+          node("tool", "process", { processType: "my_tool" }),
+          node("out", "outputDisplay", {}, 40_000),
+          node("branch", "branch", {}, 20_000),
+        ]}
+        edges={[]}
+      />,
+    );
+    const rects = [...container.querySelectorAll("rect")];
+    expect(rects.length).toBeGreaterThan(0);
+    for (const rect of rects) {
+      expect(Number(rect.getAttribute("width"))).toBeGreaterThan(0);
+      expect(Number(rect.getAttribute("height"))).toBeGreaterThan(0);
+    }
+  });
+
   it("draws a dashed line from a Branch to each step in its arms, in the arm's color", () => {
     const branch = node("b", "branch", { conditions: ["params.trim"] });
     const star = node("s", "process", { branch: { id: "b", arm: "if" } }, 300);
