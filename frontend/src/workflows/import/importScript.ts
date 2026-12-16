@@ -20,6 +20,7 @@
 // Positions come from the `// N-WAVE layout:` line when there is one,
 // otherwise the steps are laid out left to right by dependency.
 
+import { processInterface, workflowInterface } from "../../project/projectComponents";
 import { FILE_INPUT_OUTPUT } from "../../utils/inputFiles";
 import { armOf } from "../../branches/branches";
 import type { Edge, Node } from "@xyflow/react";
@@ -798,6 +799,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
 
   /** Settings of the config that are expressions, which the nodes can't hold (see applyNfCoreConfig). */
   const settingsLeft = { count: 0 };
+  /** nf-core steps the project has its own copy of: whether it fits them is decided once their edges are known. */
+  const projectCopies = new Map<string, ProjectCopy & { name: string }>();
   const { files, inputs, scriptPath, inputFilesFor, rootPath, readLocalInclude, functionsCalled } = createProjectReader(options);
   /** Which file each included named workflow comes from. */
   const workflowFiles = new Map<string, string>();
@@ -1271,6 +1274,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       const data: Partial<NodeData> = JSON.parse(JSON.stringify(definition.defaults ?? {}));
       node = addNode(key, definition.type, data, name);
       settingsLeft.count += applyNfCoreConfig(node, name, settingsFor, written.callPaths.get(name) ?? [name], (param) => params.has(param));
+      const copy = projectCopyOf(include.path, files);
+      if (copy) projectCopies.set(node.id, { ...copy, name });
     } else {
       return false;
     }
@@ -2105,6 +2110,38 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     );
   }
 
+  // A step runs the project's own copy when it takes the same inputs and has every output the workflow
+  // reads (a newer catalog version may name its outputs otherwise); else the catalog's version.
+  const catalogInstead: string[] = [];
+  const fitting = new Map<string, boolean>();
+  const catalogDirs = new Set<string>();
+  for (const [id, copy] of projectCopies) {
+    const read = edges.filter((edge) => edge.source === id).map((edge) => edge.sourceHandle ?? "");
+    const fits = copy.inputsMatch && copy.emits !== null && read.every((handle) => (copy.emits as string[]).includes(handle));
+    fitting.set(id, fits);
+    if (!fits) for (const dir of copy.catalogDirs) catalogDirs.add(dir);
+  }
+  for (const node of nodes) {
+    const copy = projectCopies.get(node.id);
+    if (!copy) continue;
+    // A folder another step needs from the catalog is the catalog's for every step that uses it.
+    const fits = fitting.get(node.id) === true && !catalogDirs.has(copy.catalogDirs[0]);
+    // A file with no process (or workflow) in it is no version of the component: the catalog's, without a word.
+    const readable = copy.emits !== null;
+    node.data = {
+      ...node.data,
+      nfcoreCopy: fits ? "project" : "catalog",
+      nfcoreCopyDir: copy.catalogDirs[0],
+      ...(fitting.get(node.id) ? {} : { nfcoreCatalogDirs: copy.catalogDirs }),
+    };
+    if (!fits && readable) catalogInstead.push(copy.name);
+  }
+  if (catalogInstead.length > 0) {
+    const names = catalogInstead;
+    warnings.push(
+      `${names.length === 1 ? "The nf-core step" : `${names.length} nf-core steps`} ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""} ${names.length === 1 ? "runs" : "run"} N-WAVE's catalog version, not the project's own: the project's copy takes other inputs or lacks an output the workflow reads. The others run the project's own copies, the versions it pins.`,
+    );
+  }
   if (settingsLeft.count > 0) {
     warnings.push(
       `${settingsLeft.count === 1 ? "A step setting" : `${settingsLeft.count} step settings`} of the project's config (ext.args, resources, …) ${settingsLeft.count === 1 ? "is an expression" : "are expressions"} N-WAVE doesn't take into the nodes: runs and the export leave ${settingsLeft.count === 1 ? "it" : "them"} out. The Project panel shows the config as imported.`,
@@ -2148,6 +2185,50 @@ const catalogGroups = (moduleId: string): NfCoreModuleInputGroup[] | null =>
     ?.inputGroups ?? null);
 
 /** Settings N-WAVE writes into the config for an nf-core step (ext.args, prefix, publishing, resources). */
+/** A project's own copy of an nf-core component a step is made from. */
+interface ProjectCopy {
+  /** It takes as many inputs as the catalog's version, which the step is made from. */
+  inputsMatch: boolean;
+  /** Its outputs' names (null if they can't be read). */
+  emits: string[] | null;
+  /** The folders the catalog's version needs, if the step runs it instead: its own, and for a subworkflow those of its components. */
+  catalogDirs: string[];
+}
+
+/** The project's own copy of the nf-core component a step includes, or null when it has none. */
+const projectCopyOf = (includePath: string, files: Record<string, string>): ProjectCopy | null => {
+  const subworkflow = includePath.match(/(?:^|\/)subworkflows\/nf-core\/(.+?)(?:\/main(?:\.nf)?)?$/)?.[1];
+  if (subworkflow) {
+    const dir = `subworkflows/nf-core/${subworkflow}`;
+    const text = files[`${dir}/main.nf`];
+    const entry = subworkflows.find((candidate) => candidate.id === `nf-core/subworkflows/${subworkflow}`);
+    if (text === undefined || !entry) return null;
+    const own = workflowInterface(text);
+    return {
+      inputsMatch: own !== null && own.takes.length === entry.takes.length,
+      emits: own?.emits ?? null,
+      catalogDirs: [
+        dir,
+        ...entry.components.modules.map((module) => `modules/nf-core/${module}`),
+        ...entry.components.subworkflows.map((nested) => `subworkflows/nf-core/${nested}`),
+      ],
+    };
+  }
+  const module = includePath.match(/(?:^|\/)modules\/nf-core\/(.+?)(?:\/main(?:\.nf)?)?$/)?.[1];
+  const entry = module ? modules.find((candidate) => candidate.modulePath === module) : undefined;
+  if (!entry) return null;
+  const dir = `modules/nf-core/${entry.modulePath}`;
+  const text = files[`${dir}/main.nf`];
+  if (text === undefined) return null;
+  const declarations = (entry as { inputDeclarations?: string[] }).inputDeclarations;
+  const own = processInterface(text);
+  return {
+    inputsMatch: own !== null && (declarations === undefined || own.inputs === declarations.length),
+    emits: own?.emits ?? null,
+    catalogDirs: [dir],
+  };
+};
+
 /** Whether a `withName:` selector picks a step, as Nextflow matches it: its name, or the calls that lead to it. */
 const selectorMatches = (selector: string, names: string[]): boolean => {
   let pattern: RegExp;

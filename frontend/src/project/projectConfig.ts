@@ -212,3 +212,200 @@ export const schemaParameters = (json: string): Map<string, SchemaParameter> => 
 
 /** A config file for nf-test (`nf-test.config`, `tests/…`), not for a run. */
 export const isTestConfig = (path: string) => path === "nf-test.config" || /(^|\/)tests\//.test(path);
+
+/** The statements at the top of a config text (or a block's body), each with its head. */
+const statementsOf = (text: string): Array<{ text: string; head: string }> => {
+  const masked = maskSource(text);
+  const statements: Array<{ text: string; head: string }> = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index <= masked.length; index += 1) {
+    const char = masked[index];
+    if (char === "{" || char === "[" || char === "(") depth += 1;
+    else if (char === "}" || char === "]" || char === ")") depth -= 1;
+    if ((index === masked.length || char === "\n" || char === ";") && depth <= 0) {
+      const piece = text.slice(start, index);
+      const head = maskSource(piece).trim();
+      if (head && !head.startsWith("//")) statements.push({ text: piece.trim(), head });
+      start = index + 1;
+      depth = 0;
+    }
+  }
+  return statements;
+};
+
+const blockBody = (text: string) => text.slice(text.indexOf("{") + 1, text.lastIndexOf("}"));
+
+/** Process settings N-WAVE sets itself (its run limits, its error strategy), and those of named steps. */
+const NOT_CARRIED_IN_PROCESS = /^(withName\s*:|errorStrategy\b|executor\b|queue\b|publishDir\b|ext\.)/;
+
+/**
+ * The part of a project's config N-WAVE's runs and export carry over, as text:
+ * the plugins (with their pinned versions), nf-schema's `validation`, the
+ * environment, the shell, and the process defaults and resources by label
+ * (`withLabel:`). Not the named steps' settings: those are in the nodes, and
+ * the pipeline's call paths don't exist once its steps are in one workflow.
+ * Not what N-WAVE sets itself: the error strategy, the executor, where steps
+ * publish. A run's own limits come after it, so they win.
+ */
+export const carriedConfig = (resolved: string): string => carriedConfigParts(resolved).text;
+
+/**
+ * The carried config, and what of it is left out because it calls a function
+ * the config defines itself (`def check_max(…)`): runs don't read the
+ * project's config, so the function isn't there.
+ */
+export const carriedConfigParts = (resolved: string): { text: string; leftOut: string[] } => {
+  const functions = [...maskSource(resolved).matchAll(/(?:^|\n)\s*def\s+(?:\w+\s+)?(\w+)\s*\(/g)].map((match) => match[1]);
+  const callsOwn = functions.length > 0 ? new RegExp(`\\b(${functions.join("|")})\\s*\\(`) : null;
+  const usable = (text: string) => !callsOwn?.test(maskSource(text));
+  const leftOut: string[] = [];
+  const keep = (text: string, name: string) => {
+    if (usable(text)) return true;
+    leftOut.push(name);
+    return false;
+  };
+  const out: string[] = [];
+  for (const statement of statementsOf(resolved)) {
+    const head = statement.head;
+    const scope = head.match(/^([\w.]+)/)?.[1] ?? "";
+    if (/^(plugins|env|validation)\s*\{/.test(head) || /^(process\.shell|nextflow\.enable\.configProcessNamesValidation|env\.\w+)\s*=/.test(head)) {
+      if (keep(statement.text, scope)) out.push(statement.text);
+    } else if (/^process\s*\{/.test(head)) {
+      const kept: string[] = [];
+      for (const inner of statementsOf(blockBody(statement.text))) {
+        if (NOT_CARRIED_IN_PROCESS.test(inner.head)) continue;
+        const selector = inner.head.match(/^(withLabel\s*:\s*['"]?[\w|.*-]+['"]?)\s*\{/)?.[1];
+        if (!selector) {
+          if (keep(inner.text, `process.${inner.head.match(/^[\w.]+/)?.[0] ?? ""}`)) kept.push(inner.text);
+          continue;
+        }
+        const settings = statementsOf(blockBody(inner.text)).filter((setting) =>
+          keep(setting.text, `${selector.replace(/\s+/g, "")} ${setting.head.match(/^[\w.]+/)?.[0] ?? ""}`),
+        );
+        if (settings.length > 0) kept.push(`${selector} {\n${settings.map((setting) => `        ${setting.text}`).join("\n")}\n    }`);
+      }
+      if (kept.length > 0) out.push(`process {\n${kept.map((inner) => `    ${inner}`).join("\n")}\n}`);
+    }
+  }
+  return { text: out.join("\n\n"), leftOut };
+};
+
+/** The Nextflow version a project's manifest asks for at least (`nextflowVersion = '!>=25.04.0'`), or null. */
+export const requiredNextflowVersion = (resolved: string): string | null => {
+  for (const statement of statementsOf(resolved)) {
+    const inBlock = /^manifest\s*\{/.test(statement.head)
+      ? statementsOf(blockBody(statement.text)).find((inner) => /^nextflowVersion\s*=/.test(inner.head))?.text
+      : /^manifest\.nextflowVersion\s*=/.test(statement.head)
+        ? statement.text
+        : undefined;
+    const version = inBlock?.match(/>=\s*(\d+\.\d+\.\d+)/)?.[1];
+    if (version) return version;
+  }
+  return null;
+};
+
+/** A value as a Parameters node holds it, or null: an expression that can't be worked out here. */
+export type PlainValue = { type: "text" | "number" | "boolean"; value: string } | null;
+
+/**
+ * A config value worked out: a string, a number, true or false, or strings
+ * and other parameters joined with `+` (`params.base + 'samplesheet.csv'`).
+ * `lookup` gives another parameter's value as written.
+ */
+export const plainValue = (written: string, lookup: (name: string) => string | undefined, depth = 0): PlainValue => {
+  const text = written.trim();
+  if (depth > 8 || text === "" || text === "null") return null;
+  if (/^(true|false)$/.test(text)) return { type: "boolean", value: text };
+  if (/^-?\d+(\.\d+)?$/.test(text)) return { type: "number", value: text };
+  const parts: string[] = [];
+  for (const piece of text.split(/\s+\+\s+/)) {
+    const single = piece.match(/^'((?:[^'\\]|\\.)*)'$/);
+    const double = piece.match(/^"((?:[^"\\$]|\\.)*)"$/);
+    const param = piece.match(/^params\.([A-Za-z_]\w*)$/);
+    if (single) parts.push(single[1].replace(/\\(.)/g, "$1"));
+    else if (double) parts.push(double[1].replace(/\\(.)/g, "$1"));
+    else if (param) {
+      const other = lookup(param[1]);
+      const value = other === undefined ? null : plainValue(other, lookup, depth + 1);
+      if (!value) return null;
+      parts.push(value.value);
+    } else return null;
+  }
+  return { type: "text", value: parts.join("") };
+};
+
+/**
+ * The parameters a profile sets: in its block of nextflow.config and in the
+ * files it includes (`test { includeConfig 'conf/test.config' }`).
+ */
+export const profileParameters = (files: Record<string, string>, profile: string, path = "nextflow.config"): ConfigParameter[] => {
+  const text = files[path];
+  if (text === undefined) return [];
+  const found = new Map<string, ConfigParameter>();
+  for (const statement of statementsOf(text)) {
+    if (!/^profiles\s*\{/.test(statement.head)) continue;
+    for (const inner of statementsOf(blockBody(statement.text))) {
+      if (!new RegExp(`^${profile.replace(/[-]/g, "\\-")}\\s*\\{`).test(inner.head)) continue;
+      const body = blockBody(inner.text);
+      const add = (entries: ConfigParameter[]) => {
+        for (const entry of entries) found.set(entry.name, entry);
+      };
+      for (const line of statementsOf(body)) {
+        const include = configIncludes(line.text, path, (candidate) => candidate in files)[0];
+        if (include && !include.conditional) {
+          for (const included of include.paths) add(configParameters(files[included], included));
+        }
+      }
+      add(configParameters(body.replace(/^\s*includeConfig.*$/gm, ""), path));
+    }
+  }
+  return [...found.values()];
+};
+
+/** A script with the project's carried config in front of N-WAVE's own (it comes first, so the nodes' settings win). */
+export const withProjectConfig = (script: string, config: string | undefined): string =>
+  config?.trim() ? `/* N-WAVE_NEXTFLOW_CONFIG\n// From the imported project's config\n${config.trim().replace(/\*\//g, "*\\/")}\n*/\n\n${script}` : script;
+
+const versionParts = (version: string) => version.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
+/** The later of two Nextflow versions (`25.10.4` after `25.04.4`). */
+export const laterNextflowVersion = (left: string, right: string | undefined): string => {
+  if (!right) return left;
+  const [a, b] = [versionParts(left), versionParts(right)];
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if ((a[index] ?? 0) !== (b[index] ?? 0)) return (a[index] ?? 0) > (b[index] ?? 0) ? left : right;
+  }
+  return left;
+};
+
+/** What a carried config holds, to name it: its plugins, resource labels, environment variables, shell. */
+export const carriedSummary = (carried: string): { plugins: string[]; labels: string[]; env: string[]; shell: boolean; defaults: string[] } => {
+  const plugins: string[] = [];
+  const labels: string[] = [];
+  const env: string[] = [];
+  const defaults: string[] = [];
+  let shell = false;
+  for (const statement of statementsOf(carried)) {
+    if (/^plugins\s*\{/.test(statement.head)) {
+      for (const match of statement.text.matchAll(/\bid\s*\(?\s*['"]([^'"]+)['"]/g)) plugins.push(match[1]);
+    } else if (/^env\s*\{/.test(statement.head)) {
+      for (const inner of statementsOf(blockBody(statement.text))) {
+        const name = inner.head.match(/^(\w+)\s*=/)?.[1];
+        if (name) env.push(name);
+      }
+    } else if (/^env\.\w+/.test(statement.head)) env.push(statement.head.match(/^env\.(\w+)/)?.[1] ?? "");
+    else if (/^process\.shell\b/.test(statement.head)) shell = true;
+    else if (/^process\s*\{/.test(statement.head)) {
+      for (const inner of statementsOf(blockBody(statement.text))) {
+        const label = inner.head.match(/^withLabel\s*:\s*['"]?([\w|.*-]+)/)?.[1];
+        if (label) labels.push(label);
+        else if (/^shell\s*=/.test(inner.head)) shell = true;
+        else {
+          const name = inner.head.match(/^([\w.]+)\s*=/)?.[1];
+          if (name) defaults.push(name);
+        }
+      }
+    }
+  }
+  return { plugins, labels: [...new Set(labels)], env: [...new Set(env)], shell, defaults: [...new Set(defaults)] };
+};

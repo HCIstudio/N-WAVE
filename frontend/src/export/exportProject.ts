@@ -59,6 +59,12 @@ export interface ProjectExportInput {
    * takes the place of one with the same path.
    */
   projectFiles?: Record<string, ProjectFileContent>;
+  /**
+   * The nf-core component folders ("modules/nf-core/fastqc") whose catalog
+   * version nodes use. Every other component the project has its own copy
+   * of is written as the project has it (the version it pins).
+   */
+  catalogComponents?: string[];
 }
 
 /**
@@ -389,26 +395,29 @@ export const buildProjectFiles = (
     }),
   };
 
-  for (const subworkflow of subworkflows) {
-    for (const [name, content] of Object.entries(
-      subworkflowFiles[subworkflow] ?? {},
-    )) {
-      if (isSafeRelativePath(name)) {
-        files[`subworkflows/nf-core/${subworkflow}/${name}`] = content;
-      }
+  // The project's own copy of a component stays, unless a node needs the catalog's.
+  const catalog = new Set(input.catalogComponents ?? []);
+  const ownCopy = (dir: string) => `${dir}/main.nf` in kept && !catalog.has(dir);
+  const writeCatalog = (dir: string, componentFiles: Record<string, string>) => {
+    for (const path of Object.keys(files)) if (path.startsWith(`${dir}/`) && path in kept) delete files[path];
+    for (const [name, content] of Object.entries(componentFiles)) {
+      if (isSafeRelativePath(name)) files[`${dir}/${name}`] = content;
     }
+  };
+
+  for (const subworkflow of subworkflows) {
+    const dir = `subworkflows/nf-core/${subworkflow}`;
+    if (!ownCopy(dir)) writeCatalog(dir, subworkflowFiles[subworkflow] ?? {});
   }
 
   for (const module of modules) {
+    const dir = `modules/nf-core/${module}`;
+    if (ownCopy(dir)) continue;
     const moduleFiles = input.moduleFiles[module];
     if (!moduleFiles?.["main.nf"]) {
       throw new Error(`Missing files for nf-core module ${module}.`);
     }
-    for (const [name, content] of Object.entries(moduleFiles)) {
-      if (isSafeRelativePath(name)) {
-        files[`modules/nf-core/${module}/${name}`] = content;
-      }
-    }
+    writeCatalog(dir, moduleFiles);
   }
 
   for (const file of input.inputFiles) {

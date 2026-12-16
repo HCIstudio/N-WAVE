@@ -31,6 +31,31 @@ export const MAX_SUPPORT_BYTES = 512 * 1024 * 1024;
 const TEXT_FILE = /\.(nf|config)$/;
 /** Hidden files and folders (.git, .github, …) and Nextflow's work folder aren't part of a project. */
 const LEFT_OUT = (path: string) => path.split("/").some((part) => part.startsWith(".") || part === "work");
+/** An nf-core module or subworkflow's folder: `modules/nf-core/fastqc/…`, `subworkflows/nf-core/…`. */
+const NF_CORE_COMPONENT = /^(modules|subworkflows)\/nf-core\//;
+
+/** The .nf files the main script reaches through its includes (`include { X } from './a/b'`). */
+const reachedScripts = (files: Record<string, string>, main: string): Set<string> => {
+  const reached = new Set<string>();
+  const todo = [main];
+  while (todo.length > 0) {
+    const path = todo.pop() as string;
+    if (reached.has(path) || files[path] === undefined) continue;
+    reached.add(path);
+    const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    for (const match of files[path].matchAll(/include\s*\{[^}]*\}\s*from\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+      const parts = folder ? folder.split("/") : [];
+      for (const part of match[1].split("/")) {
+        if (part === "..") parts.pop();
+        else if (part !== "." && part !== "") parts.push(part);
+      }
+      const target = parts.join("/");
+      for (const candidate of [target, `${target}.nf`, `${target}/main.nf`]) if (files[candidate] !== undefined) todo.push(candidate);
+    }
+  }
+  return reached;
+};
+
 /** What a project import reads: every file but those. */
 const WANTED = (path: string) => !path.endsWith("/") && !LEFT_OUT(path);
 
@@ -63,11 +88,24 @@ export const readProject = (entries: Record<string, string | Uint8Array>): Impor
     if (TEXT_FILE.test(relative)) files[relative] = asText(content);
     if (/^inputs\/[^/]+$/.test(relative)) {
       inputs[relative.slice("inputs/".length)] = typeof content === "string" ? { content } : encodeFileContent(content);
-      continue;
     }
-    // Scripts become the canvas. Config files are read for the import and kept as they are, to be shown
-    // (runs and the export use the nextflow.config N-WAVE writes); every other file is kept for the runs.
-    if (relative.endsWith(".nf")) continue;
+  }
+  const scripts = Object.keys(files).filter((path) => path.endsWith(".nf"));
+  const depth = (path: string) => path.split("/").length;
+  const main =
+    scripts.find((path) => path === "main.nf") ??
+    scripts.filter((path) => /(^|\n)\s*workflow\s*\{/.test(files[path])).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))[0];
+  if (!main) throw new Error("No Nextflow script with a workflow (`workflow { … }`) was found in the project.");
+  const reached = reachedScripts(files, main);
+  for (const path of [...paths].sort()) {
+    const relative = folder ? path.slice(folder.length + 1) : path;
+    if (/^inputs\/[^/]+$/.test(relative)) continue;
+    // Scripts become the canvas. Kept as they are: the project's own copies of nf-core
+    // components (the versions it pins, its patches in place), which its runs and export use,
+    // and scripts nothing includes. Config files are read for the import and kept to be shown
+    // (runs use the nextflow.config N-WAVE writes). Every other file is kept for the runs.
+    if (relative.endsWith(".nf") && reached.has(relative) && !NF_CORE_COMPONENT.test(relative)) continue;
+    const content = entries[path];
     const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
     if (bytes.byteLength > MAX_SUPPORT_FILE_BYTES || supportBytes + bytes.byteLength > MAX_SUPPORT_BYTES) {
       skipped.push(relative);
@@ -76,12 +114,6 @@ export const readProject = (entries: Record<string, string | Uint8Array>): Impor
     supportBytes += bytes.byteLength;
     support[relative] = bytes;
   }
-  const scripts = Object.keys(files).filter((path) => path.endsWith(".nf"));
-  const depth = (path: string) => path.split("/").length;
-  const main =
-    scripts.find((path) => path === "main.nf") ??
-    scripts.filter((path) => /(^|\n)\s*workflow\s*\{/.test(files[path])).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))[0];
-  if (!main) throw new Error("No Nextflow script with a workflow (`workflow { … }`) was found in the project.");
   return { path: main, source: files[main], files, config: files["nextflow.config"] === undefined ? "" : resolvedConfig(files), inputs, support, skipped };
 };
 

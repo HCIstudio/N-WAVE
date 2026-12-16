@@ -1,3 +1,4 @@
+import NfCoreCopyNote from "./NfCoreCopyNote";
 import type React from "react";
 import { useId, useState } from "react";
 import type { Node } from "@xyflow/react";
@@ -56,6 +57,7 @@ const NfCoreSubworkflowPanel: React.FC<NfCoreSubworkflowPanelProps> = ({
         <p className="mt-1 text-sm text-text-light">
           {node.data.nwaveNfCoreModuleId || "Installed nf-core subworkflow"}
         </p>
+        <NfCoreCopyNote data={node.data} />
         {copySubworkflow && typeof node.data.nwaveNfCoreModuleId === "string" && (
           <div className="mt-2">
             <button

@@ -68,6 +68,7 @@ export const ACTIVITY_TYPES = {
   "canvas.projectFolded": "The Project panel was folded to one line",
   /** `kind`: parameter, code or file. */
   "canvas.projectLookedAt": "Something in the Project panel was looked at: where it is used is shown",
+  "canvas.projectUsedInRuns": "Values of the imported project's config were put into a Parameters node, for runs",
   "group.renamed": "A group was renamed",
   /** `lint`, `bioflow`: each tool's status (done, unavailable, failed); `errors`, `warnings`: counts; or `failed`. */
   "analysis.run": "The workflow was analysed (Analyse in the bottom bar)",

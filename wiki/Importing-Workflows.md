@@ -15,7 +15,8 @@ The project's other files are kept with the workflow as they are: `lib/` (Groovy
 as `WorkflowMain`), `bin/` (scripts the processes call), `assets/` (schemas, MultiQC
 configuration), module templates, `nextflow_schema.json` and the rest. Each run gets them next
 to its script, where the code finds them (`projectDir`), and **Download project** writes them
-back. Hidden files and folders (`.git`, `.github`, …) and Nextflow's `work/` folder are left
+back. Scripts no include reaches (a module the pipeline no longer calls, a test script) are
+kept the same way. Hidden files and folders (`.git`, `.github`, …) and Nextflow's `work/` folder are left
 out. So are files larger than 50 MB, or past 512 MB for the whole project; the import notes
 name them. Deleting the workflow deletes its files, and **Duplicate** copies them. The
 config files are kept too, under **Configuration** in the Project panel; see
@@ -42,11 +43,46 @@ node takes what it can hold and write back as it was:
 
 An expression (`{ [ '--a', params.b ? '--c' : '' ].join(' ') }`, `{ 6.GB * task.attempt }`)
 or arguments that read a parameter the workflow doesn't set are left out, and the import notes
-count them. The rest of the config (its parameters, profiles, plugins and resources by label)
-isn't used for runs. N-WAVE writes its own `nextflow.config` for them. The Project panel shows
-both. A run leaves the project's `nextflow.config` out, because Nextflow would read it from the
-script's folder by itself. **Download project** writes N-WAVE's `nextflow.config` in its place,
-and the other config files go along as they are.
+count them.
+
+These parts of the config go into every run and into the export as they are:
+
+- the `plugins` block, with the versions it pins (`id 'nf-schema@2.7.3'`);
+- the `process` settings for all steps and by label (`withLabel:process_high { … }`): the
+  resources nf-core modules ask for through their labels. A run's own limits come after, so
+  a step never gets more than the execution settings allow;
+- `env`, `process.shell` and the `validation` block;
+- the least Nextflow version `manifest.nextflowVersion` asks for (`'!>=25.04.0'`). A run uses
+  that version when the one chosen in the execution settings is older, and says so in its
+  output. The exported README names it.
+
+Left out are the settings N-WAVE makes itself: the error strategy, the executor, where steps
+publish, and the `withName:` blocks (they are in the nodes). A setting that calls a function the
+config defines (`check_max(…)` in older nf-core pipelines) is left out too, because runs don't
+read the config that defines it. The Project panel names what was left out.
+
+The config's parameters and profiles stay with the project. A run doesn't read them until
+they are in a Parameters node: **Use in runs** puts a parameter's value there, and **Use the
+config's values in runs** does it for every parameter the workflow reads and nothing in it
+sets. A profile with parameters (`test`, `test_full`) has its own **Use in runs** under
+**As imported**. A value that is code (`"${projectDir}/assets/x"`) can't be taken; the panel
+says so. A profile's other settings choose containers or a cluster: that is a run profile in
+the execution settings.
+
+N-WAVE writes its own `nextflow.config` from all of this; the Project panel shows it and the
+project's own files. A run leaves the project's `nextflow.config` out, because Nextflow would
+read it from the script's folder by itself. **Download project** writes N-WAVE's
+`nextflow.config` in its place, and the other config files go along as they are.
+
+### nf-core modules and subworkflows
+
+A pipeline brings its own copies of the nf-core modules and subworkflows it uses
+(`modules/nf-core/…`): the versions its `modules.json` pins, with its patches in place. Its
+steps become nf-core nodes from N-WAVE's catalog, and they still run the project's copies:
+runs and **Download project** use those files, not the catalog's. A step runs the catalog's
+version instead when the project's copy takes other inputs than the node, or lacks an output
+the workflow reads from it. The import notes name those steps, and the step's panel says which
+version it runs.
 
 ## What becomes what
 

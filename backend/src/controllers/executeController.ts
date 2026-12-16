@@ -45,6 +45,7 @@ export const executeProcess = async (req: Request, res: Response): Promise<void>
     workflowId,
     resume,
     runProfile,
+    catalogComponents,
   } = body;
 
   console.log("Execute request received:", {
@@ -74,6 +75,7 @@ export const executeProcess = async (req: Request, res: Response): Promise<void>
         workflowId,
         resume,
         runProfile,
+        catalogComponents,
       },
       res
     );
@@ -106,6 +108,7 @@ export const executeProcess = async (req: Request, res: Response): Promise<void>
         workflowId,
         resume,
         runProfile,
+        catalogComponents,
       },
       res
     );

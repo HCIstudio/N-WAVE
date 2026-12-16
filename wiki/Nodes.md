@@ -118,6 +118,11 @@ explained under **About this nf-core module** with links to its documentation. S
 - **Save outputs**: copies the outputs to `results/<node name>/` (on by default).
 - **Resources**: CPUs, memory and time for this step (**Override defaults**).
 
+In a workflow imported from a project, the panel says which version the step runs: the
+project's own copy of the module (the version it pins, with its patches) or N-WAVE's catalog
+version (see [Importing Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows#nf-core-modules-and-subworkflows)).
+The same goes for an nf-core subworkflow.
+
 ### nf-core subworkflow
 
 Several modules wired together by nf-core, such as `bam_sort_stats_samtools`. Its settings are

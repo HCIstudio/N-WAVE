@@ -69,6 +69,8 @@ export interface WorkflowRunRequest {
   resume?: boolean;
   /** Run the steps through this run profile (e.g. on SLURM). */
   runProfile?: RunProfile;
+  /** nf-core component folders whose catalog version the nodes need, not the project's own copy. */
+  catalogComponents?: string[];
 }
 
 /** Headers for the streamed run output. */
@@ -266,7 +268,10 @@ export const runNextflowWorkflow = async (
     // An imported project's other files (lib/, bin/, assets/, …) next to the
     // script, where its code finds them (projectDir).
     if (!pipeline && request.workflowId) {
-      const copied = copyProjectFilesInto(request.workflowId, dirs.workflow);
+      const copied = copyProjectFilesInto(request.workflowId, dirs.workflow, {
+        ownComponents: true,
+        catalogComponents: request.catalogComponents ?? [],
+      });
       if (copied > 0) send(`N-WAVE: added ${copied} file${copied === 1 ? "" : "s"} of the imported project (lib/, bin/, assets/, …)\n`);
     }
     if (resumed) restoreNextflowMetadata(dirs);
@@ -275,9 +280,10 @@ export const runNextflowWorkflow = async (
       settings.nextflowVersion || DEFAULT_NEXTFLOW_VERSION;
     // A pipeline may need a newer Nextflow than the one selected
     // (nf-core/rnaseq 3.27.0 needs 25.10.4); run it with that version.
+    // So may an imported project, as its manifest says (nextflowVersion = '!>=25.04.0').
     const requiredNextflowVersion = pipeline
       ? await getPipelineNextflowRequirement(pipeline.name, pipeline.version)
-      : null;
+      : (settings.requiredNextflowVersion ?? null);
     const nextflowVersion = resolvePipelineNextflowVersion(
       selectedNextflowVersion,
       requiredNextflowVersion
@@ -334,6 +340,10 @@ export const runNextflowWorkflow = async (
     if (pipeline && raisedNextflowVersion) {
       send(
         `N-WAVE: nf-core/${pipeline.name} ${pipeline.version} needs Nextflow ${requiredNextflowVersion} or newer; this run uses ${nextflowVersion}.\n`
+      );
+    } else if (raisedNextflowVersion) {
+      send(
+        `N-WAVE: the imported project needs Nextflow ${requiredNextflowVersion} or newer (its manifest); this run uses ${nextflowVersion}.\n`
       );
     }
 

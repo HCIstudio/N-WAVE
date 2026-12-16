@@ -113,10 +113,50 @@ export const copyProjectFiles = (fromId: string, toId: string): void => {
 /** Project files a run leaves out: the configs Nextflow reads by itself from the script's folder. */
 const RUN_SKIPS = new Set(["nextflow.config"]);
 
-export const copyProjectFilesInto = (workflowId: string, targetDir: string): number => {
+/** The folders of a project's nf-core components: each under modules/nf-core or subworkflows/nf-core with a main.nf. */
+const componentDirs = (paths: string[]): Set<string> => {
+  const dirs = new Set<string>();
+  for (const file of paths) {
+    const match = file.match(/^((?:modules|subworkflows)\/nf-core\/.+)\/main\.nf$/);
+    const dir = match?.[1];
+    if (dir && !/\/tests(\/|$)/.test(dir)) dirs.add(dir);
+  }
+  return dirs;
+};
+
+const componentDirOf = (file: string, dirs: Set<string>): string | null => {
+  let found: string | null = null;
+  for (const dir of dirs) if (file.startsWith(`${dir}/`) && (!found || dir.length > found.length)) found = dir;
+  return found;
+};
+
+/**
+ * Copy a workflow's project files next to a run's script. A file the run
+ * has already (N-WAVE's own) stays, except with `ownComponents`: then the
+ * project's copy of an nf-core module or subworkflow takes the place of the
+ * catalog's (the version the project pins), unless it is one of
+ * `catalogComponents`, whose catalog version a node needs.
+ */
+export const copyProjectFilesInto = (
+  workflowId: string,
+  targetDir: string,
+  options: { ownComponents?: boolean; catalogComponents?: string[] } = {},
+): number => {
   if (!isValidWorkflowId(workflowId)) return 0;
   let copied = 0;
-  for (const entry of listProjectFiles(workflowId)) {
+  const entries = listProjectFiles(workflowId);
+  const dirs = options.ownComponents ? componentDirs(entries.map((entry) => entry.path)) : new Set<string>();
+  const catalog = new Set(options.catalogComponents ?? []);
+  const replaced = new Set<string>();
+  for (const entry of entries) {
+    const component = componentDirOf(entry.path, dirs);
+    if (component && catalog.has(component)) continue;
+    if (component && !replaced.has(component)) {
+      // The catalog's version, as the run installed it, goes: the project's whole folder comes in its place.
+      replaced.add(component);
+      const folder = path.join(targetDir, ...component.split("/"));
+      if (path.resolve(folder).startsWith(`${path.resolve(targetDir)}${path.sep}`)) fs.rmSync(folder, { recursive: true, force: true });
+    }
     // The project's own nextflow.config is kept to be shown: next to the script, Nextflow would
     // read it in every run. Runs use the settings N-WAVE writes; the files it includes are only
     // read through it.
