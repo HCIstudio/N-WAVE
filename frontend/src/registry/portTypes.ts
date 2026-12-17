@@ -81,7 +81,9 @@ export const sourceContents = (node: Node<NodeData>, handle: string): PortConten
   const port = definitionPort(node, handle, "outputs");
   if (port?.kind === "version") return { kind: "version", patterns: ["versions.yml"] };
   if (port?.kind === "directory") return { kind: "directory", patterns: [] };
-  if (port?.kind === "file" && port.filePattern) return { kind: "file", patterns: [baseName(port.filePattern)] };
+  if (port?.kind === "file" && port.filePattern && !isInterpolated(port.filePattern)) {
+    return { kind: "file", patterns: [optionalParts(baseName(port.filePattern))] };
+  }
   return null;
 };
 
@@ -91,7 +93,7 @@ export const targetContents = (node: Node<NodeData>, handle: string): PortConten
   if (port?.kind === "directory") return { kind: "directory", patterns: [] };
   if (port?.kind !== "file") return null;
   const pattern = port.filePattern ?? PATTERNS_BY_NAME.find(([name]) => name.test(handle))?.[1];
-  return pattern ? { kind: "file", patterns: [baseName(pattern)] } : null;
+  return pattern && !isInterpolated(pattern) ? { kind: "file", patterns: [optionalParts(baseName(pattern))] } : null;
 };
 
 /**
@@ -100,6 +102,12 @@ export const targetContents = (node: Node<NodeData>, handle: string): PortConten
  */
 export const takesAnyFile = (node: Node<NodeData>, handle: string): boolean =>
   definitionPort(node, handle, "inputs")?.kind === "file" && targetContents(node, handle) === null;
+
+/** A pattern the module fills in when it runs (`*.${extension}`): what it gives isn't known. */
+const isInterpolated = (pattern: string): boolean => pattern.includes("${");
+
+/** nf-core's optional part, `*.fa[.gz]`, as alternatives: `*.fa{,.gz}`. */
+const optionalParts = (pattern: string): string => pattern.replace(/\[(\.[^\][]*)\]/g, "{,$1}");
 
 /** `{a,b}` alternatives, expanded (at most a few dozen). */
 const expandBraces = (pattern: string): string[] => {

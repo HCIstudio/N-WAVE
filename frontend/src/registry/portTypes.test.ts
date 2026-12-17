@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { NodeData } from "../components/nodes/BaseNode";
 import star from "../demo/rnaseqStarSalmonExample.json";
 import { registerNfCoreNodes } from "../../scripts/lint/fixtures";
+import { type NodeDefinition, registerDynamicNodeDefinitions } from "./nodeDefinitions";
 import { checkPortFit, connectionHints, sourceContents, takesAnyFile, targetContents } from "./portTypes";
 
 // Demo 3, the nf-core/rnaseq route rebuilt from library nodes.
@@ -81,6 +82,21 @@ describe("checkPortFit", () => {
     expect(checkPortFit(gz as Node<NodeData>, "fasta", node("gtf_filter"), "fasta")).toBeNull();
     // gunzip takes "*.*": anything.
     expect(portFit("samples", "samples", "gunzip_gtf", "archive")).toBeNull();
+  });
+
+  it("reads nf-core's optional part, [.gz], and leaves patterns filled in at run time unknown", () => {
+    const step = (processType: string, ports: Pick<NodeDefinition, "inputs" | "outputs">): Node<NodeData> => {
+      registerDynamicNodeDefinitions([{ id: processType, kind: "process", label: processType, description: "", type: "process", icon: "Code", category: "test", processType, ...ports }]);
+      return { id: processType, type: "process", position: { x: 0, y: 0 }, data: { label: processType, processType } };
+    };
+    const bins = step("test_bins", { outputs: [{ name: "bins", kind: "file", filePattern: "*.fa.gz" }] });
+    const sorted = step("test_sort", { outputs: [{ name: "sorted", kind: "file", filePattern: "*.${extension}" }] });
+    const stats = step("test_stats", { inputs: [{ name: "reads", kind: "file", filePattern: "*.{fa,fna,fasta,fq,fastq}[.gz]" }] });
+    const merge = step("test_merge", { inputs: [{ name: "bed", kind: "file", filePattern: "*.{bed}" }] });
+    expect(checkPortFit(bins, "bins", stats, "reads")).toBeNull();
+    expect(sourceContents(sorted, "sorted")).toBeNull();
+    expect(checkPortFit(sorted, "sorted", merge, "bed")).toBeNull();
+    expect(checkPortFit(bins, "bins", merge, "bed")?.message).toContain("expects BED regions");
   });
 
   it("says nothing when either side's contents are unknown", () => {
