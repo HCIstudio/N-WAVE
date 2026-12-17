@@ -942,7 +942,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   };
 
   const entrySections = entry ? workflowSections(blockBody(entry.text)) : null;
-  const sections = entrySections && { ...entrySections, main: hoistStepCalls(joinOutputReferences(entrySections.main), (name) => processes.has(name) || includes.has(name) || namedWorkflows.has(name)) };
+  const sections = entrySections && { ...entrySections, main: joinOutputReferences(hoistStepCalls(joinOutputReferences(entrySections.main), (name) => processes.has(name) || includes.has(name) || namedWorkflows.has(name))) };
   // Pipes through the workflow's steps, as the calls they make (`a | A | B` → `A(a)`, `B(A.out)`).
   const isStepName = (name: string) => processes.has(name) || includes.has(name) || namedWorkflows.has(name);
   const statements: Statement[] = gatherCollectors(
@@ -1064,6 +1064,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
 
   /** Channels a branch's arms each set (`ch_aligned`): the outputs of both. */
   const branchSources = new Map<string, Source[]>();
+  /** Channels set to `channel.empty()` right before a branch that adds to them (the start isn't a node). */
+  const emptiedNames = new Set<string>();
   /** Channels an arm sets through operators (`x = a.mix(b).collect()`): their sources aren't all of them. */
   const reshaped = new Set<string>();
 
@@ -1127,6 +1129,10 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     replaceAll(/(?<![.\w])([A-Za-z_]\w*)\.out(?:\.([A-Za-z_]\w*)|(\[\d+\]))?(?!\w)/g, (match) => {
       // STEP.out.reads, or STEP.out followed by an operator (`.view()`).
       const full = resolveReference(match[0]);
+      // An output the step's node doesn't have (`.out.versions` of a module whose catalog version has
+      // `versions_gunzip`) stays as written: it isn't an operator on the first output.
+      const operator = /^\s*[({]/.test(masked().slice((match.index ?? 0) + match[0].length));
+      if (!full && match[2] && !operator) return null;
       const reference = full ?? resolveReference(`${match[1]}.out`);
       if (!reference) return null;
       const name = inputName(full ? match[0] : `${match[1]}.out`);
@@ -1153,9 +1159,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       const current = masked();
       const before = new Map<string, (at: number) => boolean>();
       for (const name of defines) {
-        if (!sources.has(name) && !branchSources.has(name)) continue;
+        if (!sources.has(name) && !branchSources.has(name) && !emptiedNames.has(name)) continue;
         const first = new RegExp(`(?:^|\\n)[ \\t]*(?:def\\s+)?${name}\\s*=(?!=)\\s*`).exec(current);
-        if (!first) continue;
+        if (!first) {
+          // `x.map { … }.set { x }`: set where the chain ends; read before that, it is the channel coming in.
+          const setAt = new RegExp(`\\.\\s*(?:set|tap)\\s*\\{\\s*${name}\\s*\\}`).exec(current);
+          if (setAt) before.set(name, (at) => at < setAt.index);
+          continue;
+        }
         const set = first.index + first[0].search(/\w/);
         const end = first.index + first[0].length;
         const own = new RegExp(`^${name}(?!\\w)`).test(current.slice(end));
@@ -1174,7 +1185,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       if (defines.has(name) && !readsBefore.get(name)?.(at)) return isOutput(name) ? `output.${name}` : `local.${name}`;
       // A channel a branch set: from each arm (and from before it, where an arm left it).
       const references = branchSources.get(name)?.map((source) => ({ ...source, via: source.via ?? name })) ?? (sources.has(name) ? [sources.get(name) as Source] : []);
-      if (references.length === 0) return null;
+      // Code that adds to a channel nothing has added to yet (its `channel.empty()` start went with the branch).
+      if (references.length === 0) return defines.has(name) && emptiedNames.has(name) ? "channel.empty()" : null;
       // Read before the block sets it again: the input is what it was before (ports have names of their own).
       const port = defines.has(name) ? `${name}_before` : name;
       inputs.set(port, references);
@@ -1767,7 +1779,10 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         }
       }
       const emptied = text.match(/^([A-Za-z_]\w*)\s*=\s*[Cc]hannel\.empty\(\)$/);
-      if (emptied && emptiedForBranch(list, index, emptied[1])) return;
+      if (emptied && emptiedForBranch(list, index, emptied[1])) {
+        emptiedNames.add(emptied[1]);
+        return;
+      }
       // `(small, large) = SPLIT.out`: each name is one of the step's outputs, in order.
       const outputsTaken = maskSource(text).match(/^\(\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)+)\s*\)\s*=\s*([A-Za-z_]\w*)\.out\s*$/);
       const taken = outputsTaken ? steps.get(outputsTaken[2]) : undefined;
