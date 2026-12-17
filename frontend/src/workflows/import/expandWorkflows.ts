@@ -548,7 +548,10 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
       if (substituted.has(take)) return;
       // A value from the parameters alone is set in the subworkflow, which reads it (another
       // workflow's variables aren't seen there); one from the caller's channels, where they are.
-      preamble.push(markedLine(`${renames.get(take) ?? take} = ${args[index]}`, readsOnlyGlobals(args[index]) ? group : callerGroup));
+      // A take the subworkflow sets again (`ch_versions = ch_versions.mix(…)`) starts there too:
+      // it is one channel with the code that adds to it.
+      const inside = readsOnlyGlobals(args[index]) || ownAssigned.has(take);
+      preamble.push(markedLine(`${renames.get(take) ?? take} = ${args[index]}`, inside ? group : callerGroup));
       if (!ownAssigned.has(take)) passed.add(renames.get(take) ?? take);
     });
 

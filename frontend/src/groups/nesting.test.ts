@@ -398,3 +398,93 @@ output {
     expect(publish).toMatch(/reports = PIPELINE\.out\.\w+/);
   });
 });
+
+describe("a take the subworkflow sets again", () => {
+  it("keeps the code that adds to it in the subworkflow, after the step it reads", () => {
+    const script = `
+process STEP {
+    input:
+    val x
+    output:
+    path 'out.txt', emit: txt
+    path 'versions.yml', emit: versions
+    script:
+    "echo $x > out.txt; touch versions.yml"
+}
+
+workflow INNER {
+    take:
+    ch_input
+    ch_versions
+
+    main:
+    STEP(ch_input)
+    ch_versions = ch_versions.mix(STEP.out.versions)
+
+    emit:
+    txt      = STEP.out.txt
+    versions = ch_versions
+}
+
+workflow OUTER {
+    main:
+    ch_versions = channel.empty()
+    INNER(channel.of('a'), ch_versions)
+    INNER.out.versions.view()
+}
+
+workflow {
+    OUTER()
+}
+`;
+    const imported = importNextflowScript(script);
+    const written = generate(imported.nodes, imported.edges);
+    const block = (name: string) => {
+      const start = written.indexOf(`workflow ${name} {`);
+      return written.slice(start, written.indexOf("\n}\n", start));
+    };
+    expect(block("INNER")).toMatch(/\.mix\(\s*STEP\.out\.versions\s*\)/);
+    const outer = block("OUTER");
+    expect(outer).not.toContain("STEP.out");
+    expect(outer).not.toContain("INNER.out.versions_");
+    expect(outer.indexOf("INNER(")).toBeLessThan(outer.indexOf("INNER.out"));
+  });
+});
+
+describe("a subworkflow emitting a local value", () => {
+  it("sets it without `def`, so Nextflow finds it for the emit", () => {
+    const script = `
+process STEP {
+    input:
+    val x
+    output:
+    path 'out.txt', emit: txt
+    script:
+    "echo $x > out.txt"
+}
+
+workflow INNER {
+    main:
+    def panels = params.panels ? params.panels.tokenize(',') : []
+    STEP(channel.fromList(panels))
+
+    emit:
+    txt    = STEP.out.txt
+    panels = panels
+}
+
+workflow {
+    INNER()
+    if (INNER.out.panels.size() > 1) {
+        INNER.out.txt.view()
+    }
+}
+`;
+    const imported = importNextflowScript(script);
+    const written = generate(imported.nodes, imported.edges);
+    const start = written.indexOf("workflow INNER {");
+    const inner = written.slice(start, written.indexOf("\n}\n", start));
+    expect(inner).toMatch(/\n {4}panels = panels(\n|$)/);
+    expect(inner).toMatch(/\n {4}panels = params\.panels/);
+  });
+});
