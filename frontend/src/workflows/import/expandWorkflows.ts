@@ -207,6 +207,31 @@ const isPlainValue = (argument: string): boolean => {
   return depth === 0;
 };
 
+/** `x = NAME(a).reads…`: `NAME(a)`, then `x = NAME.out.reads…`. */
+const pickedCallsApart = (main: string, isWorkflow: (name: string) => boolean): string => {
+  const masked = maskSource(main);
+  const pattern = /(^|\n)([ \t]*)((?:def[ \t]+)?[A-Za-z_]\w*[ \t]*=[ \t]*)([A-Za-z_]\w*)[ \t]*\(/g;
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+    if (!isWorkflow(match[4])) continue;
+    const open = (match.index ?? 0) + match[0].length - 1;
+    const close = closingBracket(masked, open);
+    if (close === -1) break;
+    // An output by name, not a method (`.view()`, `.map { … }`).
+    const picked = masked.slice(close + 1).match(/^[ \t]*\.[ \t]*(?!out\b)([A-Za-z_]\w*)(?![\w$])(?![ \t]*[({])/);
+    if (!picked) continue;
+    const start = (match.index ?? 0) + match[1].length;
+    edits.push({
+      start,
+      end: close + 1 + picked[0].length,
+      text: `${match[2]}${main.slice(masked.lastIndexOf(match[4], open), close + 1)}\n${match[2]}${match[3]}${match[4]}.out.${picked[1]}`,
+    });
+  }
+  let result = main;
+  for (const edit of edits.reverse()) result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+  return result;
+};
+
 /** Code that reads no variable of the workflow: only parameters, Nextflow's globals and literals. */
 const GLOBALS = new Set(["params", "workflow", "projectDir", "launchDir", "baseDir", "moduleDir", "nextflow", "true", "false", "null", "in", "instanceof", "as", "new", "file", "files"]);
 const readsOnlyGlobals = (code: string): boolean => {
@@ -402,6 +427,9 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
   ): { code: string; emitted: Map<string, Array<{ name: string; expression: string }>>; nested: boolean } => {
     const emitted = new Map<string, Array<{ name: string; expression: string }>>();
     if (depth >= MAX_DEPTH) return { code: main, emitted, nested: false };
+    // A subworkflow whose output is picked where it is called (`x = NAME(a).reads.map { … }`) is
+    // called on a line of its own first, and the expression reads its output.
+    main = pickedCallsApart(main, (name) => scope.get(name)?.kind === "workflow" && !trail.includes(name));
     const masked = maskSource(main);
     const pattern = /(^|\n)([ \t]*)(?:([A-Za-z_]\w*)[ \t]*=[ \t]*)?([A-Za-z_]\w*)[ \t]*\(/g;
     const pieces: string[] = [];

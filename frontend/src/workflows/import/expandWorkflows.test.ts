@@ -190,6 +190,27 @@ describe("expandWorkflows", () => {
     for (const name of called) expect(script).toMatch(new RegExp(`def ${name}\\(x\\)`));
   });
 
+  it("writes out a subworkflow called inside an expression, or with one output picked", () => {
+    const files = {
+      "main.nf": [
+        "include { TRIM } from './trim'",
+        "include { COUNT } from './count'",
+        "workflow {",
+        "    ch_trimmed = TRIM(channel.of(1)).reads.map { it * 2 }",
+        "    ch_counted = COUNT(ch_trimmed).counts",
+        "    ch_counted.view()",
+        "}",
+        "",
+      ].join("\n"),
+      "trim.nf": ["workflow TRIM {", "    take:", "    ch", "    main:", "    ch_out = ch.map { it + 1 }", "    emit:", "    reads = ch_out", "}", ""].join("\n"),
+      "count.nf": ["workflow COUNT {", "    take:", "    ch", "    main:", "    ch_n = ch.count()", "    emit:", "    counts = ch_n", "}", ""].join("\n"),
+    };
+    const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(written.expanded.sort()).toEqual(["COUNT", "TRIM"]);
+    expect(written.source).not.toMatch(/\b(?:TRIM|COUNT)\(/);
+    expect(written.source).toMatch(/ch_trimmed = \S+\.map \{ it \* 2 \}/);
+  });
+
   it("leaves a workflow whole when asked", () => {
     const kept = expandWorkflows(project["main.nf"], { files: project, path: "main.nf", keepsWhole: (name) => name === "PREPARE" });
     expect(kept.source).toMatch(/PREPARE\(ch_input\)/);

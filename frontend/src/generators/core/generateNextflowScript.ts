@@ -765,6 +765,36 @@ export const generateNextflowScriptWithNames = (
       text,
     );
 
+  // Code that reads a step's outputs by name (`CAT_FASTQ.out.versions`, an output its node doesn't
+  // have) where the step is called in a group inside: the group emits it, the code reads the emit.
+  const stepWorkflows = new Map<string, string>();
+  for (const node of nodes) {
+    const name = processNames.get(node.id);
+    if (name && node.type !== "channelOperator" && /^[A-Z_][A-Z0-9_]*$/.test(name)) stepWorkflows.set(name, workflowOf(node.id));
+  }
+  const readOutputsOf = (statements: string[], workflow: string) => {
+    if (stepWorkflows.size === 0) return;
+    statements.forEach((statement, index) => {
+      if (!statement.includes(".out")) return;
+      const masked = maskSource(statement, { keepInterpolations: true });
+      let text = statement;
+      const found = [...masked.matchAll(/(?<![\w.$])([A-Z_][A-Z0-9_]*)\s*\.\s*out\s*\.\s*([A-Za-z_]\w*)/g)];
+      for (const match of found.reverse()) {
+        const owner = stepWorkflows.get(match[1]);
+        if (owner === undefined || owner === workflow || !within(owner, workflow)) continue;
+        const raw = `${match[1]}.out.${match[2]}`;
+        ownerOf.set(raw, owner);
+        if (!origin.has(raw)) origin.set(raw, { ...originOf(match[1], match[2]), named: false });
+        const at = match.index ?? 0;
+        text = text.slice(0, at) + nameIn(workflow, raw) + text.slice(at + match[0].length);
+      }
+      statements[index] = text;
+    });
+  };
+  for (const scope of scopes.values()) readOutputsOf(scope.statements, scope.group);
+  readOutputsOf(stepStatements, "");
+  for (const [id, arms] of branchStatements) for (const statements of arms.values()) readOutputsOf(statements, workflowOf(id));
+
   // Branches' channels as their workflow names them, then each group's emits and the channels its
   // call passes, until no group needs one more (a take can need an emit of another group, and back).
   for (const [id, byInput] of branchVariables) {
@@ -788,11 +818,23 @@ export const generateNextflowScriptWithNames = (
       }
     }
   }
-  // Variables the workflows' code sets, by name.
-  const assignedElsewhere = new Set<string>();
-  for (const text of [...[...scopes.values()].flatMap((scope) => scope.statements), ...stepStatements, ...[...branchStatements.values()].flatMap((arms) => [...arms.values()].flat())]) {
-    for (const name of assignedIn(text)) assignedElsewhere.add(name);
-  }
+  // Variables each workflow's code sets ("" the entry workflow's), its branches' too.
+  const assignedBy = new Map<string, Set<string>>();
+  const addAssigned = (workflow: string, texts: string[]) => {
+    const names = assignedBy.get(workflow) ?? new Set<string>();
+    for (const text of texts) for (const name of assignedIn(text)) names.add(name);
+    assignedBy.set(workflow, names);
+  };
+  for (const scope of scopes.values()) addAssigned(scope.group, scope.statements);
+  addAssigned("", stepStatements);
+  for (const [id, arms] of branchStatements) addAssigned(workflowOf(id), [...arms.values()].flat());
+  /** Whether a workflow that calls the group (or one calling that) sets the variable. */
+  const setByCaller = (group: string, name: string): boolean => {
+    for (let current = callerOf.get(group), steps = 0; current !== undefined && steps <= groups.size; current = current === "" ? undefined : callerOf.get(current), steps += 1) {
+      if (assignedBy.get(current)?.has(name)) return true;
+    }
+    return false;
+  };
   // Each group: its workflow, and its call where its mark is.
   const groupTexts = new Map<string, string>();
   const renderGroup = (group: string): string => {
@@ -839,8 +881,8 @@ export const generateNextflowScriptWithNames = (
       }
     }
     scope.takes = takes;
-    // A variable its code reads that only another workflow sets (`if (gtdb)`, a value the import read
-    // in place of a take): a take of the same name, which the call passes.
+    // A variable its code reads that only a workflow calling it sets (`if (gtdb)`, a value the import
+    // read in place of a take): a take of the same name, which the call passes.
     const assignedHere = assignedIn(body);
     const reads = maskSource([body, ...values.values()].join("\n"), { keepInterpolations: true });
     const parameters = closureParameterNames(body);
@@ -849,7 +891,7 @@ export const generateNextflowScriptWithNames = (
       const before = reads.slice(0, match.index ?? 0).trimEnd().slice(-1);
       // A map's key (`[id: x]`, `f(by: 0)`), not a read.
       if (/^\s*:(?!:)/.test(reads.slice((match.index ?? 0) + name.length)) && "[,(".includes(before || "[")) continue;
-      if (!assignedElsewhere.has(name) || assignedHere.has(name) || parameters.has(name) || scope.takeNames.has(name)) continue;
+      if (assignedHere.has(name) || parameters.has(name) || scope.takeNames.has(name) || !setByCaller(scope.group, name)) continue;
       if (scope.takes.some((take) => take.name === name)) continue;
       scope.takeNames.add(name);
       scope.takes.push({ name, raw: `@variable:${name}`, argument: name });
