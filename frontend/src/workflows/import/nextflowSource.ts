@@ -395,7 +395,29 @@ export interface Statement {
   blankBefore?: boolean;
   /** Comments right before it. */
   comments: string[];
+  /** Where it starts in the code it was read from. */
+  start?: number;
 }
+
+/** The comment that says which group (subworkflow) a statement is written in; the import reads and drops it. */
+export const GROUP_MARK = "// N-WAVE group:";
+const GROUP_MARK_ABOVE = /(?:^|\n)([ \t]*\/\/ N-WAVE group: [A-Za-z_]\w*[ \t]*)\n[ \t]*$/;
+
+/**
+ * Code with each of its own statements (an if block whole, not what is inside it) marked as in the
+ * group: the nodes the import makes of them are in it, however they are named.
+ */
+export const withGroupMarks = (code: string, group: string | null): string => {
+  if (!group) return code;
+  let result = code;
+  for (const statement of splitWorkflowStatements(code).reverse()) {
+    const start = statement.start ?? -1;
+    const lineStart = code.lastIndexOf("\n", start - 1) + 1;
+    if (start < 0 || code.slice(lineStart, start).trim() !== "") continue;
+    result = `${result.slice(0, lineStart)}${code.slice(lineStart, start)}${GROUP_MARK} ${group}\n${result.slice(lineStart)}`;
+  }
+  return result;
+};
 
 /**
  * The statements of a workflow's main: section, each with the comments
@@ -439,7 +461,7 @@ export const splitWorkflowStatements = (main: string): Statement[] => {
     // From the end of the last statement to this one (and its comments).
     const gapEnd = comments.length > 0 ? main.lastIndexOf(comments[0], start) : start;
     const blankBefore = /\n[ \t]*\n/.test(main.slice(lastEnd, gapEnd));
-    if (text) statements.push({ text, comments, column, blankBefore });
+    if (text) statements.push({ text, comments, column, blankBefore, start });
     index = end;
     lastEnd = end;
   }
@@ -711,7 +733,9 @@ export const hoistStepCalls = (main: string, isStep: (name: string) => boolean):
   for (const start of starts) {
     const own = edits.filter((edit) => edit.start === start);
     const indent = main.slice(start).match(/^[ \t]*/)?.[0] ?? "";
-    const before = own.map((edit) => `${indent}${main.slice(edit.at, edit.close + 1)}\n`).join("");
+    // The statement's group mark (expandWorkflows) goes with each of its parts.
+    const mark = main.slice(0, start + indent.length).match(GROUP_MARK_ABOVE)?.[1];
+    const before = own.map((edit, index) => `${mark && index > 0 ? `${mark}\n` : ""}${indent}${main.slice(edit.at, edit.close + 1)}\n`).join("") + (mark ? `${mark}\n` : "");
     for (const edit of [...own].reverse()) code = `${code.slice(0, edit.at)}${edit.name}.out${code.slice(edit.close + 1)}`;
     code = `${code.slice(0, start)}${before}${code.slice(start)}`;
   }

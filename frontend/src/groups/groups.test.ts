@@ -24,6 +24,7 @@ import {
   loopingSteps,
   renamedGroup,
   withGroup,
+  withGroupPath,
   withoutGroup,
 } from "./groups";
 import { inlineGroups, withGroupSelectors, withoutGroupSelectors } from "./inlineGroups";
@@ -132,7 +133,7 @@ describe("a group in the code", () => {
     expect(problems).toContainEqual(expect.objectContaining({ id: "group-cycle:G", level: "error", nodeId: "demo-filter-barry" }));
   });
 
-  it("keeps a subworkflow's steps after an if block that reads its output out of its group", () => {
+  it("writes a subworkflow's if blocks in its group, and keeps steps that would loop out of it", () => {
     const process = (name: string) => [`process ${name} {`, "    input:", "    val x", "    output:", "    val x", "    script:", '    "echo $x"', "}", ""];
     const script = [
       ...process("A"),
@@ -161,32 +162,35 @@ describe("a group in the code", () => {
     const imported = importNextflowScript(script, { path: "main.nf", groupSubworkflows: true });
     registerDynamicNodeDefinitions(imported.definitions);
     const group = (id: string) => imported.nodes.find((node) => node.id === id)?.data.group;
-    // The if block's step is written in its arm, outside the group; B reads what comes out of it.
+    // The if block is the subworkflow's own: in its group, with the step after it.
     expect(group("n-a")).toBe("FETCH");
-    expect(group("n-b")).toBeUndefined();
-    expect(imported.warnings).toContain(
-      "A step of the subworkflow FETCH is outside its group: it comes after code outside the group (an if block, say) that reads the group's output.",
-    );
+    expect(group("n-rename")).toBe("FETCH");
+    expect(group("n-b")).toBe("FETCH");
+    expect(imported.nodes.find((node) => node.type === "branch")?.data.group).toBe("FETCH");
+    expect(imported.warnings.filter((warning) => warning.includes("outside its group"))).toEqual([]);
     const written = generate(imported.nodes, imported.edges);
-    // Called before the if block, with nothing it would read from there; B after it.
-    expect(written).toContain("    FETCH()\n");
-    expect(written.indexOf("FETCH()")).toBeLessThan(written.indexOf("if (params.rename)"));
-    expect(written.indexOf("if (params.rename)")).toBeLessThan(written.indexOf("    B(ch_meta"));
-    expect(workflowBlock(written, "FETCH")).not.toContain("take:");
+    expect(workflowBlock(written, "FETCH")).toContain("if (params.rename) {");
+    expect(workflowBlock(written, "FETCH")).toMatch(/\n {4}B\(ch_meta\w*\)\n/);
+    // What the call passes is the caller's code: the group takes it.
+    expect(workflowBlock(written, "FETCH")).toContain("take:\n    ids\n");
+    expect(written).toContain("    FETCH(ids)\n");
 
-    // B back in the group: it loops through the branch, and grouping it is refused.
-    const looped = withGroup(imported.nodes, ["n-b"], "FETCH");
-    expect(loopingSteps(looped, imported.edges, "FETCH")).toEqual(["n-b"]);
-    const check = (nodes: typeof looped) =>
+    // The if block out of the group: B, after it, loops through it, and grouping it is refused.
+    const outside = imported.nodes.map((node) =>
+      node.type === "branch" || node.id === "n-rename" ? { ...node, data: withGroupPath(node.data as Record<string, unknown>, []) as NodeData } : node,
+    );
+    expect(loopingSteps(outside, imported.edges, "FETCH")).toEqual(["n-b"]);
+    const check = (nodes: typeof outside) =>
       checkWorkflow(nodes, imported.edges, { missingNfCoreComponents: [], settings: DEFAULT_EXECUTION_SETTINGS, docker: null, nextflow: null, limits: null });
-    expect(check(looped)).toContainEqual(expect.objectContaining({ id: "group-cycle:FETCH", level: "error", nodeId: "n-b" }));
+    expect(check(outside)).toContainEqual(expect.objectContaining({ id: "group-cycle:FETCH", level: "error", nodeId: "n-b" }));
     expect(check(imported.nodes).filter((problem) => problem.id.startsWith("group-cycle"))).toEqual([]);
-    const steps = imported.nodes.filter((node) => node.data.group === "FETCH" && !node.data.branch).map((node) => node.id);
-    expect(groupProblem(imported.nodes, imported.edges, [...steps, "n-b"], "FETCH")).toMatch(/branch \(if\/else\) outside/);
-    expect(groupProblem(imported.nodes, imported.edges, steps, "FETCH")).toBeNull();
+    const withoutB = outside.map((node) => (node.id === "n-b" ? { ...node, data: withGroupPath(node.data as Record<string, unknown>, []) as NodeData } : node));
+    const steps = withoutB.filter((node) => node.data.group === "FETCH").map((node) => node.id);
+    expect(groupProblem(withoutB, imported.edges, [...steps, "n-b"], "FETCH")).toMatch(/branch \(if\/else\) outside/);
+    expect(groupProblem(withoutB, imported.edges, steps, "FETCH")).toBeNull();
   });
 
-  it("sees no loop through steps in if blocks, which are written in their arm, not in the group", () => {
+  it("sees no loop through a subworkflow's own if blocks, which are written in its group", () => {
     const process = (name: string) => [`process ${name} {`, "    input:", "    val x", "    output:", "    val x", "    script:", '    "echo $x"', "}", ""];
     const script = [
       ...process("A"),
@@ -219,7 +223,7 @@ describe("a group in the code", () => {
     ].join("\n");
     const imported = importNextflowScript(script, { path: "main.nf", groupSubworkflows: true });
     registerDynamicNodeDefinitions(imported.definitions);
-    expect(imported.nodes.find((node) => node.id === "n-prepare")?.data.group).toBeUndefined();
+    expect(imported.nodes.find((node) => node.id === "n-prepare")?.data.group).toBe("FETCH");
     const problems = checkWorkflow(imported.nodes, imported.edges, {
       missingNfCoreComponents: [],
       settings: DEFAULT_EXECUTION_SETTINGS,

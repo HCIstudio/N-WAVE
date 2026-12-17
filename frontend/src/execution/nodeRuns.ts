@@ -2,7 +2,7 @@ import type { Node } from "@xyflow/react";
 import type { RunTask } from "../api/runs";
 import { legacyProcessNameForNode } from "../generators/core/generateNextflowScript";
 import { processNamesFor } from "../generators/core/naming";
-import { groupsOf } from "../groups/groups";
+import { groupParentsOf } from "../groups/groups";
 
 /** What the last run did for one node of the canvas. */
 export interface NodeRunSummary {
@@ -107,7 +107,7 @@ const processLookup = (nodes: Node[]): Map<string, string> => {
 
 /** Groups (#221) are workflows of their own: `GROUP:PROC`, `GROUP:SUB:PROC` run as PROC, SUB. */
 const groupNames = (nodes: Node[]): Set<string> =>
-  new Set([...groupsOf(nodes).keys()].map(normalize));
+  new Set([...groupParentsOf(nodes).keys()].map(normalize));
 
 /** The node a task's process belongs to: its first part, after any groups. */
 const nodeOfProcess = (process: string, lookup: Map<string, string>, groups: Set<string>): string | undefined => {

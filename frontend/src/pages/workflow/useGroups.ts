@@ -8,7 +8,10 @@ import { logActivity } from "../../activity/activityLog";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { processNamesFor } from "../../generators/core/naming";
 import {
+  drawnGroupColorsOf,
+  drawnGroupsOf,
   groupName,
+  groupNameProblem,
   groupOf,
   groupProblem,
   groupsOf,
@@ -57,7 +60,8 @@ export const useGroups = ({
   ensureEditable: () => Promise<boolean>;
 }) => {
   const [dialog, setDialog] = useState<GroupDialogState | null>(null);
-  const groups = useMemo(() => groupsOf(nodes), [nodes]);
+  // Groups in groups too.
+  const groups = useMemo(() => drawnGroupsOf(nodes), [nodes]);
 
   /** Names a group can't have: the steps' and the other groups'. */
   const takenNames = useCallback(
@@ -96,16 +100,17 @@ export const useGroups = ({
         group,
         from: "selection",
         initialName: group,
-        initialColor: groupColorsOf(groups).get(group) ?? 0,
+        initialColor: drawnGroupColorsOf(nodes).get(group) ?? 0,
       });
     },
-    [groups],
+    [groups, nodes],
   );
 
   const problemFor = useCallback(
     (name: string): string | null => {
       if (!dialog) return null;
-      if (dialog.mode === "rename") return name === dialog.group ? null : groupProblem(nodes, edges, dialog.ids, name, takenNames(dialog.group));
+      // A new name changes nothing else.
+      if (dialog.mode === "rename") return name === dialog.group ? null : groupNameProblem(name, takenNames(dialog.group));
       return groupProblem(nodes, edges, dialog.ids, name, takenNames());
     },
     [dialog, nodes, edges, takenNames],

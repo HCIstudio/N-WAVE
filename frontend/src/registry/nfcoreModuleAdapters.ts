@@ -243,7 +243,9 @@ export const generateNfCoreModuleNode =
     const { node, processName, incomingEdges, resolveChannelNameForEdge, channelNameMap } =
       context;
     const moduleAlias = sanitizeProcessName(processName).toUpperCase();
-    const includeStatement = includeFor(adapter.processName, moduleAlias, adapter.modulePath);
+    // The project's own copy where it keeps it (a file of its own), else the catalog's place.
+    const includePath = typeof node.data.nfcoreIncludePath === "string" ? node.data.nfcoreIncludePath : adapter.modulePath;
+    const includeStatement = includeFor(adapter.processName, moduleAlias, includePath);
     const inputChannels = buildNfCoreInputChannels({
       adapter,
       data: node.data,

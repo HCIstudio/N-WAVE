@@ -14,6 +14,8 @@ import { lowerSnake } from "../../generators/core/naming";
 import {
   blockBody,
   closingBracket,
+  GROUP_MARK,
+  withGroupMarks,
   closureParameterAt,
   closureParameterNames,
   joinOutputReferences,
@@ -25,6 +27,8 @@ import {
   workflowSections,
 } from "./nextflowSource";
 import { directoryOf, normalizePath, relativePath } from "./projectPaths";
+
+export { GROUP_MARK };
 
 export interface ExpandOptions {
   files?: Record<string, string>;
@@ -41,6 +45,8 @@ export interface ExpandedWorkflows {
   source: string;
   /** Each grouped step's name (the step's call, or the channel its code sets), with its group. */
   groups: Map<string, string>;
+  /** Each group's groups around it, outermost first (a subworkflow another one calls). */
+  groupParents: Map<string, string[]>;
   /** The subworkflows written out, by the name the code called them. */
   expanded: string[];
   /**
@@ -49,6 +55,8 @@ export interface ExpandedWorkflows {
    * name Nextflow matches a config's `withName:` against.
    */
   callPaths: Map<string, string[]>;
+  /** What each group emits, as its workflow names it: the export names its emits so again. */
+  groupEmits: Map<string, Array<{ name: string; expression: string }>>;
 }
 
 const MAX_DEPTH = 12;
@@ -73,6 +81,9 @@ const renameIn = (code: string, renames: Map<string, string>): string => {
   }
   return result + code.slice(last);
 };
+
+/** A line marked as in the group, when there is one. */
+const markedLine = (line: string, group: string | null, indent = ""): string => (group ? `${indent}${GROUP_MARK} ${group}\n${line}` : line);
 
 /** The arguments of a call, split at its top-level commas (comments dropped). */
 const splitArgs = (text: string): string[] => {
@@ -185,11 +196,52 @@ type Scope = Map<string, Resolved>;
 const isSimple = (argument: string): boolean =>
   /^(?:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\[\d+\])?|-?\d+(?:\.\d+)?|true|false|null|'[^'\\\n]*'|"[^"\\$\n]*"|\[\])$/.test(argument);
 
-/** A value (`params.a || params.b`): read in place, in brackets. */
-const isPlainValue = (argument: string): boolean => /^[\w.\s!&|=<>'"+\-*/?:]+$/.test(argument) && !argument.includes("\n");
+/** A value (`params.a || params.b`, `params.a && !(params.b) ? params.c : null`): read in place, in brackets. No calls. */
+const isPlainValue = (argument: string): boolean => {
+  if (!/^[\w.\s!&|=<>'"+\-*/?:()]+$/.test(argument) || argument.includes("\n") || /[\w$]\s*\(/.test(argument)) return false;
+  let depth = 0;
+  for (const character of argument) {
+    depth += character === "(" ? 1 : character === ")" ? -1 : 0;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+};
+
+/** `x = NAME(a).reads…`: `NAME(a)`, then `x = NAME.out.reads…`. */
+const pickedCallsApart = (main: string, isWorkflow: (name: string) => boolean): string => {
+  const masked = maskSource(main);
+  const pattern = /(^|\n)([ \t]*)((?:def[ \t]+)?[A-Za-z_]\w*[ \t]*=[ \t]*)([A-Za-z_]\w*)[ \t]*\(/g;
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+    if (!isWorkflow(match[4])) continue;
+    const open = (match.index ?? 0) + match[0].length - 1;
+    const close = closingBracket(masked, open);
+    if (close === -1) break;
+    // An output by name, not a method (`.view()`, `.map { … }`).
+    const picked = masked.slice(close + 1).match(/^[ \t]*\.[ \t]*(?!out\b)([A-Za-z_]\w*)(?![\w$])(?![ \t]*[({])/);
+    if (!picked) continue;
+    const start = (match.index ?? 0) + match[1].length;
+    edits.push({
+      start,
+      end: close + 1 + picked[0].length,
+      text: `${match[2]}${main.slice(masked.lastIndexOf(match[4], open), close + 1)}\n${match[2]}${match[3]}${match[4]}.out.${picked[1]}`,
+    });
+  }
+  let result = main;
+  for (const edit of edits.reverse()) result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+  return result;
+};
+
+/** Code that reads no variable of the workflow: only parameters, Nextflow's globals and literals. */
+const GLOBALS = new Set(["params", "workflow", "projectDir", "launchDir", "baseDir", "moduleDir", "nextflow", "true", "false", "null", "in", "instanceof", "as", "new", "file", "files"]);
+const readsOnlyGlobals = (code: string): boolean => {
+  const masked = maskSource(code);
+  return [...masked.matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)].every((match) => GLOBALS.has(match[0]));
+};
 
 export const expandWorkflows = (original: string, { files: projectFiles = {}, path = "main.nf", keepsWhole }: ExpandOptions = {}): ExpandedWorkflows => {
-  const none: ExpandedWorkflows = { source: original, groups: new Map(), expanded: [], callPaths: new Map() };
+  const none: ExpandedWorkflows = { source: original, groups: new Map(), groupParents: new Map(), expanded: [], callPaths: new Map(), groupEmits: new Map() };
+  const groupEmits = new Map<string, Array<{ name: string; expression: string }>>();
   // `STEP\n.out\n.bam` read as `STEP.out.bam`, here and in the project's files.
   const source = joinOutputReferences(original);
   const joined = new Map<string, string>();
@@ -313,6 +365,8 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
   const includes = new Map<string, string>();
   const groupNames = new Set<string>();
   const groups = new Map<string, string>();
+  /** Each group's own parent: the subworkflow that calls it. */
+  const parentOf = new Map<string, string>();
   const expanded: string[] = [];
   const callPaths = new Map<string, string[]>();
 
@@ -344,9 +398,15 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     let last = 0;
     for (const match of masked.matchAll(reference)) {
       const emits = emitted.get(match[1]) ?? [];
-      const emit = match[2] ? emits.find((candidate) => candidate.name === match[2]) : emits[match[3] ? Number(match[3]) : 0];
-      if (!emit || (!match[2] && !match[3] && emits.length !== 1)) continue;
       const at = match.index ?? 0;
+      // All of them, read as one (`def out = NAME.out`, then `out.bam`): by name.
+      if (!match[2] && !match[3] && emits.length > 1) {
+        result += `${code.slice(last, at)}[${emits.map((emit) => `${emit.name}: ${emit.expression}`).join(", ")}]`;
+        last = at + match[0].length;
+        continue;
+      }
+      const emit = match[2] ? emits.find((candidate) => candidate.name === match[2]) : emits[match[3] ? Number(match[3]) : 0];
+      if (!emit) continue;
       result += code.slice(last, at) + emit.expression;
       last = at + match[0].length;
     }
@@ -363,9 +423,13 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     scope: Scope,
     depth: number,
     trail: string[],
+    group: string | null,
   ): { code: string; emitted: Map<string, Array<{ name: string; expression: string }>>; nested: boolean } => {
     const emitted = new Map<string, Array<{ name: string; expression: string }>>();
     if (depth >= MAX_DEPTH) return { code: main, emitted, nested: false };
+    // A subworkflow whose output is picked where it is called (`x = NAME(a).reads.map { … }`) is
+    // called on a line of its own first, and the expression reads its output.
+    main = pickedCallsApart(main, (name) => scope.get(name)?.kind === "workflow" && !trail.includes(name));
     const masked = maskSource(main);
     const pattern = /(^|\n)([ \t]*)(?:([A-Za-z_]\w*)[ \t]*=[ \t]*)?([A-Za-z_]\w*)[ \t]*\(/g;
     const pieces: string[] = [];
@@ -388,14 +452,14 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
       if (match[3] && setLine) continue;
       const rest = line[0] + (setLine?.[0] ?? "");
       const args = splitArgs(readOutputs(main.slice(open + 1, close), emitted));
-      const written = writeOut(match[4], resolved, args, depth + 1, [...trail, match[4]]);
+      const written = writeOut(match[4], resolved, args, depth + 1, [...trail, match[4]], group);
       if (!written || (target && written.emits.length !== 1)) continue;
       let start = (match.index ?? 0) + match[1].length;
       // The comments right above the call describe it: its group says that now.
       const above = masked.slice(last, start).match(/(?:^|\n)(?:[ \t]*\/\/[^\n]*\n)+$/);
       if (above) start -= above[0].length - (above[0].startsWith("\n") ? 1 : 0);
       pieces.push(readOutputs(main.slice(last, start), emitted));
-      pieces.push(match[2] + written.code + (target ? `\n${match[2]}${target} = ${written.emits[0].expression}` : ""));
+      pieces.push(match[2] + written.code + (target ? `\n${markedLine(`${match[2]}${target} = ${written.emits[0].expression}`, group, match[2])}` : ""));
       emitted.set(match[4], written.emits);
       last = close + 1 + rest.length;
       pattern.lastIndex = last;
@@ -412,6 +476,7 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     args: string[],
     depth: number,
     trail: string[],
+    callerGroup: string | null,
   ): { code: string; emits: Array<{ name: string; expression: string }> } | null => {
     const sections = workflowSections(blockBody(resolved.item.text));
     if (sections.publish.trim() || sections.onComplete.trim() || sections.onError.trim()) return null;
@@ -421,6 +486,7 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     const fileNames = resolved.file && resolved.file !== scriptPath ? carryTopLevel(resolved.file, scope) : new Map<string, string>();
     let group = name;
     for (let index = 2; groupNames.has(group); index += 1) group = `${name}_${index}`;
+    groupNames.add(group);
     const suffix = lowerSnake(group) || group.toLowerCase();
 
     // Names that would clash in one workflow: its variables and its steps.
@@ -429,9 +495,18 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     const assigned = new Set([...assignedNames(main)].filter((variable) => !fileNames.has(variable)));
     const substituted = new Map<string, string>();
     const preamble: string[] = [];
+    // Nextflow runs an event handler (`workflow.onComplete { … }`) of a named workflow where `params`
+    // is null: a take it reads keeps a variable of its own, set before.
+    const maskedMain = maskSource(main);
+    const handlers = [...maskedMain.matchAll(/\bworkflow\s*\.\s*on(?:Complete|Error)\s*\{/g)].map((match) => {
+      const open = (match.index ?? 0) + match[0].length - 1;
+      return maskedMain.slice(open, closingBracket(maskedMain, open) + 1);
+    });
     takes.forEach((take, index) => {
       const argument = args[index];
-      if (!assigned.has(take) && isSimple(argument)) substituted.set(take, argument);
+      const readInHandler = /\bparams\b/.test(argument) && handlers.some((handler) => new RegExp(`(?<![\\w.$])${take}(?![\\w$])`).test(handler));
+      if (readInHandler) assigned.add(take);
+      else if (!assigned.has(take) && isSimple(argument)) substituted.set(take, argument);
       else if (!assigned.has(take) && isPlainValue(argument)) substituted.set(take, `(${argument})`);
       else assigned.add(take);
     });
@@ -466,14 +541,24 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     }
     const fileRenames = [...fileNames].filter(([variable, renamed]) => variable !== renamed);
     const allRenames = new Map([...renames, ...stepNames, ...fileRenames]);
+    /** Takes set from what the call passes: the caller's code, in the caller's group. */
+    const passed = new Set<string>();
+    const ownAssigned = assignedNames(main);
     takes.forEach((take, index) => {
       if (substituted.has(take)) return;
-      preamble.push(`${renames.get(take) ?? take} = ${args[index]}`);
+      // A value from the parameters alone is set in the subworkflow, which reads it (another
+      // workflow's variables aren't seen there); one from the caller's channels, where they are.
+      preamble.push(markedLine(`${renames.get(take) ?? take} = ${args[index]}`, readsOnlyGlobals(args[index]) ? group : callerGroup));
+      if (!ownAssigned.has(take)) passed.add(renames.get(take) ?? take);
     });
 
     let body = renameIn(main, allRenames);
     body = renameIn(body, substituted);
-    const inner = expandCalls(body, scope, depth, trail);
+    // Its own if blocks are written in its group (those inside them too); a branch around its call is not.
+    body = withGroupMarks(body, group);
+    const groupsBefore = [...groupNames];
+    const inner = expandCalls(body, scope, depth, trail, group);
+    for (const nested of groupNames) if (!groupsBefore.includes(nested) && !parentOf.has(nested)) parentOf.set(nested, group);
     body = inner.code;
 
     // What it emits, as the caller reads it.
@@ -483,22 +568,20 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
       if (isSimple(expression)) return { name: emit.name, expression };
       const variable = unique(`${suffix}_${lowerSnake(emit.name) || emit.name}`, variables, "out");
       variables.add(variable);
-      body += `\n${variable} = ${expression}`;
+      body += `\n${markedLine(`${variable} = ${expression}`, group)}`;
       return { name: emit.name, expression: variable };
     });
 
     const code = [...preamble, body.replace(/^\s*\n/, "").replace(/\s+$/, "")].join("\n");
-    groupNames.add(group);
     expanded.push(name);
-    if (!inner.nested) {
-      // A subworkflow of steps only: a group.
-      for (const called of calledNames(body)) if (stepsCalled.has(called)) groups.set(called, group);
-      for (const variable of assignedNames(code)) if (!groups.has(variable)) groups.set(variable, group);
-    }
+    if (!groupEmits.has(group)) groupEmits.set(group, emits);
+    // Each subworkflow a group: its steps, and those of the ones it calls in theirs.
+    for (const called of calledNames(body)) if (stepsCalled.has(called) && !groups.has(called)) groups.set(called, group);
+    for (const variable of assignedNames(code)) if (!groups.has(variable) && !passed.has(variable)) groups.set(variable, group);
     return { code, emits };
   };
 
-  const result = expandCalls(entryMain, scriptScope, 0, []);
+  const result = expandCalls(entryMain, scriptScope, 0, [], null);
   if (!result.nested) return none;
 
   // The entry workflow with its calls written out, and what else reads their outputs (publish:, …).
@@ -542,5 +625,11 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     rebuilt = `${rebuilt.slice(0, firstInclude.start)}${added}\n${rebuilt.slice(firstInclude.start)}`;
   }
   if (newImports.length > 0) rebuilt = `${newImports.join("\n")}\n\n${rebuilt}`;
-  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, expanded, callPaths };
+  const groupParents = new Map<string, string[]>();
+  for (const group of groupNames) {
+    const parents: string[] = [];
+    for (let parent = parentOf.get(group); parent && !parents.includes(parent); parent = parentOf.get(parent)) parents.unshift(parent);
+    groupParents.set(group, parents);
+  }
+  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, groupParents, expanded, callPaths, groupEmits };
 };

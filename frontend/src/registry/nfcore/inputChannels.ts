@@ -220,7 +220,10 @@ export const buildNfCoreGroupChannels = (
     if (connected.length === 0) {
       // Nothing to run on yet; unless the pipeline calls it so (an import).
       if (group === primaryGroup && hasPathPorts && !data.nfcoreWithoutPrimary) return null;
-      channels.push({ name: emptyGroupLiteral(items, literalFor) });
+      // A whole tuple the pipeline passes as one expression (`FASTQDL(ch_sra_reads.fastqdl)`): as it is.
+      const vals = items.filter((item) => item.kind !== "meta");
+      const whole = ((data.nfcoreWholeArguments ?? []) as string[]).includes(vals[0]?.name ?? "");
+      channels.push({ name: vals.length === 1 && whole ? literalFor(vals[0].name) : emptyGroupLiteral(items, literalFor) });
       continue;
     }
 
@@ -232,6 +235,11 @@ export const buildNfCoreGroupChannels = (
     const simple = connected.length === 1 && connected[0].item.mode !== "collect" ? connected[0] : null;
     if (simple) {
       const shape = shapeFor(simple.item.name);
+      // As the imported pipeline passes it.
+      if (shape === "asWritten" || shape === "asWrittenFirst") {
+        channels.push({ name: `${simple.upstream}${shape === "asWrittenFirst" ? ".first()" : ""}` });
+        continue;
+      }
       const first = simple.item.mode === "first" ? ".first()" : "";
       const local = localName(simple.item.name);
       const metaAndFile =

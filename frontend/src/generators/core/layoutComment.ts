@@ -3,7 +3,8 @@
 //
 //   // N-WAVE layout: FILTER_BARRY 320,120 "Filter Barry"; MERGE 560,180 "Merge"
 //
-// A step in a group carries the group and its color: `TRIM 40,80 @QC#2`.
+// A step in a group carries the group and its color: `TRIM 40,80 @QC#2`; in a group in a group,
+// the outer ones first (`STAR 40,80 @RNASEQ:ALIGN_STAR#2`). A branch in a group carries its groups.
 //
 // One entry per node: its name in the workflow (process names; input nodes
 // and channel operators by the name processNamesFor gives them), where it
@@ -22,6 +23,8 @@ export interface LayoutEntry {
   label?: string;
   /** The group (subworkflow) the step is in. */
   group?: string;
+  /** The groups that group is in, outermost first. */
+  groupParents?: string[];
   /** Its color (#318): a place in GROUP_COLORS. */
   color?: number;
 }
@@ -58,14 +61,15 @@ export const parseLayoutComment = (script: string): Map<string, LayoutEntry> => 
     .find((candidate) => candidate.trim().startsWith(LAYOUT_PREFIX));
   if (!line) return entries;
   const text = line.trim().slice(LAYOUT_PREFIX.length);
-  const entry = /\s*([A-Za-z_][A-Za-z0-9_]*)\s+(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s+@([A-Za-z_][A-Za-z0-9_]*)(?:#(\d+))?)?\s*(?:;|$)/gy;
+  const entry = /\s*([A-Za-z_][A-Za-z0-9_]*)\s+(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s+@([A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z_][A-Za-z0-9_]*)*)(?:#(\d+))?)?\s*(?:;|$)/gy;
   for (let match = entry.exec(text); match; match = entry.exec(text)) {
     entries.set(match[1], {
       name: match[1],
       x: Number(match[2]),
       y: Number(match[3]),
       ...(match[4] !== undefined ? { label: match[4].replace(/\\(.)/g, "$1") } : {}),
-      ...(match[5] ? { group: match[5] } : {}),
+      ...(match[5] ? { group: match[5].split(":").at(-1) as string } : {}),
+      ...(match[5]?.includes(":") ? { groupParents: match[5].split(":").slice(0, -1) } : {}),
       ...(match[5] && match[6] !== undefined ? { color: Number(match[6]) } : {}),
     });
   }

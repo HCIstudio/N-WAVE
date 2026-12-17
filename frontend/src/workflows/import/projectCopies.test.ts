@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import catalog from "../../registry/nfcore/catalog.json";
+import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
+import { registerDynamicNodeDefinitions } from "../../registry/nodeDefinitions";
 import { importNextflowScript, type NfCoreCatalogForImport } from "./importScript";
 import { readProject } from "./readProject";
 
@@ -64,6 +66,105 @@ describe("a project's own copies of nf-core components", () => {
     expect(data.nfcoreCopy).toBe("project");
     expect(data.nfcoreCatalogDirs).toBeUndefined();
     expect(imported.warnings.join("\n")).not.toContain("catalog version");
+  });
+
+  it("runs the project's copy kept as a file of its own, and the export includes that file", () => {
+    const read = readProject({
+      "p/main.nf": `include { FASTQC } from './modules/nf-core/fastqc'
+
+workflow {
+    FASTQC(channel.of([[id: 'a'], file('a.fq')]))
+    FASTQC.out.html.view()
+}
+`,
+      "p/modules/nf-core/fastqc.nf": FASTQC("tuple val(meta), path(reads)"),
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const data = imported.nodes.find((candidate) => candidate.data.label === "FASTQC")?.data as Record<string, unknown>;
+    expect(data.nfcoreCopy).toBe("project");
+    registerDynamicNodeDefinitions(imported.definitions);
+    expect(generateNextflowScript(imported.nodes, imported.edges, "wf", "results")).toContain("include { FASTQC } from './modules/nf-core/fastqc'\n");
+  });
+
+  it("runs an older copy that takes the catalog's first inputs only, and calls it with those", () => {
+    const takes = ["input_workflow", "validate_params", "parameters_schema", "help", "help_full", "show_hidden", "before_text", "after_text", "command"];
+    const read = readProject({
+      "p/main.nf": `include { UTILS_NFSCHEMA_PLUGIN } from './subworkflows/nf-core/utils_nfschema_plugin'
+
+workflow {
+    UTILS_NFSCHEMA_PLUGIN(workflow, true, null, false, false, false, '', '', 'nextflow run')
+}
+`,
+      "p/subworkflows/nf-core/utils_nfschema_plugin/main.nf": `workflow UTILS_NFSCHEMA_PLUGIN {
+    take:
+    ${takes.join("\n    ")}
+
+    main:
+    log.info(command)
+
+    emit:
+    dummy_emit = true
+}
+`,
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const data = imported.nodes.find((candidate) => candidate.data.label === "UTILS_NFSCHEMA_PLUGIN")?.data as Record<string, unknown>;
+    expect(data.nfcoreCopy).toBe("project");
+    registerDynamicNodeDefinitions(imported.definitions);
+    const call = generateNextflowScript(imported.nodes, imported.edges, "wf", "results").match(/UTILS_NFSCHEMA_PLUGIN\(([^\n]*)\)\n/)?.[1] ?? "";
+    expect(call.split(",")).toHaveLength(takes.length);
+  });
+
+  it("runs the catalog's version of a copy that includes a component which runs the catalog's", () => {
+    const read = readProject({
+      "p/main.nf": `include { SAMTOOLS_STATS } from './modules/nf-core/samtools/stats/main'
+include { BAM_STATS_SAMTOOLS } from './subworkflows/nf-core/bam_stats_samtools/main'
+
+workflow {
+    ch_bam = channel.of([[id: 'a'], file('a.bam'), file('a.bam.bai')])
+    SAMTOOLS_STATS(ch_bam, [[:], [], []])
+    BAM_STATS_SAMTOOLS(ch_bam, [[:], [], []])
+    BAM_STATS_SAMTOOLS.out.stats.view()
+    ch_versions = channel.empty().mix(BAM_STATS_SAMTOOLS.out.versions)
+    ch_versions.view()
+}
+`,
+      // Its own copy of the module takes other inputs: the step runs the catalog's.
+      "p/modules/nf-core/samtools/stats/main.nf": `process SAMTOOLS_STATS {
+    input:
+    tuple val(meta), path(input)
+    output:
+    tuple val(meta), path("*.stats"), emit: stats
+    script:
+    "samtools stats $input"
+}
+`,
+      "p/subworkflows/nf-core/bam_stats_samtools/main.nf": `include { SAMTOOLS_STATS } from '../../../modules/nf-core/samtools/stats/main'
+
+workflow BAM_STATS_SAMTOOLS {
+    take:
+    ch_bam_bai
+    ch_fasta_fai
+
+    main:
+    SAMTOOLS_STATS(ch_bam_bai, ch_fasta_fai)
+
+    emit:
+    stats    = SAMTOOLS_STATS.out.stats
+    flagstat = SAMTOOLS_STATS.out.stats
+    idxstats = SAMTOOLS_STATS.out.stats
+}
+`,
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const copyOf = (label: string) => (imported.nodes.find((candidate) => candidate.data.label === label)?.data as Record<string, unknown> | undefined)?.nfcoreCopy;
+    expect(copyOf("SAMTOOLS_STATS")).toBe("catalog");
+    expect(copyOf("BAM_STATS_SAMTOOLS")).toBe("catalog");
+    // The catalog's version gives its versions to the topic: the code's `.out.versions` reads none.
+    registerDynamicNodeDefinitions(imported.definitions);
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(script).not.toContain("BAM_STATS_SAMTOOLS.out.versions");
+    expect(script).toMatch(/channel\.empty\(\)\.mix\(channel\.empty\(\)\)/);
   });
 
   it("runs the catalog's version when the project's copy is no process at all", () => {

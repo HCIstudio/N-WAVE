@@ -3,7 +3,7 @@
 
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { fileByteLength, type FileContent } from "../../utils/fileContent";
-import { maskSource, type TopLevelItem, topLevelItems } from "./nextflowSource";
+import { maskSource, readIncludeItem, type TopLevelItem, topLevelItems } from "./nextflowSource";
 import { directoryOf, normalizePath, relativePath } from "./projectPaths";
 
 /** The names code calls: `FOO(…)`, `helper(…)`. */
@@ -73,7 +73,7 @@ export const createProjectReader = ({
   ):
     | { kind: "process"; text: string }
     | { kind: "workflow"; item: TopLevelItem; file: string }
-    | { kind: "function"; text: string }
+    | { kind: "function"; text: string; imports: string[]; plugins: Array<{ name: string; alias: string; path: string }> }
     | null => {
     const file = fileFor(from, path);
     if (!file) return null;
@@ -81,7 +81,20 @@ export const createProjectReader = ({
       (candidate) => candidate.name === name && ["process", "workflow", "function"].includes(candidate.kind),
     );
     if (!item) return null;
-    if (item.kind === "function") return { kind: "function", text: functionsCalled(file, [name]).join("\n\n") };
+    if (item.kind === "function") {
+      // With its file's Groovy imports (`import org.yaml.snakeyaml.Yaml`): the function may use them.
+      const imports = topLevelItems(files[file])
+        .filter((other) => other.kind === "other" && /^import\s/.test(other.text))
+        .map((other) => other.text);
+      // And the plugin functions they call (`validate` from 'plugin/nf-schema').
+      const text = functionsCalled(file, [name]).join("\n\n");
+      const called = namesCalledIn(text);
+      const plugins = topLevelItems(files[file])
+        .filter((other) => other.kind === "include")
+        .flatMap((other) => readIncludeItem(other.text))
+        .filter((include) => include.path.startsWith("plugin/") && called.has(include.alias));
+      return { kind: "function", text, imports, plugins };
+    }
     return item.kind === "process" ? { kind: "process", text: item.text } : { kind: "workflow", item, file };
   };
   /** The functions of a file that code calling `names` needs (those they call too), as written. */

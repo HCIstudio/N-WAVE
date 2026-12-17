@@ -83,11 +83,13 @@ describe("expandWorkflows", () => {
     expect(expanded.source).toMatch(/ch_versions_prepare = channel\.empty\(\)/);
   });
 
-  it("groups the steps of a workflow that calls no other one", () => {
+  it("groups each workflow's steps, a workflow it calls in its own group", () => {
     expect(expanded.groups.get("TRIM")).toBe("PREPARE");
     expect(expanded.groups.get("CLEAN")).toBe("PREPARE");
-    // PIPELINE calls PREPARE: its own steps aren't in a group.
-    expect(expanded.groups.has("REPORT")).toBe(false);
+    // PIPELINE calls PREPARE: its own steps are in its group, PREPARE's group in it.
+    expect(expanded.groups.get("REPORT")).toBe("PIPELINE");
+    expect(expanded.groupParents.get("PREPARE")).toEqual(["PIPELINE"]);
+    expect(expanded.groupParents.get("PIPELINE")).toEqual([]);
   });
 
   it("includes a function the written-out code calls only inside a string", () => {
@@ -107,6 +109,131 @@ describe("expandWorkflows", () => {
     const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
     expect(written.source).toContain("${getWorkflowVersion()}");
     expect(written.source).toContain("include { getWorkflowVersion } from 'plugin/nf-core-utils'");
+  });
+
+  it("keeps a take an event handler reads as a variable, as Nextflow's handlers can't read params", () => {
+    const files = {
+      "main.nf": [
+        "include { COMPLETION } from './completion'",
+        "workflow {",
+        "    COMPLETION(params.email, params.outdir)",
+        "}",
+        "",
+      ].join("\n"),
+      "completion.nf": [
+        "workflow COMPLETION {",
+        "    take:",
+        "    email",
+        "    outdir",
+        "    main:",
+        "    log.info(outdir)",
+        "    workflow.onComplete {",
+        "        if (email) {",
+        '            log.info("mail to ${email}")',
+        "        }",
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(written.source).toMatch(/\bemail\w* = params\.email\b/);
+    expect(written.source).toContain("log.info(params.outdir)");
+    expect(written.source).not.toMatch(/onComplete[\s\S]*params\.email/);
+  });
+
+  it("brings a function's Groovy imports and plugin includes along with it", () => {
+    const files = {
+      "main.nf": [
+        "include { versionsOf } from './lib/utils'",
+        "workflow {",
+        "    channel.fromPath(params.versions).map { versionsOf(it) }.view()",
+        "}",
+        "",
+      ].join("\n"),
+      "lib/utils.nf": [
+        "import org.yaml.snakeyaml.Yaml",
+        "include { validate } from 'plugin/nf-schema'",
+        "",
+        "def versionsOf(file) {",
+        "    validate([:], 'schema.json')",
+        "    new Yaml().load(file.text)",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const imported = importNextflowScript(files["main.nf"], { files, path: "main.nf" });
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(script).toContain("import org.yaml.snakeyaml.Yaml");
+    expect(script.match(/include \{ validate \} from 'plugin\/nf-schema'/g)).toHaveLength(1);
+    expect(script.indexOf("import org.yaml.snakeyaml.Yaml")).toBeLessThan(script.indexOf("def versionsOf"));
+  });
+
+  it("defines a function two files name alike under the name the script calls it", () => {
+    const files = {
+      "main.nf": [
+        "include { A } from './a'",
+        "include { B } from './b'",
+        "workflow {",
+        "    A(channel.of(1))",
+        "    B(channel.of(2))",
+        "}",
+        "",
+      ].join("\n"),
+      "a.nf": ["def keyOf(x) {", "    x + 1", "}", "", "workflow A {", "    take:", "    ch", "    main:", "    ch.map { keyOf(it) }.view()", "}", ""].join("\n"),
+      "b.nf": ["def keyOf(x) {", "    x * 2", "}", "", "workflow B {", "    take:", "    ch", "    main:", "    ch.map { keyOf(it) }.view()", "}", ""].join("\n"),
+    };
+    const imported = importNextflowScript(files["main.nf"], { files, path: "main.nf" });
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    const called = [...script.matchAll(/\b(keyOf\w*)\(it\)/g)].map((match) => match[1]);
+    expect(new Set(called).size).toBe(2);
+    for (const name of called) expect(script).toMatch(new RegExp(`def ${name}\\(x\\)`));
+  });
+
+  it("writes out a subworkflow called inside an expression, or with one output picked", () => {
+    const files = {
+      "main.nf": [
+        "include { TRIM } from './trim'",
+        "include { COUNT } from './count'",
+        "workflow {",
+        "    ch_trimmed = TRIM(channel.of(1)).reads.map { it * 2 }",
+        "    ch_counted = COUNT(ch_trimmed).counts",
+        "    ch_counted.view()",
+        "}",
+        "",
+      ].join("\n"),
+      "trim.nf": ["workflow TRIM {", "    take:", "    ch", "    main:", "    ch_out = ch.map { it + 1 }", "    emit:", "    reads = ch_out", "}", ""].join("\n"),
+      "count.nf": ["workflow COUNT {", "    take:", "    ch", "    main:", "    ch_n = ch.count()", "    emit:", "    counts = ch_n", "}", ""].join("\n"),
+    };
+    const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(written.expanded.sort()).toEqual(["COUNT", "TRIM"]);
+    expect(written.source).not.toMatch(/\b(?:TRIM|COUNT)\(/);
+    expect(written.source).toMatch(/ch_trimmed = \S+\.map \{ it \* 2 \}/);
+  });
+
+  it("reads an output by name from a call's result kept whole", () => {
+    const script = [
+      "process SPLIT {",
+      "    input:",
+      "    path x",
+      "    output:",
+      "    path 'a.txt', emit: first",
+      "    path 'b.txt', emit: second",
+      "    script:",
+      "    \"split $x\"",
+      "}",
+      "",
+      "workflow {",
+      "    parts = SPLIT(channel.fromPath(params.input))",
+      "    ch_both = parts.second.mix(parts.first)",
+      "    ch_both.view()",
+      "}",
+      "",
+    ].join("\n");
+    const imported = importNextflowScript(script);
+    const written = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(written).toMatch(/SPLIT\.out\.second\.mix\(SPLIT\.out\.first\)/);
+    expect(written).not.toMatch(/\.out\.\w+\.(?:first|second)\b/);
   });
 
   it("leaves a workflow whole when asked", () => {

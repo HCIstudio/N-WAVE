@@ -668,10 +668,12 @@ export const generateChannelOperatorNode: NodeGenerator = ({
   // Not `ch_…`: that reads as a channel other steps use.
   const base =
     String(node.data.label || "channels").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^ch_/, "") || "channels";
+  // Imported code keeps the names the pipeline gave its variables, where they are free.
+  const asWritten = node.data.channelLocalsAsWritten === true;
   const localName = (name: string) => {
     if (!locals.has(name)) {
       // Imported code already has the prefix.
-      const wanted = name.startsWith(`${base}_`) ? name : `${base}_${name}`;
+      const wanted = asWritten || name.startsWith(`${base}_`) ? name : `${base}_${name}`;
       locals.set(name, channelNameFor ? channelNameFor(wanted) : sanitizeVarName(`${node.id}_${name}`));
     }
     return locals.get(name) as string;

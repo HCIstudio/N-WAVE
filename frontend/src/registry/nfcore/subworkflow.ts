@@ -133,7 +133,9 @@ export const generateNfCoreSubworkflowNode =
     buildMixedChannelExpression,
     sanitizeVarName,
   }) => {
-    const takes = manifest.takes ?? [];
+    // The project's older copy takes the catalog's first inputs only.
+    const takeCount = typeof node.data.nfcoreTakeCount === "number" ? node.data.nfcoreTakeCount : undefined;
+    const takes = (manifest.takes ?? []).slice(0, takeCount);
     let connected = 0;
     const args = takes.map((take) => {
       if (take.kind === "channel") {
@@ -183,7 +185,8 @@ export const generateNfCoreSubworkflowNode =
     return {
       processScript: "",
       includeStatements: [
-        includeFor(manifest.processName, alias, manifest.modulePath),
+        // The project's own copy where it keeps it (a file of its own), else the catalog's place.
+        includeFor(manifest.processName, alias, typeof node.data.nfcoreIncludePath === "string" ? node.data.nfcoreIncludePath : manifest.modulePath),
       ],
       // Raw selectors from the settings; inner processes are named
       // "<alias>:<PROCESS>", so `withName: '.*:SALMON_QUANT'` matches.

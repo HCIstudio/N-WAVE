@@ -2,7 +2,9 @@
 // an nf-core subworkflow's, whose Step in shows the steps themselves. Folding
 // changes only what the canvas shows, never the code: the group is folded
 // while its steps say `groupFolded` (saved with the workflow, left out of the
-// code's signature).
+// code's signature): `true` for their own group, or the names of the folded
+// groups they are in (a group in a group). Folding a group folds the groups
+// in it with it.
 //
 // The folded node takes what comes into the group (one input per channel
 // from outside, as the group's `take:`) and gives what leaves it (one output
@@ -14,8 +16,9 @@
 
 import type { Edge, Node } from "@xyflow/react";
 import { isBranchNode } from "../branches/branches";
-import { groupColor, groupColorsOf } from "./groupColors";
-import { drawnGroupsOf, groupOf, groupTitle } from "./groups";
+import { groupColor } from "./groupColors";
+import { drawnGroupColorsOf, drawnGroupsOf, groupOf, groupParentsOf, groupTitle } from "./groups";
+import { ownGroupPath } from "./nesting";
 
 type AnyNode = Pick<Node, "id" | "type" | "data" | "position">;
 
@@ -29,17 +32,26 @@ export const CONTEXT_CLASS = "group-context";
 /** Data the canvas shows, not the workflow: left out of the code's signature. */
 export const VIEW_ONLY_KEYS = ["groupFolded", "groupColor"] as const;
 
-const isFoldedStep = (node: AnyNode): boolean => (node.data as { groupFolded?: unknown }).groupFolded === true;
+/** The folded groups a step says it is in. */
+const foldedOf = (node: AnyNode): string[] => {
+  const group = groupOf(node);
+  if (!group) return [];
+  const flag = (node.data as { groupFolded?: unknown }).groupFolded;
+  if (flag === true) return [group];
+  const path = ownGroupPath(node);
+  return Array.isArray(flag) ? path.filter((name) => flag.includes(name)) : [];
+};
 
 /** The folded groups: those any of whose steps says so. */
 export const foldedGroups = (nodes: AnyNode[]): Set<string> => {
   const folded = new Set<string>();
-  for (const node of nodes) {
-    const group = groupOf(node);
-    if (group && isFoldedStep(node)) folded.add(group);
-  }
+  for (const node of nodes) for (const group of foldedOf(node)) folded.add(group);
   return folded;
 };
+
+/** The folded group a group's steps are drawn in, when it or a group around it is folded: the outermost. */
+export const foldShowing = (nodes: AnyNode[], group: string, folded: Set<string> = foldedGroups(nodes)): string | null =>
+  [...(groupParentsOf(nodes).get(group) ?? []), group].find((name) => folded.has(name)) ?? null;
 
 /**
  * The nodes with these groups folded or unfolded (all groups when unset).
@@ -52,12 +64,18 @@ export const withFolded = <T extends AnyNode & { selected?: boolean }>(
 ): T[] =>
   nodes.map((node) => {
     const group = groupOf(node);
-    if (!group || (groups && !groups.includes(group)) || isFoldedStep(node) === folded) return node;
+    if (!group) return node;
+    const path = ownGroupPath(node);
+    const before = foldedOf(node);
+    const changed = path.filter((name) => !groups || groups.includes(name));
+    const after = path.filter((name) => (changed.includes(name) ? folded : before.includes(name)));
+    if (after.length === before.length && after.every((name) => before.includes(name))) return node;
     const { groupFolded: _folded, ...data } = node.data as Record<string, unknown>;
+    const flag = after.length === 0 ? undefined : after.length === 1 && after[0] === group ? true : after;
     return {
       ...node,
       ...(folded && node.selected ? { selected: false } : {}),
-      data: folded ? { ...data, groupFolded: true } : data,
+      data: flag === undefined ? data : { ...data, groupFolded: flag },
     } as T;
   });
 
@@ -236,9 +254,11 @@ export const foldedView = <N extends AnyNode & { hidden?: boolean; className?: s
   const byId = new Map(nodes.map((node) => [node.id, node as AnyNode]));
   const foldOf = new Map<string, string>();
   const folds: Node<GroupFoldData>[] = [];
-  const colors = groupColorsOf(groups);
+  const colors = drawnGroupColorsOf(nodes);
+  const parents = groupParentsOf(nodes);
   for (const [group, members] of groups) {
-    if (!folded.has(group)) continue;
+    // In a group that is folded too: inside its folded node.
+    if (!folded.has(group) || parents.get(group)?.some((outer) => folded.has(outer))) continue;
     for (const member of members) foldOf.set(member.id, group);
     folds.push(foldNode(group, members, colors.get(group) ?? 0, byId, edges));
   }

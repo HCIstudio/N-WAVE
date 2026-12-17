@@ -312,6 +312,8 @@ export const fromDawModel = (model: DawModelFile, catalog: DawCatalog | null = n
   };
 
   const takenGroups = new Set<string>();
+  // A sub-DAW in a sub-DAW: a group in its group.
+  const parentsOf = new Map<string, string[]>();
   const addDaw = (daw: Daw, group: string | null, top: boolean) => {
     if (!top) {
       const hasParts = daw.tasks.length + daw.storages.length + daw.daws.length > 0;
@@ -328,6 +330,7 @@ export const fromDawModel = (model: DawModelFile, catalog: DawCatalog | null = n
       let name = base;
       for (let count = 2; takenGroups.has(name); count += 1) name = `${base}_${count}`;
       takenGroups.add(name);
+      parentsOf.set(name, group ? [...(parentsOf.get(group) ?? []), group] : []);
       group = name;
     }
     for (const task of daw.tasks) addTask(task, group);
@@ -335,6 +338,11 @@ export const fromDawModel = (model: DawModelFile, catalog: DawCatalog | null = n
     for (const sub of daw.daws) addDaw(sub, group, false);
   };
   addDaw(model.daw, null, true);
+  for (const { node } of made) {
+    const data = node.data as { group?: unknown; groupParents?: unknown };
+    const parents = typeof data.group === "string" ? parentsOf.get(data.group) : undefined;
+    if (parents?.length && data.groupParents === undefined) data.groupParents = parents;
+  }
 
   for (const note of model.nwave?.notes ?? []) {
     if (note.type !== "note") continue;
