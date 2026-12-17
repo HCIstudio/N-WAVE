@@ -1,18 +1,20 @@
 // Groups of steps (#221): steps that belong together, written as one named
 // Nextflow workflow (a subworkflow) that the workflow calls. Each step keeps
 // its own node and settings; the group is only `data.group`, its name, on
-// each of its steps.
+// each of its steps. A group in another group (a subworkflow that calls one)
+// also says the groups around it, outermost first, in `data.groupParents`.
 //
 // A group's steps read what comes from outside through its takes, and the
 // steps outside read its outputs as `GROUP.out.<emit>`
 // (generateNextflowScript.ts). Its name is the workflow's name in the code.
 
-import { type BranchMembership, branchChain, branchOf, edgeWhen, isBranchNode } from "../branches/branches";
+import { branchChain, branchOf, edgeWhen, isBranchNode } from "../branches/branches";
 import type { Edge, Node } from "@xyflow/react";
 import { placementOf } from "../generators/core/placement";
 import { upperSnake } from "../generators/core/naming";
 import { findCycle } from "../registry/workflowCycles";
 import { groupColorsOf, nextGroupColor } from "./groupColors";
+import { type Container, nestingOf, ownGroupPath } from "./nesting";
 
 type AnyNode = Pick<Node, "id" | "type" | "data" | "position">;
 
@@ -69,16 +71,64 @@ export const branchGroupsOf = (nodes: AnyNode[]): Map<string, string> => {
   );
 };
 
-/** Each group's steps and the Branch nodes drawn in it (branchGroupsOf), by its name. */
-export const drawnGroupsOf = <T extends AnyNode>(nodes: T[]): Map<string, T[]> => {
-  const groups = groupsOf(nodes);
-  const branches = branchGroupsOf(nodes);
-  if (branches.size === 0) return groups;
+/** The groups each group is in, outermost first, as its steps say (the first one that names it). */
+export const groupParentsOf = (nodes: AnyNode[]): Map<string, string[]> => {
+  const parents = new Map<string, string[]>();
   for (const node of nodes) {
-    const group = isBranchNode(node) ? branches.get(node.id) : undefined;
-    if (group && groups.has(group)) groups.get(group)?.push(node);
+    const path = ownGroupPath(node);
+    if (!groupOf(node) && !(isBranchNode(node) && path.length > 0)) continue;
+    path.forEach((group, index) => {
+      if (!parents.has(group)) parents.set(group, path.slice(0, index));
+    });
+  }
+  return parents;
+};
+
+/** The groups a node is drawn in, outermost first: a step's own; a Branch node's, or that of its steps (branchGroupsOf). */
+const drawnPath = (node: AnyNode, branches: Map<string, string>, parents: Map<string, string[]>): string[] => {
+  if (groupOf(node)) return ownGroupPath(node);
+  if (!isBranchNode(node)) return [];
+  const own = ownGroupPath(node);
+  if (own.length > 0) return own;
+  const group = branches.get(node.id);
+  return group && parents.has(group) ? [...(parents.get(group) ?? []), group] : [];
+};
+
+/**
+ * Each group's steps and the Branch nodes drawn in it, by its name, outer groups
+ * first: a group's are those of the groups in it too.
+ */
+export const drawnGroupsOf = <T extends AnyNode>(nodes: T[]): Map<string, T[]> => {
+  const parents = groupParentsOf(nodes);
+  const branches = branchGroupsOf(nodes);
+  const groups = new Map<string, T[]>();
+  for (const node of nodes) {
+    for (const group of drawnPath(node, branches, parents)) groups.set(group, [...(groups.get(group) ?? []), node]);
   }
   return groups;
+};
+
+/** The innermost group each node is drawn in (drawnGroupsOf), by its ID. */
+export const drawnGroupOf = (nodes: AnyNode[]): Map<string, string> => {
+  const parents = groupParentsOf(nodes);
+  const branches = branchGroupsOf(nodes);
+  const found = new Map<string, string>();
+  for (const node of nodes) {
+    const group = drawnPath(node, branches, parents).at(-1);
+    if (group) found.set(node.id, group);
+  }
+  return found;
+};
+
+/** Each group's color (groupColors.ts), outer groups too: by the steps that are in it and in no group inside it. */
+export const drawnGroupColorsOf = (nodes: AnyNode[]): Map<string, number> => {
+  const own = new Map<string, AnyNode[]>();
+  for (const group of drawnGroupsOf(nodes).keys()) own.set(group, []);
+  for (const node of nodes) {
+    const group = groupOf(node);
+    if (group) own.get(group)?.push(node);
+  }
+  return groupColorsOf(own);
 };
 
 /** A group name as the code writes it: "Read QC" → "READ_QC". */
@@ -95,12 +145,16 @@ export const groupTitle = (name: string): string =>
     .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
     .join(" ");
 
-/** The edges with each group's steps as one node (`group:<name>`), its own edges dropped. */
+/**
+ * The edges with each group's nodes as one node (`group:<name>`), its own edges dropped: the
+ * outermost groups, as the workflow calls them (loopingSteps looks inside). A step of a branch's
+ * arm that can't be in its group (nesting.ts) is not in it.
+ */
 export const contractedEdges = (nodes: AnyNode[], edges: Edge[]): Edge[] => {
   const groupById = new Map<string, string>();
+  const nesting = nestingOf(nodes);
   for (const node of nodes) {
-    // A step in an arm of a branch (if/else) is written in its arm, not in its group's subworkflow.
-    const group = isBranchNode(node) || branchChain(node, nodes).length > 0 ? null : groupOf(node);
+    const group = (nesting.paths.get(node.id) ?? [])[0];
     if (group) groupById.set(node.id, `group:${group}`);
   }
   const seen = new Set<string>();
@@ -122,33 +176,35 @@ export const contractedEdges = (nodes: AnyNode[], edges: Edge[]): Edge[] => {
  * back: through a step outside, another group or a branch (if/else). The
  * script calls a group in one statement and writes a branch as one `if`
  * block, so these steps can't be in the group: it would read a channel that
- * is set only after it is called. Other groups and branches count as one
- * block each. Steps in a branch's arm are written there, not in their group
- * (generateNextflowScript.ts), so they count as the branch's.
+ * is set only after it is called. Other groups and branches where the group
+ * is called count as one block each (a group in a group: those in the outer
+ * group's workflow). Steps of a branch's arm that can't be in their group
+ * (groups.ts nesting) count as the branch's.
  */
 export const loopingSteps = (nodes: AnyNode[], edges: Array<Pick<Edge, "source" | "target" | "data">>, name: string): string[] => {
-  const grouped = (node: AnyNode) => (branchChain(node, nodes).length === 0 && !isBranchNode(node) ? groupOf(node) : null);
-  const members = new Set(nodes.filter((node) => grouped(node) === name).map((node) => node.id));
+  const nesting = nestingOf(nodes);
+  const members = new Set(nodes.filter((node) => (nesting.paths.get(node.id) ?? []).includes(name)).map((node) => node.id));
   if (members.size === 0) return [];
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  // The outermost branch of a chain (innermost first).
-  const outermost = (chain: BranchMembership[]) => chain.at(-1);
-  const blockOf = (id: string): string => {
+  const keyOf = (container: Container) => (container.kind === "group" ? `group:${container.name}` : `branch:${container.branch}`);
+  // Where the group is called: the workflow, another group's workflow, or a branch's arm.
+  const parent = nesting.parents.get(name) ?? null;
+  const scope = parent ? keyOf(parent) : "";
+  /** The block a node is in where the group is called (a Branch node's own arms count as it). */
+  const blockOf = (id: string, own = false): string => {
     const node = byId.get(id);
-    if (members.has(id) || !node) return id;
-    const top = outermost([...(isBranchNode(node) ? [{ id: node.id, arm: "" }] : []), ...branchChain(node, nodes)]);
-    if (top) return `branch:${top.id}`;
-    const group = grouped(node);
-    return group ? `group:${group}` : id;
+    if (!node) return id;
+    const chain = [...(nesting.chains.get(id) ?? []).map(keyOf), ...(own && isBranchNode(node) ? [`branch:${id}`] : [])];
+    const at = scope === "" ? -1 : chain.indexOf(scope);
+    if (scope !== "" && at === -1) return id;
+    return chain[at + 1] ?? id;
   };
   const next = new Map<string, Set<string>>();
   for (const edge of edges) {
     // Data that holds in an arm only comes out of that arm's branch.
     const when = members.has(edge.source) ? null : edgeWhen(edge, nodes);
-    const whenNode = when ? byId.get(when.id) : undefined;
-    const held = when && whenNode ? outermost([when, ...branchChain(whenNode, nodes)]) : undefined;
-    const source = held ? `branch:${held.id}` : blockOf(edge.source);
-    const target = blockOf(edge.target);
+    const source = members.has(edge.source) ? edge.source : when ? blockOf(when.id, true) : blockOf(edge.source, true);
+    const target = members.has(edge.target) ? edge.target : blockOf(edge.target, true);
     if (source === target) continue;
     next.set(source, (next.get(source) ?? new Set()).add(target));
   }
@@ -164,6 +220,26 @@ export const loopingSteps = (nodes: AnyNode[], edges: Array<Pick<Edge, "source" 
   return [...members].filter((id) => seen.has(id));
 };
 
+/** A node's data in these groups (outermost first); none: out of every group. */
+export const withGroupPath = (data: Record<string, unknown>, path: string[]): Record<string, unknown> => {
+  const { group: _group, groupParents: _parents, groupFolded: _folded, groupColor: _color, ...rest } = data;
+  if (path.length === 0) return rest;
+  return {
+    ...rest,
+    group: path.at(-1),
+    ...(path.length > 1 ? { groupParents: path.slice(0, -1) } : {}),
+    ...(data.group === path.at(-1) && data.groupColor !== undefined ? { groupColor: data.groupColor } : {}),
+    ...(data.group === path.at(-1) && data.groupFolded !== undefined ? { groupFolded: data.groupFolded } : {}),
+  };
+};
+
+/** Why a group can't have this name, or null when it can. */
+export const groupNameProblem = (name: string, taken: Set<string> = new Set()): string | null => {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return "The name needs a letter first, then letters, digits or _.";
+  if (taken.has(name)) return `“${name}” is already the name of a step or another group.`;
+  return null;
+};
+
 /**
  * Why these steps can't be grouped under this name, or null when they can:
  * they must be steps, and the data mustn't leave the group and come back
@@ -176,8 +252,8 @@ export const groupProblem = (
   name: string,
   taken: Set<string> = new Set(),
 ): string | null => {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return "The name needs a letter first, then letters, digits or _.";
-  if (taken.has(name)) return `“${name}” is already the name of a step or another group.`;
+  const named = groupNameProblem(name, taken);
+  if (named) return named;
   const chosen = nodes.filter((node) => ids.includes(node.id));
   if (chosen.length === 0) return "Select the steps to group.";
   const other = chosen.find((node) => !isGroupable(node));
@@ -189,7 +265,7 @@ export const groupProblem = (
   if (branched) {
     return `“${String((branched.data as { label?: unknown }).label || branched.type)}” is in an arm of a branch (if/else): its steps stay in their arm.`;
   }
-  const grouped = nodes.map((node) => (ids.includes(node.id) ? { ...node, data: { ...node.data, group: name } } : node));
+  const grouped = withGroup(nodes, ids, name);
   if (findCycle(contractedEdges(grouped, edges)) || loopingSteps(grouped, edges, name).length > 0) {
     return "Data would leave the group and come back into it through a step or a branch (if/else) outside. Add that step to the group, or leave out the steps after it.";
   }
@@ -204,19 +280,36 @@ export const withGroup = <T extends AnyNode>(nodes: T[], ids: string[], name: st
   // The other groups' colors, as they stay: those of steps that leave their group for this one don't count.
   const colors = groupColorsOf(groupsOf(nodes.filter((node) => !ids.includes(node.id) || groupOf(node) === name)));
   const groupColor = color ?? colors.get(name) ?? nextGroupColor(colors.values(), colors.size);
-  return nodes.map((node) => (ids.includes(node.id) ? ({ ...node, data: { ...node.data, group: name, groupColor } } as T) : node));
+  // In the groups all of them are in (a group in a group), or where the group is already.
+  const chosen = nodes.filter((node) => ids.includes(node.id));
+  const existing = groupParentsOf(nodes.filter((node) => !ids.includes(node.id))).get(name);
+  const shared = chosen.map(ownGroupPath).reduce<string[] | null>((common, path) => (common === null ? path : common.filter((group, index) => path[index] === group)), null) ?? [];
+  const path = [...(existing ?? shared.filter((group) => group !== name)), name];
+  return nodes.map((node) =>
+    ids.includes(node.id) ? ({ ...node, data: { ...withGroupPath(node.data as Record<string, unknown>, path), groupColor } } as T) : node,
+  );
 };
 
-/** The nodes without the group `name`: its steps back on their own. */
+/** The nodes without the group `name`: its steps in the group around it, or on their own; the groups in it stay. */
 export const withoutGroup = <T extends AnyNode>(nodes: T[], name: string): T[] =>
   nodes.map((node) => {
-    if ((node.data as { group?: unknown }).group !== name) return node;
-    const { group: _group, groupFolded: _folded, groupColor: _color, ...data } = node.data as Record<string, unknown>;
-    return { ...node, data } as T;
+    const path = ownGroupPath(node);
+    if (!path.includes(name)) return node;
+    return { ...node, data: withGroupPath(node.data as Record<string, unknown>, path.filter((group) => group !== name)) } as T;
   });
 
-/** The nodes with the group `from` called `to`. */
+/** The nodes with the group `from` called `to`, also where it is around another group. */
 export const renamedGroup = <T extends AnyNode>(nodes: T[], from: string, to: string): T[] =>
-  nodes.map((node) =>
-    (node.data as { group?: unknown }).group === from ? ({ ...node, data: { ...node.data, group: to } } as T) : node,
-  );
+  nodes.map((node) => {
+    const data = node.data as { group?: unknown; groupParents?: unknown };
+    const parents = Array.isArray(data.groupParents) ? (data.groupParents as string[]) : [];
+    if (data.group !== from && !parents.includes(from)) return node;
+    return {
+      ...node,
+      data: {
+        ...node.data,
+        ...(data.group === from ? { group: to } : {}),
+        ...(parents.includes(from) ? { groupParents: parents.map((group) => (group === from ? to : group)) } : {}),
+      },
+    } as T;
+  });

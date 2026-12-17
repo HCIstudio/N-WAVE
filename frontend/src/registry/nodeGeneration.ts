@@ -33,7 +33,8 @@ export interface NodeGenerationContext {
 }
 
 /** Plain files, `[meta, files]` tuples, or not known. */
-export type ItemShape = "file" | "meta" | "unknown";
+/** "asWritten": as the imported pipeline passes it (its items fit the input); "asWrittenFirst": its first item. */
+export type ItemShape = "file" | "meta" | "unknown" | "asWritten" | "asWrittenFirst";
 
 export interface NodeGenerationResult {
   processScript: string;

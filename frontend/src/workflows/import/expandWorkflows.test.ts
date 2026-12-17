@@ -83,11 +83,13 @@ describe("expandWorkflows", () => {
     expect(expanded.source).toMatch(/ch_versions_prepare = channel\.empty\(\)/);
   });
 
-  it("groups the steps of a workflow that calls no other one", () => {
+  it("groups each workflow's steps, a workflow it calls in its own group", () => {
     expect(expanded.groups.get("TRIM")).toBe("PREPARE");
     expect(expanded.groups.get("CLEAN")).toBe("PREPARE");
-    // PIPELINE calls PREPARE: its own steps aren't in a group.
-    expect(expanded.groups.has("REPORT")).toBe(false);
+    // PIPELINE calls PREPARE: its own steps are in its group, PREPARE's group in it.
+    expect(expanded.groups.get("REPORT")).toBe("PIPELINE");
+    expect(expanded.groupParents.get("PREPARE")).toEqual(["PIPELINE"]);
+    expect(expanded.groupParents.get("PIPELINE")).toEqual([]);
   });
 
   it("includes a function the written-out code calls only inside a string", () => {

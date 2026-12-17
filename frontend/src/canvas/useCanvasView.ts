@@ -26,7 +26,7 @@ import {
   withReason,
 } from "./canvasViews";
 import { foldedGroups, foldedView } from "../groups/folding";
-import { groupOf } from "../groups/groups";
+import { groupParentsOf } from "../groups/groups";
 
 const NONE: CodeConnection[] = [];
 const NO_IDS = new Set<string>();
@@ -146,13 +146,20 @@ export const useCanvasView = (
       : { nodes: base, folds: [], hidden: NO_IDS, edges: baseEdges };
     const visible =
       folded.hidden.size + code.size > 0 ? nodes.filter((node) => !folded.hidden.has(node.id) && !code.has(node.id)) : nodes;
-    const open = stepIn !== null && nodes.some((node) => groupOf(node) === stepIn);
+    const parents = groups ? groupParentsOf(nodes) : null;
+    const open = stepIn !== null && (parents?.has(stepIn) ?? false);
     const foldedNow = open ? null : foldedGroups(nodes);
+    // A group in a folded group is inside its folded node; stepped into a group, the groups in it are open too.
+    const pathOf = (group: string) => [...(parents?.get(group) ?? []), group];
     const frames = keepFrames([
       ...(groups
         ? groupFrames(
             nodes,
-            open ? (group) => group === stepIn : foldedNow?.size ? (group) => !foldedNow.has(group) : undefined,
+            open
+              ? (group) => pathOf(group).includes(stepIn as string)
+              : foldedNow?.size
+                ? (group) => !pathOf(group).some((name) => foldedNow.has(name))
+                : undefined,
             code,
           )
         : []),

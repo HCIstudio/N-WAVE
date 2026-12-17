@@ -26,7 +26,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeData, PortData } from "../components/nodes/BaseNode";
 import { placementOf } from "../generators/core/placement";
-import { groupsOf, groupTitle } from "../groups/groups";
+import { groupParentsOf, groupsOf, groupTitle } from "../groups/groups";
 import { isNfCoreSubworkflowId } from "../registry/nfcore/subworkflow";
 import { getNodeCode } from "../registry/nodeCode";
 import { getNodeDefinitionForNode } from "../registry/nodeDefinitions";
@@ -196,9 +196,11 @@ export const toDawModel = ({ nodes, edges, workflowName, description, settings }
   // Each group (#221) is a sub-DAW; its steps are its Tasks.
   const groupDaws = new Map<string, Daw>();
   const dawOfNode = new Map<string, Daw>();
+  // A group in another group is a sub-DAW of its sub-DAW.
+  const parents = groupParentsOf(nodes);
+  for (const group of parents.keys()) groupDaws.set(group, emptyDaw(`group:${group}`, groupTitle(group)));
   for (const [group, members] of groupsOf(nodes)) {
-    const sub = emptyDaw(`group:${group}`, groupTitle(group));
-    groupDaws.set(group, sub);
+    const sub = groupDaws.get(group) as Daw;
     for (const member of members) dawOfNode.set(member.id, sub);
   }
 
@@ -229,7 +231,7 @@ export const toDawModel = ({ nodes, edges, workflowName, description, settings }
       home.daws.push(sub);
     }
   });
-  for (const sub of groupDaws.values()) root.daws.push(sub);
+  for (const [group, sub] of groupDaws) (groupDaws.get(parents.get(group)?.at(-1) ?? "") ?? root).daws.push(sub);
 
   // A connection belongs to the DAW both its ends are in, else to the workflow.
   edges.forEach((edge, index) => {

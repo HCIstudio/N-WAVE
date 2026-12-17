@@ -153,11 +153,11 @@ describe("importing a script written by hand", () => {
         "}",
       ].join("\n"),
     });
-    // What the call passes is the take's channel; the step reads it.
+    // What the call passes is the caller's code, outside the group; the step reads it.
     const count = byLabel(draft.nodes, "COUNT");
     const files = byLabel(draft.nodes, "files");
     expect(count?.data.group).toBe("COUNT_ALL");
-    expect(files?.data.group).toBe("COUNT_ALL");
+    expect(files?.data.group).toBeUndefined();
     expect(files?.data.channelOperatorCode).toContain("channel.fromPath('*.txt')");
     expect(draft.edges.some((edge) => edge.source === files?.id && edge.target === count?.id)).toBe(true);
     // What reads its outputs reads what it emits.

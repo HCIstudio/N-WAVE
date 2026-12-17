@@ -27,10 +27,12 @@ import type { Edge, Node } from "@xyflow/react";
 import type { NodeData, PortData } from "../../components/nodes/BaseNode";
 import { generateOperatorCode } from "../../generators/core/templateEngine";
 import { parseLayoutComment, type LayoutEntry } from "../../generators/core/layoutComment";
-import { groupOf, groupsOf, loopingSteps } from "../../groups/groups";
+import { groupOf, groupsOf, loopingSteps, withGroupPath } from "../../groups/groups";
+import { nestingOf } from "../../groups/nesting";
 import { groupColorsOf } from "../../groups/groupColors";
 import { inlineGroups, withoutGroupSelectors } from "../../groups/inlineGroups";
 import { expandWorkflows } from "./expandWorkflows";
+import { GROUP_MARK } from "./nextflowSource";
 import type { WorkflowParameter } from "../../registry/params";
 import { nodeDefinitions, type NodeDefinition } from "../../registry/nodeDefinitions";
 import {
@@ -582,11 +584,11 @@ const topLevelDefs = (code: string): string[] => {
  */
 const keepWritableExpressions = (nodes: Node<NodeData>[]): Array<{ node: Node<NodeData>; name: string; code: string }> => {
   // What the code of a workflow (a group's or the main one) makes: channels, `def`s.
-  // (Steps in an if/else arm are written in the main workflow, not their group's.)
   // A name made twice anywhere is renamed when written: only one made once is read as it is.
   const made = new Map<string, number>();
   const madeIn = new Map<string, string>();
-  const scopeOf = (node: Node<NodeData>) => (node.data.branch ? "" : (groupOf(node) ?? ""));
+  const nesting = nestingOf(nodes);
+  const scopeOf = (node: Node<NodeData>) => (nesting.paths.get(node.id) ?? []).at(-1) ?? "";
   for (const node of nodes) {
     const names = [...(node.data.outputs ?? []).map((output) => output.name), ...topLevelDefs(String(node.data.channelOperatorCode ?? ""))];
     for (const name of names) {
@@ -772,6 +774,10 @@ export interface ImportOptions {
   groupSubworkflows?: boolean;
 }
 
+/** The mark expandWorkflows puts above a subworkflow's own if blocks. */
+const GROUP_MARK_LINE = /^\s*\/\/ N-WAVE group: ([A-Za-z_]\w*)\s*$/;
+const GROUP_MARK_LINES = /^[ \t]*\/\/ N-WAVE group: [A-Za-z_]\w*[ \t]*\n/gm;
+
 export const importNextflowScript = (original: string, options: ImportOptions = {}): ImportedCanvas => {
   // Groups N-WAVE wrote (#221): their steps back in the workflow, as nodes of their own.
   const inlined = inlineGroups(original, { files: options.files, path: options.path });
@@ -901,6 +907,10 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   const usedParams = new Set(["outdir", "inputdir"]);
 
   const keys = new Map<string, string>();
+  /** The group (subworkflow) the statement being read is written in, as expandWorkflows marks it. */
+  let currentMark: string | null = null;
+  /** The group of each node made from a marked statement. */
+  const nodeMarks = new Map<string, string>();
   const addNode = (key: string, type: string, data: Partial<NodeData>, label: string): Node<NodeData> => {
     const placed = layout.get(key);
     // A channel set in several places (`if` arms) is a node in each: each with an id of its own.
@@ -914,6 +924,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     };
     nodes.push(node);
     keys.set(node.id, key);
+    if (currentMark) nodeMarks.set(node.id, currentMark);
+    else nodeMarks.delete(node.id);
     return node;
   };
 
@@ -949,7 +961,12 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     (sections ? splitWorkflowStatements(sections.main) : []).flatMap((statement) => {
       const calls = expandPipe(statement.text, isStepName);
       return calls
-        ? calls.map((text, index) => ({ ...statement, text, comments: index === 0 ? statement.comments : [], blankBefore: index === 0 ? statement.blankBefore : false }))
+        ? calls.map((text, index) => ({
+            ...statement,
+            text,
+            comments: index === 0 ? statement.comments : statement.comments.filter((comment) => GROUP_MARK_LINE.test(comment)),
+            blankBefore: index === 0 ? statement.blankBefore : false,
+          }))
         : [statement];
     }),
     // N-WAVE's own inputs stay as they are.
@@ -1169,8 +1186,19 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         }
         const set = first.index + first[0].search(/\w/);
         const end = first.index + first[0].length;
-        const own = new RegExp(`^${name}(?!\\w)`).test(current.slice(end));
-        before.set(name, (at) => at < set || (own && at === end));
+        // What the assignment reads (`x = f(x)`, `x = x.map { … }`) is the value before it: to where its statement ends.
+        let stop = end;
+        for (let depth = 0; stop < current.length; stop += 1) {
+          const char = current[stop];
+          if (char === "(" || char === "[" || char === "{") depth += 1;
+          else if (char === ")" || char === "]" || char === "}") depth -= 1;
+          else if (char === "\n" && depth <= 0) {
+            const next = current.slice(stop + 1).match(/^[ \t]*(\S)/)?.[1] ?? "";
+            const last = current.slice(end, stop).trimEnd().slice(-1);
+            if (!/[.?:|&+*-]/.test(next) && !/[=+.,(|&?:*-]/.test(last)) break;
+          }
+        }
+        before.set(name, (at) => at < set || (at >= end && at < stop));
       }
       return before;
     })();
@@ -1231,9 +1259,13 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const literal = settingValue(argument);
     if (typeof literal !== "string" || unquote(argument) !== null || /^\[[\s[\]:,]*\]$/.test(argument.trim())) return null;
     const variable = `ch_${stepName.toLowerCase()}_${port}`.replace(/\W+/g, "_");
+    // A variable the script only names it by (`ch_x = f(y)`, then `STEP(ch_x)`, as an export writes it): what it is.
+    let text = argument.trim();
+    for (let steps = 0; steps < 16 && /^[A-Za-z_]\w*$/.test(text) && glue.has(text); steps += 1) text = String(glue.get(text)).trim();
+    if (text === variable) return null;
     madeUpNames.add(variable);
     const before = nodes.length;
-    operatorFor([{ text: `${variable} = ${argument.trim()}`, comments: [], column: 0 }], null, [{ variables: [variable] }]);
+    operatorFor([{ text: `${variable} = ${text}`, comments: [], column: 0 }], null, [{ variables: [variable] }]);
     if (nodes.length === before) return null;
     const made = sources.get(variable) as Source;
     argumentOf.set(made.nodeId, stepName);
@@ -1356,6 +1388,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       // The first input with files, passed as an empty placeholder.
       let emptyFirst = false;
       let connectedBefore = false;
+      const whole = new Set<string>();
       [...groups]
         .sort((left, right) => left.argumentIndex - right.argumentIndex)
         .forEach((group, index) => {
@@ -1373,6 +1406,19 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
           }
           if (paths.length > 0) connectedBefore = true;
           if (paths.length === 0) {
+            const trimmed = argument.trim();
+            const parts = /^\[[\s\S]*\]$/.test(trimmed) && !/^\[\s*:?\s*\]$/.test(trimmed) ? splitArguments(trimmed.slice(1, -1)) : null;
+            if (items.some((item) => item.kind === "meta")) {
+              if (parts && parts.length === items.length) {
+                // `[[:], ids]`: each value its part.
+                items.forEach((item, position) => {
+                  if (item.kind === "val") setValue(values, expressions, item.name, parts[position]);
+                });
+                return;
+              }
+              // The whole tuple as one expression (a channel of them): written back as it is.
+              if (vals.length === 1) whole.add(vals[0].name);
+            }
             for (const item of vals) setValue(values, expressions, item.name, argument);
             // A variable: the channel it is, if the value can't be written as code (keepWritableExpressions).
             // (Not one made by operators, `x.mix(y).collect()`: followed to its sources, it would lose them.)
@@ -1384,19 +1430,33 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
             else if (branchSources.has(variable) || reshaped.has(variable)) setInArms.add(`${node.id}|${vals[0].name}`);
             return;
           }
-          const resolved = resolveArgument(argument) ?? (paths.length === 1 ? argumentOperator(stepName, paths[0].name, argument) : null);
+          const read = resolveArgument(argument);
+          // Code given as the argument (`UNTAR(prepare(ch))`): a node of its own, its channel given as it is.
+          const resolved = read ?? (paths.length === 1 ? argumentOperator(stepName, paths[0].name, argument) : null);
           if (!resolved) {
             complete = false;
             return;
           }
+          const edgesBefore = edges.length;
           resolved.forEach((from, position) => {
             const port = paths.length === 1 ? paths[0].name : paths[position]?.name;
             if (port) connect(from, node, port, paths.length === 1 ? position : 0);
           });
+          // One channel given whole, as it is, to an input of one file (with its meta): the export passes
+          // it on as written (what the script's code makes, N-WAVE can't tell).
+          let given = argument.trim();
+          for (let steps = 0; steps < 16 && /^[A-Za-z_]\w*$/.test(given) && glue.has(given); steps += 1) given = String(glue.get(given)).trim();
+          const passedAsIs = read === null || /^[A-Za-z_][\w.]*$/.test(given.replace(/\.first\(\)$/, ""));
+          if (paths.length === 1 && resolved.length === 1 && passedAsIs && edges.length === edgesBefore + 1) {
+            const made = edges[edges.length - 1];
+            // With `.first()` when the script took the first item (as an export writes it).
+            made.data = { ...(made.data ?? {}), asWritten: /\.first\(\)$/.test(given) ? "first" : true };
+          }
         });
       if (Object.keys(values).length > 0) node.data = { ...node.data, nfcoreValues: values };
       if (expressions.size > 0) node.data = { ...node.data, nfcoreExpressions: [...expressions] };
       if (emptyFirst) node.data = { ...node.data, nfcoreWithoutPrimary: true };
+      if (whole.size > 0) node.data = { ...node.data, nfcoreWholeArguments: [...whole] };
       return complete;
     }
     // nf-core subworkflows: channel takes are ports, value takes settings.
@@ -1754,6 +1814,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     let block: Statement[] = [];
     let blockLabel: string | null = null;
     let blockEnd = 0;
+    let blockMark: string | null = null;
+    const markBefore = currentMark;
     const adopt = (from: number) => {
       if (!membership) return;
       for (const node of nodes.slice(from)) if (!node.data.branch) node.data = { ...node.data, branch: membership };
@@ -1761,19 +1823,29 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const flushBlock = () => {
       if (block.length === 0) return;
       const mark = nodes.length;
+      const statementMark = currentMark;
+      currentMark = blockMark;
       operatorFor(block, blockLabel, [...listReads.slice(blockEnd + 1), ...readsAfter, sectionReads]);
+      currentMark = statementMark;
       adopt(mark);
       block = [];
       blockLabel = null;
     };
-    list.forEach((statement, index) => {
+    list.forEach((read, index) => {
+      // The group mark: which subworkflow wrote the statement (none: the workflow's own, or its arm's).
+      const own = read.comments.map((comment) => comment.match(GROUP_MARK_LINE)?.[1]).filter(Boolean).at(-1) ?? null;
+      const statement = own ? { ...read, comments: read.comments.filter((comment) => !GROUP_MARK_LINE.test(comment)) } : read;
+      if (block.length > 0 && blockMark !== own) flushBlock();
+      currentMark = own;
       const text = statement.text.trim();
       if (!membership && recognizeInputDry(text)) return;
       const chain = branchChain(text);
       if (chain && branchable(chain)) {
         flushBlock();
         const mark = nodes.length;
-        if (tryBranch(statement, chain, membership, [...listReads.slice(index + 1), ...readsAfter])) {
+        const made = tryBranch(statement, chain, membership, [...listReads.slice(index + 1), ...readsAfter]);
+        currentMark = own;
+        if (made) {
           adopt(mark);
           return;
         }
@@ -1835,10 +1907,12 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         // A bare `//` line names nothing: the node is named after its channel.
         blockLabel = label || null;
       }
+      if (block.length === 0) blockMark = own;
       block.push(statement);
       blockEnd = index;
     });
     flushBlock();
+    currentMark = markBefore;
   };
 
   /**
@@ -1926,6 +2000,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
 
   const branchFrom = (statement: Statement, chain: ConditionalChain, parent: { id: string; arm: string } | null, readsAfter: Reads[]) => {
     branchCount += 1;
+    const comments = statement.comments.filter((comment) => !GROUP_MARK_LINE.test(comment));
     const node = addNode(
       `branch_${branchCount}`,
       "branch",
@@ -1933,7 +2008,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         ...definitionDefaults("branch"),
         conditions: chain.conditions,
         ...(parent ? { branch: parent } : {}),
-        ...(statement.comments.length > 0 ? { scriptComments: statement.comments } : {}),
+        ...(comments.length > 0 ? { scriptComments: comments } : {}),
       },
       chain.switchOn ? `Switch on ${chain.switchOn}` : "If",
     );
@@ -2058,12 +2133,88 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     if (derived.get(node.id) !== name) node.data = { ...node.data, scriptName: name };
   }
 
-  // Groups before the layout: a group's steps are placed together.
+  // The marks of the if blocks subworkflows wrote stay out of the code kept as written.
+  for (const node of nodes) {
+    const code = node.data.channelOperatorCode;
+    if (typeof code === "string" && code.includes(GROUP_MARK)) {
+      node.data = { ...node.data, channelOperatorCode: code.replace(GROUP_MARK_LINES, "") };
+    }
+    const comments = node.data.scriptComments;
+    if (Array.isArray(comments) && comments.some((comment) => GROUP_MARK_LINE.test(String(comment)))) {
+      node.data = { ...node.data, scriptComments: comments.filter((comment) => !GROUP_MARK_LINE.test(String(comment))) };
+    }
+  }
+
+  // What each group emits, by the name its workflow gives it: on the node (or branch) that makes the
+  // channel, so the export names the emit so again.
+  if (options.groupSubworkflows !== false) {
+    const byIdHere = new Map(nodes.map((node) => [node.id, node]));
+    for (const [group, emits] of [...written.groupEmits, ...inlined.groupEmits]) {
+      for (const { name, expression } of emits) {
+        const variable = expression.trim();
+        if (!/^[A-Za-z_]\w*$/.test(variable)) continue;
+        const found = currentSources(variable);
+        const via = found.length > 1 || found.some((source) => source.via === variable);
+        // Set by a branch's arms: on the outermost branch around all that set it.
+        const branchesAround = (id: string): string[] => {
+          const chain: string[] = [];
+          for (let at = byIdHere.get(id), steps = 0; at && steps < 64; steps += 1) {
+            const outer = (at.data.branch as { id?: unknown } | undefined)?.id;
+            if (typeof outer !== "string") break;
+            chain.unshift(outer);
+            at = byIdHere.get(outer);
+          }
+          return chain;
+        };
+        const chains = found.map((source) => (source.when ? [...branchesAround(source.when.id), source.when.id] : branchesAround(source.nodeId)));
+        const common = chains.length > 0 ? chains[0].filter((id) => chains.every((chain) => chain.includes(id))) : [];
+        const holder = via ? byIdHere.get(common[0] ?? "") : found.length === 1 ? byIdHere.get(found[0].nodeId) : undefined;
+        if (!holder) continue;
+        const key = via ? variable : found[0].port;
+        const before = (holder.data.emitNames ?? {}) as Record<string, Record<string, string>>;
+        holder.data = { ...holder.data, emitNames: { ...before, [group]: { ...(before[group] ?? {}), [key]: name } } };
+      }
+    }
+  }
+
+  // Code the script doesn't name (`ch_channels_3`) is numbered in the order it is read, which an
+  // export may change: the layout line's, in the order of the code, take their places in turn, group by group.
+  const unnamed = /^ch_channels_\d+$/;
+  const spareEntries = [...layout].filter(([name]) => unnamed.test(name));
+  if (spareEntries.length > 0) {
+    const spareNodes = nodes.filter((node) => node.type === "channelOperator" && unnamed.test(keyOf(node)));
+    for (const node of spareNodes) {
+      const at = spareEntries.findIndex(([, entry]) => (entry.group ?? null) === (nodeMarks.get(node.id) ?? null));
+      if (at < 0) continue;
+      const [[name, entry]] = spareEntries.splice(at, 1);
+      keys.set(node.id, name);
+      node.position = { x: entry.x, y: entry.y };
+      node.data = { ...node.data, label: entry.label ?? name };
+    }
+  }
+
+  // Groups before the layout: a group's steps are placed together. A group in a group (a
+  // subworkflow another one calls) has that one's around it; a branch is in the group whose code
+  // writes its if block, or else in its outer branch's.
   const grouping = options.groupSubworkflows !== false;
+  const parentsOfGroup = new Map<string, string[]>([...written.groupParents, ...inlined.groupParents]);
+  const pathOf = (group: string | undefined) => (group ? [...(parentsOfGroup.get(group) ?? []), group] : []);
+  const ownPath = (node: Node<NodeData>) => [...((node.data.groupParents as string[] | undefined) ?? []), ...(node.data.group ? [String(node.data.group)] : [])];
+  const byIdNow = new Map(nodes.map((node) => [node.id, node]));
   for (const node of grouping ? nodes : []) {
-    // Code given inline as a step's argument goes with the step.
-    const group = groupOfStep.get(keyOf(node)) ?? groupOfStep.get(argumentOf.get(node.id) ?? "");
-    if (group) node.data = { ...node.data, group };
+    const placed = layout.get(keyOf(node));
+    // The mark of the statement it came from; a script N-WAVE wrote says it in its layout line.
+    const group =
+      nodeMarks.get(node.id) ??
+      inlined.groups.get(keyOf(node)) ??
+      (node.type === "branch" ? (placed?.group && parentsOfGroup.has(placed.group) ? placed.group : undefined) : undefined) ??
+      (nodeMarks.size === 0 && node.type !== "branch" ? (groupOfStep.get(keyOf(node)) ?? groupOfStep.get(argumentOf.get(node.id) ?? "")) : undefined);
+    let path = pathOf(group);
+    // In an arm: in the groups its branch is in, at least (its if block is written there).
+    const outer = byIdNow.get(String((node.data.branch as { id?: unknown } | undefined)?.id ?? ""));
+    const around = outer ? ownPath(outer) : [];
+    if (!around.every((name, index) => path[index] === name)) path = around;
+    node.data = withGroupPath(node.data as Record<string, unknown>, path) as NodeData;
   }
   // Each group in its color (#318): the one its layout line gives, else the next free one, saved.
   const groupColors = groupColorsOf(
@@ -2131,13 +2282,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   // A subworkflow's steps after an if block outside it that reads its output (its own `if` that
   // can't be in the group, say): they would read a channel set after the group's call. They stay
   // out of the group; the steps before stay in it.
-  for (const group of grouping ? new Set(nodes.map(groupOf).filter((name): name is string => name !== null)) : []) {
+  for (const group of grouping ? nestingOf(nodes).groups : []) {
     const out = new Set(loopingSteps(nodes, edges, group));
     if (out.size === 0) continue;
+    const paths = nestingOf(nodes).paths;
     for (const node of nodes) {
       if (!out.has(node.id)) continue;
-      const { group: _group, groupColor: _color, ...data } = node.data as Record<string, unknown>;
-      node.data = data as NodeData;
+      const path = paths.get(node.id) ?? [];
+      node.data = withGroupPath(node.data as Record<string, unknown>, path.slice(0, path.indexOf(group))) as NodeData;
     }
     warnings.push(
       `${out.size === 1 ? "A step" : `${out.size} steps`} of the subworkflow ${group} ${out.size === 1 ? "is" : "are"} outside its group: ${out.size === 1 ? "it comes" : "they come"} after code outside the group (an if block, say) that reads the group's output.`,

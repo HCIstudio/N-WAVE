@@ -10,6 +10,7 @@ import {
   maskSource,
   readIncludeItem,
   topLevelItems,
+  withGroupMarks,
   workflowSections,
 } from "../workflows/import/nextflowSource";
 import { directoryOf, normalizePath, relativePath } from "../workflows/import/projectPaths";
@@ -116,16 +117,28 @@ export const withGroupSelectors = (config: string, group: string): string =>
   );
 
 /** The selectors as they are outside the groups, for reading a step's settings. */
-export const withoutGroupSelectors = (config: string, groups: Iterable<string>): string =>
-  [...groups].reduce(
-    (text, group) => text.replace(new RegExp(`(withName:\\s*)(['"])${escapeRegExp(group)}:([^'"]*:[^'"]*)\\2`, "g"), "$1$2$3$2"),
-    config,
-  );
+export const withoutGroupSelectors = (config: string, groups: Iterable<string>): string => {
+  const names = [...groups];
+  // A group in a group: `OUTER:INNER:SUB:PROC`, each group's name off in turn.
+  let text = config;
+  for (let before = ""; before !== text; ) {
+    before = text;
+    text = names.reduce(
+      (current, group) => current.replace(new RegExp(`(withName:\\s*)(['"])${escapeRegExp(group)}:([^'"]*:[^'"]*)\\2`, "g"), "$1$2$3$2"),
+      text,
+    );
+  }
+  return text;
+};
 
 export interface InlinedGroups {
   source: string;
   /** Each grouped step's name (as the layout line has it), with its group. */
   groups: Map<string, string>;
+  /** Each group's groups around it, outermost first. */
+  groupParents: Map<string, string[]>;
+  /** What each group emits, as its workflow names it. */
+  groupEmits: Map<string, Array<{ name: string; expression: string }>>;
 }
 
 export const inlineGroups = (
@@ -133,8 +146,9 @@ export const inlineGroups = (
   { files, path = "main.nf" }: { files?: Record<string, string>; path?: string } = {},
 ): InlinedGroups => {
   const layout = parseLayoutComment(original);
-  const wanted = new Set([...layout.values()].flatMap((entry) => (entry.group ? [entry.group] : [])));
-  const none: InlinedGroups = { source: original, groups: new Map() };
+  const wanted = new Set([...layout.values()].flatMap((entry) => (entry.group ? [...(entry.groupParents ?? []), entry.group] : [])));
+  const none: InlinedGroups = { source: original, groups: new Map(), groupParents: new Map(), groupEmits: new Map() };
+  const groupEmits = new Map<string, Array<{ name: string; expression: string }>>();
   if (wanted.size === 0) return none;
   const source = files ? bringInLocalGroups(original, wanted, files, path) : original;
   const items = topLevelItems(source);
@@ -144,34 +158,66 @@ export const inlineGroups = (
   let entryText = entry.text;
   const removed: Array<{ start: number; end: number }> = [];
   const inlined = new Set<string>();
-  for (const group of wanted) {
-    const definition = items.find((item) => item.kind === "workflow" && item.name === group);
-    if (!definition) continue;
-    const call = entryText.match(new RegExp(`^([ \\t]*)${escapeRegExp(group)}\\((.*)\\)[ \\t]*$`, "m"));
-    if (!call) continue;
-    const sections = workflowSections(blockBody(definition.text));
-    const takes = takeNames(sections.take);
-    const args = splitArguments(call[2]);
-    if (args.length !== takes.length) continue;
-    // Its steps, reading what the call passed instead of its takes.
-    let main = sections.main.replace(/^\s*\n/, "").replace(/\s+$/, "");
-    takes.forEach((take, index) => {
-      main = replaceName(main, take, () => args[index]);
-    });
-    const emits = emitEntries(sections.emit);
-    entryText = entryText.replace(call[0], () => `\n${main}\n`);
-    // What the workflow reads of its outputs: what they emit.
-    entryText = entryText.replace(
-      new RegExp(`(?<![.\\w])${escapeRegExp(group)}\\.out(?:\\.([A-Za-z_]\\w*)|\\[(\\d+)\\])?(?![\\w])`, "g"),
-      (match, name: string | undefined, index: string | undefined) => {
-        const emit = name ? emits.find((candidate) => candidate.name === name) : emits[index ? Number(index) : 0];
-        return emit ? emit.expression : match;
-      },
-    );
-    removed.push({ start: definition.start, end: definition.end });
-    inlined.add(group);
+  // A group in a group is called in that group's workflow: once that is written back, its call is here too.
+  for (let round = 0, more = true; more && round <= wanted.size; round += 1) {
+    more = false;
+    for (const group of wanted) {
+      if (inlined.has(group)) continue;
+      const definition = items.find((item) => item.kind === "workflow" && item.name === group);
+      if (!definition) continue;
+      const call = entryText.match(new RegExp(`^([ \\t]*)${escapeRegExp(group)}\\((.*)\\)[ \\t]*$`, "m"));
+      if (!call) continue;
+      const sections = workflowSections(blockBody(definition.text));
+      const takes = takeNames(sections.take);
+      const args = splitArguments(call[2]);
+      if (args.length !== takes.length) continue;
+      // Its steps, reading what the call passed instead of its takes.
+      let main = sections.main.replace(/^\s*\n/, "").replace(/\s+$/, "");
+      takes.forEach((take, index) => {
+        main = replaceName(main, take, () => args[index]);
+      });
+      const emits = emitEntries(sections.emit).map((emit) => {
+        let expression = emit.expression;
+        takes.forEach((take, index) => {
+          expression = replaceName(expression, take, () => args[index]);
+        });
+        return { ...emit, expression };
+      });
+      groupEmits.set(group, emits);
+      // Each statement says it is the group's: the import groups what it makes of it, however it is named.
+      entryText = entryText.replace(call[0], () => `\n${withGroupMarks(main, group)}\n`);
+      // What the workflow reads of its outputs: what they emit; all of them, by name, where it reads them as one.
+      entryText = entryText.replace(
+        new RegExp(`(?<![.\\w])${escapeRegExp(group)}\\.out(?:\\.([A-Za-z_]\\w*)|\\[(\\d+)\\])?(?![\\w])`, "g"),
+        (match, name: string | undefined, index: string | undefined) => {
+          if (!name && !index && emits.length > 1) return `[${emits.map((emit) => `${emit.name}: ${emit.expression}`).join(", ")}]`;
+          const emit = name ? emits.find((candidate) => candidate.name === name) : emits[index ? Number(index) : 0];
+          return emit ? emit.expression : match;
+        },
+      );
+      removed.push({ start: definition.start, end: definition.end });
+      inlined.add(group);
+      more = true;
+    }
   }
   if (inlined.size === 0) return none;
+  // What a group emits of a group in it (`bam = PREPARE.out.aligned`): what that one emits.
+  for (let round = 0, changed = true; changed && round < groupEmits.size + 1; round += 1) {
+    changed = false;
+    for (const [group, emits] of groupEmits) {
+      groupEmits.set(
+        group,
+        emits.map((emit) => {
+          const expression = emit.expression.replace(/(?<![.\w])([A-Za-z_]\w*)\.out\.([A-Za-z_]\w*)(?![\w(])/g, (match, inner: string, name: string) => {
+            const found = inner !== group ? groupEmits.get(inner)?.find((candidate) => candidate.name === name) : undefined;
+            return found ? found.expression : match;
+          });
+          if (expression !== emit.expression) changed = true;
+          return { ...emit, expression };
+        }),
+      );
+    }
+  }
 
   // Rebuilt from the end, so the earlier offsets still hold.
   const edits = [
@@ -182,6 +228,11 @@ export const inlineGroups = (
   for (const edit of edits) rebuilt = rebuilt.slice(0, edit.start) + edit.text + rebuilt.slice(edit.end);
 
   const groups = new Map<string, string>();
-  for (const [name, placed] of layout) if (placed.group && inlined.has(placed.group)) groups.set(name, placed.group);
-  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups };
+  const groupParents = new Map<string, string[]>();
+  for (const [name, placed] of layout) {
+    if (!placed.group || !inlined.has(placed.group)) continue;
+    groups.set(name, placed.group);
+    if (!groupParents.has(placed.group)) groupParents.set(placed.group, (placed.groupParents ?? []).filter((parent) => inlined.has(parent)));
+  }
+  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, groupParents, groupEmits };
 };

@@ -11,8 +11,7 @@ import { armStyle } from "../branches/armStyles";
 import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, isBranchNode, paramsRead } from "../branches/branches";
 import { getNodeParameters } from "../registry/params";
 import type { LineOwners } from "../analysis/scriptLines";
-import { groupColorsOf } from "../groups/groupColors";
-import { drawnGroupsOf, groupTitle } from "../groups/groups";
+import { drawnGroupColorsOf, drawnGroupOf, drawnGroupsOf, groupParentsOf, groupTitle } from "../groups/groups";
 import { maskSource, topLevelItems } from "../workflows/import/nextflowSource";
 
 export type CanvasView = "editor" | "specification" | "dependencies";
@@ -216,7 +215,10 @@ const sizeOf = (node: Node) => ({
 });
 const stepLabels = (members: Node[]) => members.map((member) => String((member.data as { label?: unknown }).label || member.type));
 
-/** A frame behind each group's steps, with its name; only of the groups in `shown`, when given. */
+/**
+ * A frame behind each group's steps, with its name; only of the groups in `shown`, when given.
+ * A group in another group has its frame inside the other's.
+ */
 export const groupFrames = (
   nodes: Node[],
   shown?: (group: string) => boolean,
@@ -225,17 +227,40 @@ export const groupFrames = (
 ): Node<GroupNodeData>[] => {
   // Around its Branch nodes too.
   const groups = drawnGroupsOf(nodes);
-  const colors = groupColorsOf(groups);
+  const innermost = drawnGroupOf(nodes);
+  const parents = groupParentsOf(nodes);
+  const colors = drawnGroupColorsOf(nodes);
+  const padding = 20;
+  const header = 30;
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const boxes = new Map<string, Box | null>();
+  // Its own nodes', and its inner groups' frames, with room around them.
+  const boxOf = (group: string): Box | null => {
+    if (boxes.has(group)) return boxes.get(group) ?? null;
+    boxes.set(group, null);
+    const all = groups.get(group) ?? [];
+    const own = all.filter((member) => innermost.get(member.id) === group && !skip?.has(member.id));
+    const inner = [...groups.keys()].filter((other) => parents.get(other)?.at(-1) === group).map(boxOf).filter((box): box is Box => box !== null);
+    const parts: Box[] = [
+      ...own.map((member) => ({ left: member.position.x, top: member.position.y, right: member.position.x + sizeOf(member).width, bottom: member.position.y + sizeOf(member).height })),
+      ...inner,
+    ];
+    if (parts.length === 0) return null;
+    const box = {
+      left: Math.min(...parts.map((part) => part.left)) - padding,
+      top: Math.min(...parts.map((part) => part.top)) - padding - header,
+      right: Math.max(...parts.map((part) => part.right)) + padding,
+      bottom: Math.max(...parts.map((part) => part.bottom)) + padding,
+    };
+    boxes.set(group, box);
+    return box;
+  };
   return [...groups].flatMap(([group, all]) => {
     if (shown && !shown(group)) return [];
+    const box = boxOf(group);
+    if (!box) return [];
     const members = skip?.size ? all.filter((member) => !skip.has(member.id)) : all;
-    if (members.length === 0) return [];
-    const padding = 20;
-    const header = 30;
-    const left = Math.min(...members.map((member) => member.position.x)) - padding;
-    const top = Math.min(...members.map((member) => member.position.y)) - padding - header;
-    const right = Math.max(...members.map((member) => member.position.x + sizeOf(member).width)) + padding;
-    const bottom = Math.max(...members.map((member) => member.position.y + sizeOf(member).height)) + padding;
+    const { left, top, right, bottom } = box;
     const frame: Node<GroupNodeData> = {
       id: `frame:${group}`,
       type: "groupFrame",
@@ -243,7 +268,8 @@ export const groupFrames = (
       style: { width: right - left, height: bottom - top },
       width: right - left,
       height: bottom - top,
-      zIndex: -1,
+      // Behind the frames of the groups in it.
+      zIndex: -1 - Math.max(0, ...[...parents.values()].filter((path) => path.includes(group)).map((path) => path.length - path.indexOf(group))),
       selectable: false,
       draggable: false,
       connectable: false,

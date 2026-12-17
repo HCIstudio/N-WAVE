@@ -82,8 +82,8 @@ import { isChannelCode, LARGE_WORKFLOW_STEPS } from "../canvas/canvasViews";
 import { groupColor, groupColorsOf } from "../groups/groupColors";
 import { dimEdgeOffPath, dimOffPath, stepPath } from "../canvas/stepPath";
 import { useChannelCodeHidden } from "./workflow/useChannelCodeHidden";
-import { CONTEXT_CLASS, foldedGroups, foldId, withFolded } from "../groups/folding";
-import { groupOf, isGroupable } from "../groups/groups";
+import { CONTEXT_CLASS, foldedGroups, foldId, foldShowing, withFolded } from "../groups/folding";
+import { drawnGroupsOf, groupOf, groupParentsOf, isGroupable } from "../groups/groups";
 import { useGroups } from "./workflow/useGroups";
 import { buildSubworkflowCopy, CopySubworkflowContext } from "../workflows/copySubworkflowWorkflow";
 import { nestedEntryOf } from "../workflows/nested/nestedEntry";
@@ -410,7 +410,9 @@ const WorkflowPageContent: React.FC = () => {
       // A step in a folded group: step into it. Stepped into a group, a node outside it: step out.
       const node = nodes.find((entry) => entry.id === nodeId);
       const group = node ? groupOf(node) : null;
-      const target = group && groupsOn && (group === stepIn || foldedGroups(nodes).has(group)) ? group : null;
+      // Stepped into a group it is in, it stays; else into the folded group it is in, the outermost.
+      const path = node && group ? [...(groupParentsOf(nodes).get(group) ?? []), group] : [];
+      const target = groupsOn ? (stepIn && path.includes(stepIn) ? stepIn : group ? foldShowing(nodes, group) : null) : null;
       changeStepIn(target);
       // Hidden channel code: shown again, to show it.
       const reveal = channelCodeHidden && node !== undefined && isChannelCode(node);
@@ -440,13 +442,13 @@ const WorkflowPageContent: React.FC = () => {
         return;
       }
       // A group: its folded node, or its steps in their frame.
-      const folded = groupsOn && foldedGroups(nodes).has(found.group);
+      const folded = groupsOn ? foldShowing(nodes, found.group) : null;
       if (stepIn && stepIn !== found.group) changeStepIn(null);
       const ids = folded
-        ? [{ id: foldId(found.group) }]
-        : nodes.filter((node) => groupOf(node) === found.group).map((node) => ({ id: node.id }));
+        ? [{ id: foldId(folded) }]
+        : (drawnGroupsOf(nodes).get(found.group) ?? []).map((node) => ({ id: node.id }));
       window.setTimeout(() => void fitNodes(ids, { duration: 300, maxZoom: 1.2 }), 50);
-      flash(folded ? foldId(found.group) : `frame:${found.group}`);
+      flash(folded ? foldId(folded) : `frame:${found.group}`);
     },
     [nodes, stepIn, groupsOn, changeStepIn, showNode, flash, fitNodes],
   );

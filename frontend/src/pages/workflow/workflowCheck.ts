@@ -15,6 +15,7 @@ import type { ExecutionSettings } from "../../types/execution";
 import { getNodeInputFiles, getWorkflowInputFiles, isFileContentMissing } from "../../utils/inputFiles";
 import { describeCycle, findCycle } from "../../registry/workflowCycles";
 import { contractedEdges, groupOf, groupTitle, loopingSteps } from "../../groups/groups";
+import { nestingOf } from "../../groups/nesting";
 import { isPlaceholder } from "../../metamodel/placeholder";
 
 export type ProblemLevel = "error" | "warning";
@@ -262,7 +263,7 @@ const checkWorkflowWide = (
       });
     } else {
       // Through a branch (if/else): the group is called before the branch's block, which sets what it reads.
-      for (const name of new Set(nodes.map(groupOf).filter((name): name is string => name !== null))) {
+      for (const name of nestingOf(nodes).groups) {
         const looping = loopingSteps(nodes, edges, name);
         if (looping.length === 0) continue;
         problems.push({
