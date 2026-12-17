@@ -1032,8 +1032,12 @@ export const generateNextflowScriptWithNames = (
     functionNames.add(name);
     return true;
   });
+  // The script's functions, then N-WAVE's own (`nwaveFilesOf`): the same order after an import, which
+  // keeps the script's where they were.
+  const isNwaveFunction = (definition: string) => /^nwave[A-Z]/.test(functionName(definition) ?? "");
   const uniqueProcessScripts = [
-    ...definitions.filter((definition) => functionName(definition)),
+    ...definitions.filter((definition) => functionName(definition) && !isNwaveFunction(definition)),
+    ...definitions.filter((definition) => isNwaveFunction(definition)),
     ...definitions.filter((definition) => !functionName(definition)),
   ];
   if (uniqueProcessScripts.length > 0) {
