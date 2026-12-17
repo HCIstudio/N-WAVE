@@ -4,7 +4,7 @@ import { sortIncomingEdges } from "../../utils/workflowConnections";
 import { getNodeDefinitionForNode } from "../../registry/nodeDefinitions";
 import { helperFunctionsFor } from "./helpers";
 import { CODE_PLACEMENTS, type CodePlacement, placementOf } from "./placement";
-import { closingBracket, maskSource, readIncludeItem, topLevelItems } from "../../workflows/import/nextflowSource";
+import { closingBracket, closureParameterNames, maskSource, readIncludeItem, topLevelItems } from "../../workflows/import/nextflowSource";
 import {
   generateParameterDeclarations,
   getNodeParameters,
@@ -788,6 +788,11 @@ export const generateNextflowScriptWithNames = (
       }
     }
   }
+  // Variables the workflows' code sets, by name.
+  const assignedElsewhere = new Set<string>();
+  for (const text of [...[...scopes.values()].flatMap((scope) => scope.statements), ...stepStatements, ...[...branchStatements.values()].flatMap((arms) => [...arms.values()].flat())]) {
+    for (const name of assignedIn(text)) assignedElsewhere.add(name);
+  }
   // Each group: its workflow, and its call where its mark is.
   const groupTexts = new Map<string, string>();
   const renderGroup = (group: string): string => {
@@ -834,6 +839,21 @@ export const generateNextflowScriptWithNames = (
       }
     }
     scope.takes = takes;
+    // A variable its code reads that only another workflow sets (`if (gtdb)`, a value the import read
+    // in place of a take): a take of the same name, which the call passes.
+    const assignedHere = assignedIn(body);
+    const reads = maskSource([body, ...values.values()].join("\n"), { keepInterpolations: true });
+    const parameters = closureParameterNames(body);
+    for (const match of reads.matchAll(/(?<![\w.$])([A-Za-z_]\w*)(?![\w$])(?!\s*\()/g)) {
+      const name = match[1];
+      const before = reads.slice(0, match.index ?? 0).trimEnd().slice(-1);
+      // A map's key (`[id: x]`, `f(by: 0)`), not a read.
+      if (/^\s*:(?!:)/.test(reads.slice((match.index ?? 0) + name.length)) && "[,(".includes(before || "[")) continue;
+      if (!assignedElsewhere.has(name) || assignedHere.has(name) || parameters.has(name) || scope.takeNames.has(name)) continue;
+      if (scope.takes.some((take) => take.name === name)) continue;
+      scope.takeNames.add(name);
+      scope.takes.push({ name, raw: `@variable:${name}`, argument: name });
+    }
     let block = `workflow ${scope.workflow} {\n`;
     if (scope.takes.length > 0) block += `    take:\n${scope.takes.map((take) => `    ${take.name}`).join("\n")}\n\n`;
     block += `    main:\n${body}\n`;
@@ -1396,6 +1416,15 @@ const balanced = (text: string): boolean => {
     if (depth < 0) return false;
   }
   return depth === 0;
+};
+
+/** Variables code sets (`x = …`, `def x = …`, `def x`, `.set { x }`). */
+const assignedIn = (code: string): Set<string> => {
+  const masked = maskSource(code);
+  return new Set([
+    ...[...masked.matchAll(/^[ \t]*(?:def[ \t]+([A-Za-z_]\w*)[ \t]*$|(?:def[ \t]+)?([A-Za-z_]\w*)[ \t]*=(?!=))/gm)].map((match) => match[1] ?? match[2]),
+    ...[...masked.matchAll(/\.\s*(?:set|tap)\s*\{\s*([A-Za-z_]\w*)\s*\}/g)].map((match) => match[1]),
+  ]);
 };
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

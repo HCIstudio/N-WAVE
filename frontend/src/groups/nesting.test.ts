@@ -316,3 +316,43 @@ workflow {
     expect(generate(again.nodes, again.edges)).toBe(written);
   });
 });
+
+describe("a subworkflow reading a value its caller sets", () => {
+  it("takes it, and the call passes it", () => {
+    const script = `
+process CLASSIFY {
+    input:
+    path bins
+    path db
+    output:
+    path 'summary.tsv', emit: summary
+    script:
+    "classify $bins $db > summary.tsv"
+}
+
+workflow TAXONOMY {
+    take:
+    ch_bins
+    val_db
+
+    main:
+    if (val_db.extension == 'gz') {
+        CLASSIFY(ch_bins, file(params.index))
+    }
+}
+
+workflow {
+    db = params.skip ? false : params.db
+    if (db) {
+        db = file(db)
+    }
+    ch_bins = channel.fromPath(params.bins)
+    TAXONOMY(ch_bins, db)
+}
+`;
+    const imported = importNextflowScript(script);
+    const written = generate(imported.nodes, imported.edges);
+    expect(block(written, "TAXONOMY")).toMatch(/take:[\s\S]*\n {4}db\n[\s\S]*main:/);
+    expect(written).toMatch(/TAXONOMY\([^)]*\bdb\b[^)]*\)/);
+  });
+});
