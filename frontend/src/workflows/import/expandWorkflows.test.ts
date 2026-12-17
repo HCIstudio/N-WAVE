@@ -778,6 +778,60 @@ workflow {
     expect(elseArm).toContain("channel.empty()");
   });
 
+  it("reads a value in a condition as the code before set it last, by the name the export gives it", () => {
+    const script = write(`
+process PREPARE {
+    input:
+    path db
+    output:
+    path 'db', emit: db
+    script:
+    "tar -xzf $db"
+}
+
+workflow CLASSIFY {
+    take:
+    val_db
+
+    main:
+    if (val_db.extension == 'gz') {
+        PREPARE(val_db)
+        ch_db = PREPARE.out.db
+    }
+    else {
+        ch_db = channel.value(val_db)
+    }
+
+    emit:
+    db = ch_db
+}
+
+workflow {
+    db = params.skip ? false : params.db
+
+    if (db) {
+        db = file("\${db}", checkIfExists: true)
+    }
+    else {
+        db = []
+    }
+    if (db) {
+        CLASSIFY(db)
+        CLASSIFY.out.db.view()
+    }
+}
+`);
+    const start = script.indexOf("workflow CLASSIFY {");
+    const classify = script.slice(start, script.indexOf("\n}\n", start));
+    // The condition reads the file the caller's if made, as the step reads it: one take, the same name.
+    const condition = classify.match(/if \((\w+)\.extension == 'gz'\)/)?.[1] ?? "";
+    expect(condition).not.toBe("");
+    const prepare = classify.match(/PREPARE\((\w+)\)/)?.[1] ?? "";
+    expect(condition).toBe(prepare);
+    const takes = classify.slice(classify.indexOf("take:"), classify.indexOf("main:"));
+    expect(takes.match(/\n {4}\w+/g)).toHaveLength(1);
+  });
+
   it("reads a channel a chain sets again with `.set` as the channel coming in", () => {
     const script = write(
       [

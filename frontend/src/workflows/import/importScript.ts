@@ -2135,12 +2135,20 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   const branchFrom = (statement: Statement, chain: ConditionalChain, parent: { id: string; arm: string } | null, readsAfter: Reads[]) => {
     branchCount += 1;
     const comments = statement.comments.filter((comment) => !GROUP_MARK_LINE.test(comment));
+    // The variables its conditions read, as the code before it set them last (`if (gtdb.extension …)`,
+    // after `gtdb = file(gtdb)`): the export reads the same, whatever name it gives them.
+    const conditionSources: Record<string, { nodeId: string; port: string }> = {};
+    for (const match of maskSource(chain.conditions.join("\n")).matchAll(/(?<![\w.$])([A-Za-z_]\w*)(?![\w$])(?!\s*\()/g)) {
+      const source = sources.get(match[1]);
+      if (source && !branchSources.has(match[1])) conditionSources[match[1]] = { nodeId: source.nodeId, port: source.port };
+    }
     const node = addNode(
       `branch_${branchCount}`,
       "branch",
       {
         ...definitionDefaults("branch"),
         conditions: chain.conditions,
+        ...(Object.keys(conditionSources).length > 0 ? { conditionSources } : {}),
         ...(parent ? { branch: parent } : {}),
         ...(comments.length > 0 ? { scriptComments: comments } : {}),
       },
