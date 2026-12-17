@@ -1094,6 +1094,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     return port ? { nodeId: step.id, port: port.name } : null;
   };
 
+  /** Variables a step's call is assigned to whole (`x = STEP(…)`): the step, by its name. */
+  const callResults = new Map<string, string>();
   /** Variables only defined to adapt a channel to the step reading them (N-WAVE writes these). */
   const glue = new Map<string, string>();
   /** Filter's selected files: `ch_x = <files>.filter { file -> file.name == '…' }`. */
@@ -1165,6 +1167,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       }
       for (const [start, end, replacement] of pieces.reverse()) code = code.slice(0, start) + replacement + code.slice(end);
     };
+    // `x.fastq` where `x = STEP(…)`: STEP's output by name, `STEP.out.fastq`.
+    replaceAll(/(?<![.\w$])([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)(?![\w$])(?!\s*[({])/g, (match) => {
+      const step = callResults.get(match[1]);
+      // Still that call's (not set again since).
+      if (!step || defines.has(match[1]) || sources.get(match[1])?.nodeId !== steps.get(step)?.id) return null;
+      if (!resolveReference(`${step}.out.${match[2]}`)) return null;
+      return `${step}.out.${match[2]}`;
+    });
     replaceAll(/(?<![.\w])([A-Za-z_]\w*)\.out(?:\.([A-Za-z_]\w*)|(\[\d+\]))?(?!\w)/g, (match) => {
       // STEP.out.reads, or STEP.out followed by an operator (`.view()`).
       const full = resolveReference(match[0]);
@@ -1816,6 +1826,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     } else if (call.assigned) {
       sources.set(call.assigned, { nodeId: node.id, port: node.data.outputs?.[0]?.name ?? "out" });
       branchSources.delete(call.assigned);
+      callResults.set(call.assigned, call.name);
       // `samples_ch = RNASEQ(…)`: written back so, for code that reads the name.
       node.data = { ...node.data, scriptAssigned: call.assigned };
     }

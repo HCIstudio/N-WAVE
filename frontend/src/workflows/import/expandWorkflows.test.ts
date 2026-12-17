@@ -211,6 +211,31 @@ describe("expandWorkflows", () => {
     expect(written.source).toMatch(/ch_trimmed = \S+\.map \{ it \* 2 \}/);
   });
 
+  it("reads an output by name from a call's result kept whole", () => {
+    const script = [
+      "process SPLIT {",
+      "    input:",
+      "    path x",
+      "    output:",
+      "    path 'a.txt', emit: first",
+      "    path 'b.txt', emit: second",
+      "    script:",
+      "    \"split $x\"",
+      "}",
+      "",
+      "workflow {",
+      "    parts = SPLIT(channel.fromPath(params.input))",
+      "    ch_both = parts.second.mix(parts.first)",
+      "    ch_both.view()",
+      "}",
+      "",
+    ].join("\n");
+    const imported = importNextflowScript(script);
+    const written = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(written).toMatch(/SPLIT\.out\.second\.mix\(SPLIT\.out\.first\)/);
+    expect(written).not.toMatch(/\.out\.\w+\.(?:first|second)\b/);
+  });
+
   it("leaves a workflow whole when asked", () => {
     const kept = expandWorkflows(project["main.nf"], { files: project, path: "main.nf", keepsWhole: (name) => name === "PREPARE" });
     expect(kept.source).toMatch(/PREPARE\(ch_input\)/);
