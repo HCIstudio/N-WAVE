@@ -141,6 +141,28 @@ const assignedNames = (code: string): Set<string> => {
   return names;
 };
 
+/**
+ * Variables top-level code makes for the whole script: `def x = …` outside any block, and `x = …`
+ * anywhere (a global). A `def` inside a block (`if (…) { def logo = … }`) stays in that block.
+ */
+const scriptLevelNames = (code: string): Set<string> => {
+  const masked = maskSource(code);
+  const depthAt: number[] = [];
+  let depth = 0;
+  for (const char of masked) {
+    depthAt.push(depth);
+    if (char === "{") depth += 1;
+    else if (char === "}") depth = Math.max(0, depth - 1);
+  }
+  const names = new Set<string>();
+  for (const match of masked.matchAll(/(?:^|[\n;{(])[ \t]*(def\s+(?:[A-Za-z_][\w<>,]*\s+)?)?([A-Za-z_]\w*)\s*=(?![=~])/g)) {
+    const at = (match.index ?? 0) + match[0].length;
+    if (match[1] && (depthAt[at] ?? 0) > 0) continue;
+    names.add(match[2]);
+  }
+  return names;
+};
+
 /** Names code calls: `FOO(…)`, `ch | FOO`, also inside a string (`"${helper()}"`). */
 const calledNames = (code: string): Set<string> =>
   new Set(
@@ -231,6 +253,56 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
   const scriptScope = scopeOf(scriptPath, source);
   if (![...scriptScope.values()].some((resolved) => resolved.kind === "workflow")) return none;
 
+  // A file's own top-level code (variables, checks, includes inside an `if`, Groovy imports) runs when
+  // it is included, and its workflows read what it sets. Writing one of them out brings that code into
+  // the script, once per file: Groovy imports to the top, the rest where the includes are.
+  const isTopLevelCode = (item: TopLevelItem) => item.kind === "other" && !/^#!/.test(item.text);
+  const scriptTopLevel = items.filter(isTopLevelCode).map((item) => item.text).join("\n");
+  /** Names the script's own top-level code declares, in blocks too, and those brought in. */
+  const declared = assignedNames(scriptTopLevel);
+  const groovyImports = new Set(items.filter((item) => isTopLevelCode(item) && /^import\s/.test(item.text)).map((item) => item.text));
+  const broughtIn: string[] = [];
+  /** Each brought-in file's variables, by their name there: their name in the script. */
+  const carriedFiles = new Map<string, Map<string, string>>();
+  const carryTopLevel = (file: string, scope: Scope): Map<string, string> => {
+    const known = carriedFiles.get(file);
+    if (known) return known;
+    const own = topLevelItems(files[file]).filter(isTopLevelCode);
+    const imports = own.filter((item) => /^import\s/.test(item.text));
+    const statements = own.filter((item) => !/^import\s/.test(item.text));
+    const text = statements.map((item) => item.text).join("\n");
+    // Its names that the script has already get one of their own (`logo_atacseq`).
+    const stem = file.replace(/\/main\.nf$/, "").replace(/\.nf$/, "").split("/").pop() ?? "";
+    const suffix = lowerSnake(stem) || "file";
+    const renames = new Map<string, string>();
+    for (const name of assignedNames(text)) {
+      const renamed = unique(name, new Set([...declared, ...variables]), suffix);
+      declared.add(renamed);
+      variables.add(renamed);
+      if (renamed !== name) renames.set(name, renamed);
+    }
+    // Includes inside its code, from the script's folder.
+    const code = renameIn(
+      statements
+        .map((item) => [...item.comments, item.text].join("\n"))
+        .join("\n\n")
+        .replace(/(\bfrom\s+)(['"])(\.[^'"\n]*)\2/g, (_, from: string, quote: string, path: string) => `${from}${quote}${fromScript(file, path)}${quote}`),
+      renames,
+    );
+    for (const item of imports) groovyImports.add(item.text);
+    if (code.trim()) broughtIn.push(code);
+    // Functions its code calls, included from where the script is.
+    for (const called of calledNames(code)) {
+      const step = scope.get(called);
+      if (step?.kind !== "step" || step.path === null || !/^[a-z]/.test(called) || includes.has(called)) continue;
+      includes.set(called, `include { ${step.name === called ? called : `${step.name} as ${called}`} } from '${step.path}'`);
+    }
+    // The variables its workflows read: those for the whole file.
+    const variablesOfFile = new Map([...scriptLevelNames(text)].map((name) => [name, renames.get(name) ?? name]));
+    carriedFiles.set(file, variablesOfFile);
+    return variablesOfFile;
+  };
+
   const entryBody = blockBody(entry.text);
   const entryMain = workflowSections(entryBody).main;
   /** Variables in use once everything is in one workflow. */
@@ -305,19 +377,27 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
       const close = closingBracket(masked, open);
       if (close === -1) continue;
       // Only a call on its own, nothing after it on the line.
-      const rest = masked.slice(close + 1).match(/^[ \t;]*(?=\n|$)/);
-      if (!rest) continue;
+      const line = masked.slice(close + 1).match(/^[ \t;]*(?=\n|$)/);
+      if (!line) continue;
+      // `NAME(…)` with `.set { x }` on the next line is `x = NAME(…)`; any other chain there goes on from the
+      // call, and the call stays.
+      const after = masked.slice(close + 1 + line[0].length);
+      const setLine = after.match(/^\n[ \t]*\.[ \t]*set[ \t]*\{[ \t]*([A-Za-z_]\w*)[ \t]*\}[ \t;]*(?=\n|$)/);
+      if (!setLine && /^\n[ \t]*(?:\.|\||\?|:)/.test(after)) continue;
+      const target = match[3] ?? setLine?.[1];
+      if (match[3] && setLine) continue;
+      const rest = line[0] + (setLine?.[0] ?? "");
       const args = splitArgs(readOutputs(main.slice(open + 1, close), emitted));
       const written = writeOut(match[4], resolved, args, depth + 1, [...trail, match[4]]);
-      if (!written || (match[3] && written.emits.length !== 1)) continue;
+      if (!written || (target && written.emits.length !== 1)) continue;
       let start = (match.index ?? 0) + match[1].length;
       // The comments right above the call describe it: its group says that now.
       const above = masked.slice(last, start).match(/(?:^|\n)(?:[ \t]*\/\/[^\n]*\n)+$/);
       if (above) start -= above[0].length - (above[0].startsWith("\n") ? 1 : 0);
       pieces.push(readOutputs(main.slice(last, start), emitted));
-      pieces.push(match[2] + written.code + (match[3] ? `\n${match[2]}${match[3]} = ${written.emits[0].expression}` : ""));
+      pieces.push(match[2] + written.code + (target ? `\n${match[2]}${target} = ${written.emits[0].expression}` : ""));
       emitted.set(match[4], written.emits);
-      last = close + 1 + rest[0].length;
+      last = close + 1 + rest.length;
       pattern.lastIndex = last;
     }
     if (emitted.size === 0) return { code: main, emitted, nested: false };
@@ -338,13 +418,15 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     const takes = takeNames(sections.take);
     if (args.length !== takes.length) return null;
     const scope = resolved.file ? scopeOf(resolved.file, files[resolved.file]) : scriptScope;
+    const fileNames = resolved.file && resolved.file !== scriptPath ? carryTopLevel(resolved.file, scope) : new Map<string, string>();
     let group = name;
     for (let index = 2; groupNames.has(group); index += 1) group = `${name}_${index}`;
     const suffix = lowerSnake(group) || group.toLowerCase();
 
     // Names that would clash in one workflow: its variables and its steps.
     const main = sections.main;
-    const assigned = assignedNames(main);
+    // What its file's top-level code declares keeps its name: the body sets that variable.
+    const assigned = new Set([...assignedNames(main)].filter((variable) => !fileNames.has(variable)));
     const substituted = new Map<string, string>();
     const preamble: string[] = [];
     takes.forEach((take, index) => {
@@ -382,7 +464,8 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
       }
       if (alias !== called) stepNames.set(called, alias);
     }
-    const allRenames = new Map([...renames, ...stepNames]);
+    const fileRenames = [...fileNames].filter(([variable, renamed]) => variable !== renamed);
+    const allRenames = new Map([...renames, ...stepNames, ...fileRenames]);
     takes.forEach((take, index) => {
       if (substituted.has(take)) return;
       preamble.push(`${renames.get(take) ?? take} = ${args[index]}`);
@@ -447,7 +530,9 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     }
   }
   const firstInclude = items.find((item) => item.kind === "include") ?? entry;
-  const added = [...includes.values()].join("\n");
+  const scriptImports = new Set(items.filter((item) => isTopLevelCode(item) && /^import\s/.test(item.text)).map((item) => item.text));
+  const newImports = [...groovyImports].filter((line) => !scriptImports.has(line));
+  const added = [...[...includes.values()].join("\n").split("\n").filter(Boolean), ...(broughtIn.length > 0 ? ["", ...broughtIn, ""] : [])].join("\n");
   let rebuilt = source;
   for (const edit of edits.sort((left, right) => right.start - left.start)) {
     const text = edit.start === firstInclude.start && added ? `${added}\n${edit.text}` : edit.text;
@@ -456,5 +541,6 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
   if (!edits.some((edit) => edit.start === firstInclude.start) && added) {
     rebuilt = `${rebuilt.slice(0, firstInclude.start)}${added}\n${rebuilt.slice(firstInclude.start)}`;
   }
+  if (newImports.length > 0) rebuilt = `${newImports.join("\n")}\n\n${rebuilt}`;
   return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, expanded, callPaths };
 };

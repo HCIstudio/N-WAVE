@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
+import catalog from "../../registry/nfcore/catalog.json";
+import { registerDynamicNodeDefinitions } from "../../registry/nodeDefinitions";
 import { findExtraConnections } from "../../registry/portArity";
 import { expandWorkflows } from "./expandWorkflows";
-import { importNextflowScript, splitArguments } from "./importScript";
+import { importNextflowScript, type NfCoreCatalogForImport, splitArguments } from "./importScript";
 import { closureParameterAt, hoistStepCalls, joinOutputReferences, maskSource, splitWorkflowStatements } from "./nextflowSource";
 
 const process = (name: string, output = "out.txt") =>
@@ -339,5 +341,224 @@ describe("includes and functions from several files", () => {
 
   it("keeps each plugin include once", () => {
     expect(script.match(/include \{ samplesheetToList \}/g)).toHaveLength(1);
+  });
+});
+
+// A workflow file's own top-level code runs when it is included, and its workflow reads what that
+// code sets (nf-core/viralrecon 3.0.0's workflows/viralrecon.nf, written in the older loose style).
+describe("a written-out workflow's file with code of its own", () => {
+  const files: Record<string, string> = {
+    "main.nf": ["include { PIPELINE } from './workflows/pipeline'", "workflow {", "    PIPELINE(channel.fromPath(params.input))", "}", ""].join("\n"),
+    "workflows/pipeline.nf": [
+      "import groovy.json.JsonSlurper",
+      "",
+      "include { REPORT } from '../modules/local/report'",
+      "",
+      "def tools = params.tools ? params.tools.split(',').collect { tool -> tool.trim() } : []",
+      "if (params.mode == 'fast') {",
+      "    include { PREP_FAST as PREP } from '../modules/local/prep_fast'",
+      "} else {",
+      "    include { PREP_FULL as PREP } from '../modules/local/prep_full'",
+      "}",
+      "",
+      "workflow PIPELINE {",
+      "    take:",
+      "    reads",
+      "    main:",
+      "    PREP(reads)",
+      "    if ('report' in tools) {",
+      "        REPORT(PREP.out.result.map { file -> new JsonSlurper().parseText(file.text) })",
+      "    }",
+      "}",
+      "",
+    ].join("\n"),
+    "modules/local/report.nf": process("REPORT"),
+    "modules/local/prep_fast.nf": process("PREP_FAST"),
+    "modules/local/prep_full.nf": process("PREP_FULL"),
+  };
+
+  it("brings that code into the script, with its includes from where the script is", () => {
+    const { source, expanded } = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(expanded).toEqual(["PIPELINE"]);
+    expect(source.startsWith("import groovy.json.JsonSlurper\n")).toBe(true);
+    expect(source).toContain("def tools = params.tools ?");
+    expect(source).toContain("include { PREP_FAST as PREP } from './modules/local/prep_fast'");
+    expect(source).toContain("include { PREP_FULL as PREP } from './modules/local/prep_full'");
+    expect(source).toContain("if ('report' in tools) {");
+    expect(source).not.toContain("../modules");
+  });
+
+  it("brings it once, however often its workflow is called", () => {
+    const twice = { ...files, "main.nf": ["include { PIPELINE } from './workflows/pipeline'", "workflow {", "    PIPELINE(channel.fromPath(params.a))", "    PIPELINE(channel.fromPath(params.b))", "}", ""].join("\n") };
+    const { source } = expandWorkflows(twice["main.nf"], { files: twice, path: "main.nf" });
+    expect(source.match(/def tools =/g)).toHaveLength(1);
+    expect(source.match(/^import groovy\.json\.JsonSlurper$/gm)).toHaveLength(1);
+  });
+
+  it("names that code's variables apart where the script has one of that name", () => {
+    const clash = { ...files, "main.nf": `if (params.help) {\n    def tools = 'help'\n    log.info tools\n}\n${files["main.nf"]}` };
+    const { source, expanded } = expandWorkflows(clash["main.nf"], { files: clash, path: "main.nf" });
+    expect(expanded).toEqual(["PIPELINE"]);
+    expect(source).toContain("def tools_pipeline = params.tools ?");
+    expect(source).toContain("if ('report' in tools_pipeline) {");
+    // The script's own stays as it is.
+    expect(source).toContain("    def tools = 'help'\n    log.info tools");
+  });
+
+  it("writes the Groovy import and that code into the exported script", () => {
+    const imported = importNextflowScript(files["main.nf"], { files, path: "main.nf" });
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(script).toMatch(/^import groovy\.json\.JsonSlurper$/m);
+    expect(script).toContain("def tools = params.tools ?");
+    expect(script).toContain("from './modules/local/prep_fast'");
+  });
+});
+
+describe("a written-out workflow's file with code of its own, beside the script's", () => {
+  it("brings it in where the script declares a name of its own inside a block", () => {
+    const files: Record<string, string> = {
+      "main.nf": [
+        "include { PIPELINE } from './workflows/pipeline'",
+        "if (params.help) {",
+        "    def logo = 'help'",
+        "    log.info logo",
+        "}",
+        "workflow {",
+        "    PIPELINE(channel.fromPath(params.input))",
+        "}",
+        "",
+      ].join("\n"),
+      "workflows/pipeline.nf": [
+        "include { REPORT } from '../modules/local/report'",
+        "def logo = 'pipeline'",
+        "ch_config = file(params.config)",
+        "workflow PIPELINE {",
+        "    take:",
+        "    reads",
+        "    main:",
+        "    log.info logo",
+        "    REPORT(reads.combine(channel.of(ch_config)))",
+        "}",
+        "",
+      ].join("\n"),
+      "modules/local/report.nf": process("REPORT"),
+    };
+    const { source, expanded } = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(expanded).toEqual(["PIPELINE"]);
+    // The script's `logo` is declared in a block after it: the file's is named apart.
+    expect(source).toContain("def logo_pipeline = 'pipeline'");
+    expect(source).toContain("log.info logo_pipeline");
+    expect(source).toContain("ch_config = file(params.config)");
+  });
+});
+
+describe("a call with code on the lines after it", () => {
+  const files = (main: string): Record<string, string> => ({
+    "main.nf": main,
+    "workflows/pipeline.nf": [
+      "include { REPORT } from '../modules/local/report'",
+      "workflow PIPELINE {",
+      "    take:",
+      "    reads",
+      "    main:",
+      "    REPORT(reads)",
+      "    REPORT.out.result",
+      "        .map { file -> [file.baseName, file] }",
+      "        .set { ch_named }",
+      "    emit:",
+      "    named = ch_named",
+      "}",
+      "",
+    ].join("\n"),
+    "modules/local/report.nf": process("REPORT"),
+  });
+
+  it("reads `.set { x }` on the next line as `x = …`", () => {
+    const project = files(["include { PIPELINE } from './workflows/pipeline'", "workflow {", "    PIPELINE(channel.fromPath(params.input))", "        .set { ch_result }", "    ch_result.view()", "}", ""].join("\n"));
+    const { source, expanded } = expandWorkflows(project["main.nf"], { files: project, path: "main.nf" });
+    expect(expanded).toEqual(["PIPELINE"]);
+    expect(source).toContain("ch_result = ch_named");
+    expect(source.match(/\.set \{/g)).toHaveLength(1);
+  });
+
+  it("leaves the call as it is when other code goes on from it", () => {
+    const project = files(["include { PIPELINE } from './workflows/pipeline'", "workflow {", "    PIPELINE(channel.fromPath(params.input))", "        .view()", "}", ""].join("\n"));
+    expect(expandWorkflows(project["main.nf"], { files: project, path: "main.nf" }).expanded).toEqual([]);
+  });
+
+  it("reads a step's output picked on the line after its call once", () => {
+    const script = [
+      process("CHECK", "a.csv"),
+      "workflow {",
+      "    CHECK ( channel.fromPath(params.input) )",
+      "        .result",
+      "        .splitCsv ( header:true )",
+      "        .set { ch_rows }",
+      "    ch_rows.view()",
+      "}",
+      "",
+    ].join("\n");
+    const imported = importNextflowScript(script, {});
+    const written = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(written).toContain("CHECK.out.result\n");
+    expect(written).not.toMatch(/\.out\.result\s*\n\s*\.result/);
+  });
+});
+
+describe("channel code in if blocks, as older nf-core pipelines write it", () => {
+  const nfcoreGunzip = [
+    "include { GUNZIP as GUNZIP_FASTA } from './modules/nf-core/gunzip/main'",
+    "workflow {",
+    "    ch_versions = Channel.empty()",
+    "    ch_fasta = Channel.empty()",
+    "    if (params.fasta.endsWith('.gz')) {",
+    "        ch_fasta    = GUNZIP_FASTA ( [ [:], params.fasta ] ).gunzip.map{ it[1] }",
+    "        ch_versions = ch_versions.mix(GUNZIP_FASTA.out.versions)",
+    "    } else {",
+    "        ch_fasta = Channel.value(file(params.fasta))",
+    "    }",
+    "    ch_versions.view()",
+    "    ch_fasta.view()",
+    "}",
+    "",
+  ].join("\n");
+  const write = (script: string) => {
+    const imported = importNextflowScript(script, { catalog: catalog as unknown as NfCoreCatalogForImport });
+    registerDynamicNodeDefinitions(imported.definitions);
+    return generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+  };
+
+  it("keeps an output the step's catalog version names otherwise as written, not on its first output", () => {
+    // The catalog's gunzip has `versions_gunzip`; the pipeline's own copy, which it runs, has `versions`.
+    const script = write(nfcoreGunzip);
+    expect(script).toContain("GUNZIP_FASTA.out.versions)");
+    expect(script).not.toContain("GUNZIP_FASTA.out.gunzip.versions");
+  });
+
+  it("starts a channel code adds to from what it was: empty, where its start went with the branch", () => {
+    expect(write(nfcoreGunzip)).toContain("ch_versions = channel.empty().mix(GUNZIP_FASTA.out.versions)");
+  });
+
+  it("reads a channel a chain sets again with `.set` as the channel coming in", () => {
+    const script = write(
+      [
+        process("QC", "qc.txt"),
+        "workflow {",
+        "    ch_fastq = channel.fromPath(params.reads).map { file -> [file.baseName, file, 'x'] }",
+        "    if (!params.skip_qc) {",
+        "        ch_fastq",
+        "            .map { ch -> [ ch[0], ch[1] ] }",
+        "            .set { ch_fastq }",
+        "        QC(ch_fastq)",
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const chain = script.slice(script.indexOf(".map { ch -> [ ch[0], ch[1] ] }") - 40);
+    const [read] = chain.match(/(\w+)\s*\n\s*\.map \{ ch ->/)?.slice(1) ?? [];
+    const [set] = chain.match(/\.set \{ (\w+) \}/)?.slice(1) ?? [];
+    expect(read).toBe("ch_fastq");
+    expect(set).not.toBe("ch_fastq");
   });
 });
