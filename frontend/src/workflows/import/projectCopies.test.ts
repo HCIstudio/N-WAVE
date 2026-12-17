@@ -220,7 +220,7 @@ workflow BAM_MARKDUPLICATES_PICARD {
     registerDynamicNodeDefinitions(imported.definitions);
     const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
     expect(script).toContain("bai = SAMTOOLS_INDEX.out.bai");
-    expect(script).toMatch(/\n    BAM_MARKDUPLICATES_PICARD\(ch_bam, \w+, \w+\)\n/);
+    expect(script).toMatch(/\n {4}BAM_MARKDUPLICATES_PICARD\(ch_bam, \w+, \w+\)\n/);
     expect(script).toContain("BAM_MARKDUPLICATES_PICARD.out.bam.join(BAM_MARKDUPLICATES_PICARD.out.bai, by: [0])");
   });
 
