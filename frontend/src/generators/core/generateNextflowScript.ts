@@ -798,7 +798,7 @@ export const generateNextflowScriptWithNames = (
       const found = [...masked.matchAll(/(?<![\w.$])([A-Za-z_]\w*)(?![\w$])(?!\s*[(:])/g)];
       for (const match of found.reverse()) {
         const setters = variableWorkflows.get(match[1]);
-        if (!setters || setters.size !== 1 || own.has(match[1])) continue;
+        if (setters?.size !== 1 || own.has(match[1])) continue;
         const owner = [...setters][0];
         if (owner === workflow || !within(owner, workflow)) continue;
         ownerOf.set(match[1], owner);
