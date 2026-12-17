@@ -981,7 +981,26 @@ export const generateNextflowScriptWithNames = (
     let text = "\n";
     for (const variable of variables) text += `    ${variable.name} = channel.empty()\n`;
     const elseBody = body("else");
-    branch.conditions.forEach((condition, index) => {
+    // A variable a condition reads by the name another node's output now has (`gtdb`, set again by
+    // code the export names `ch_gtdb`): by that name, as the branch's workflow reads it.
+    const sources = (branch.node.data as { conditionSources?: Record<string, { nodeId: string; port: string }> }).conditionSources ?? {};
+    const renamed = new Map<string, string>();
+    for (const [name, source] of Object.entries(sources)) {
+      const raw = channelNameMap.get(`${source.nodeId}.${source.port}`);
+      if (raw && raw !== name && nodes.some((node) => node.id === source.nodeId)) renamed.set(name, nameIn(workflowOf(id), raw));
+    }
+    const conditionText = (condition: string) => {
+      if (renamed.size === 0) return condition;
+      let text = condition;
+      const found = [...maskSource(condition).matchAll(/(?<![\w.$])([A-Za-z_]\w*)(?![\w$])(?!\s*\()/g)];
+      for (const match of found.reverse()) {
+        const name = renamed.get(match[1]);
+        if (name) text = text.slice(0, match.index) + name + text.slice((match.index ?? 0) + match[0].length);
+      }
+      return text;
+    };
+    branch.conditions.forEach((rawCondition, index) => {
+      const condition = conditionText(rawCondition);
       const arm = branch.arms[index];
       text += `${index === 0 ? "    " : " "}${armLabel(arm)} (${condition || "true"}) {\n${body(arm)}${body(arm) ? "\n" : ""}    }`;
     });
