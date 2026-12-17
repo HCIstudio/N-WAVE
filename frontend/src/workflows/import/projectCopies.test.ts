@@ -115,6 +115,51 @@ workflow {
     expect(call.split(",")).toHaveLength(takes.length);
   });
 
+  it("runs the catalog's version of a copy that includes a component which runs the catalog's", () => {
+    const read = readProject({
+      "p/main.nf": `include { SAMTOOLS_STATS } from './modules/nf-core/samtools/stats/main'
+include { BAM_STATS_SAMTOOLS } from './subworkflows/nf-core/bam_stats_samtools/main'
+
+workflow {
+    ch_bam = channel.of([[id: 'a'], file('a.bam'), file('a.bam.bai')])
+    SAMTOOLS_STATS(ch_bam, [[:], [], []])
+    BAM_STATS_SAMTOOLS(ch_bam, [[:], [], []])
+    BAM_STATS_SAMTOOLS.out.stats.view()
+}
+`,
+      // Its own copy of the module takes other inputs: the step runs the catalog's.
+      "p/modules/nf-core/samtools/stats/main.nf": `process SAMTOOLS_STATS {
+    input:
+    tuple val(meta), path(input)
+    output:
+    tuple val(meta), path("*.stats"), emit: stats
+    script:
+    "samtools stats $input"
+}
+`,
+      "p/subworkflows/nf-core/bam_stats_samtools/main.nf": `include { SAMTOOLS_STATS } from '../../../modules/nf-core/samtools/stats/main'
+
+workflow BAM_STATS_SAMTOOLS {
+    take:
+    ch_bam_bai
+    ch_fasta_fai
+
+    main:
+    SAMTOOLS_STATS(ch_bam_bai, ch_fasta_fai)
+
+    emit:
+    stats    = SAMTOOLS_STATS.out.stats
+    flagstat = SAMTOOLS_STATS.out.stats
+    idxstats = SAMTOOLS_STATS.out.stats
+}
+`,
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const copyOf = (label: string) => (imported.nodes.find((candidate) => candidate.data.label === label)?.data as Record<string, unknown>).nfcoreCopy;
+    expect(copyOf("SAMTOOLS_STATS")).toBe("catalog");
+    expect(copyOf("BAM_STATS_SAMTOOLS")).toBe("catalog");
+  });
+
   it("runs the catalog's version when the project's copy is no process at all", () => {
     const { data, imported } = fastqcNode("// not a module\n");
     expect(data.nfcoreCopy).toBe("catalog");

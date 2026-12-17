@@ -2330,6 +2330,17 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     fitting.set(id, fits);
     if (!fits) for (const dir of copy.catalogDirs) catalogDirs.add(dir);
   }
+  // A copy that includes a component which runs the catalog's version (its own copy of
+  // `bam_sort_stats_samtools` reads outputs the newer one lacks) runs the catalog's version too.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [id, copy] of projectCopies) {
+      if (!fitting.get(id) || !copy.catalogDirs.slice(1).some((dir) => catalogDirs.has(dir))) continue;
+      fitting.set(id, false);
+      for (const dir of copy.catalogDirs) catalogDirs.add(dir);
+      grew = true;
+    }
+  }
   for (const node of nodes) {
     const copy = projectCopies.get(node.id);
     if (!copy) continue;
