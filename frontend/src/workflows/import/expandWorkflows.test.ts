@@ -666,6 +666,42 @@ describe("channel code in if blocks, as older nf-core pipelines write it", () =>
     expect(write(nfcoreGunzip)).toContain("ch_versions = channel.empty().mix(GUNZIP_FASTA.out.versions)");
   });
 
+  it("starts a channel an arm adds to before the if, where code after reads it", () => {
+    const script = write(
+      [
+        "process GUNZIP {",
+        "    input:",
+        "    tuple val(meta), path(archive)",
+        "    output:",
+        "    tuple val(meta), path('out'), emit: gunzip",
+        "    path 'versions.yml', emit: versions",
+        "    script:",
+        "    'gunzip -c $archive > out; touch versions.yml'",
+        "}",
+        "workflow {",
+        "    ch_versions = Channel.empty()",
+        "    ch_fasta = Channel.empty()",
+        "    if (params.fasta.endsWith('.gz')) {",
+        "        ch_fasta    = GUNZIP ( [ [:], params.fasta ] ).gunzip.map{ it[1] }",
+        "        ch_versions = ch_versions.mix(GUNZIP.out.versions)",
+        "    } else {",
+        "        ch_fasta = Channel.value(file(params.fasta))",
+        "    }",
+        "    if (params.gtf) {",
+        "        ch_versions = ch_versions.mix(channel.of('gtf'))",
+        "    }",
+        "    ch_versions.view()",
+        "    ch_fasta.view()",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const body = script.slice(script.indexOf("workflow {"));
+    // When the fasta isn't gzipped, the second if and the view still read a channel.
+    expect(body).toMatch(/\n {4}ch_versions = channel\.empty\(\)\n[\s\S]*if \(params\.fasta/);
+    expect(body).not.toContain("channel.empty().mix(");
+  });
+
   it("reads a channel a chain sets again with `.set` as the channel coming in", () => {
     const script = write(
       [

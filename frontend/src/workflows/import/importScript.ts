@@ -1194,12 +1194,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     // Set first inside an `if` (or a closure), the channel would be unset when the
     // code there doesn't run: the code sets it to what it was before, first.
     for (const name of defines) {
-      if (!sources.has(name) && !branchSources.has(name)) continue;
+      // One whose `channel.empty()` start went with the code: it starts so, where an arm may not set it.
+      const emptied = !sources.has(name) && !branchSources.has(name) && emptiedNames.has(name);
+      if (!sources.has(name) && !branchSources.has(name) && !emptied) continue;
       const current = masked();
       const first = new RegExp(`(?:^|\\n)[ \\t]*(?:def\\s+)?${name}\\s*=(?!=)`).exec(current);
       if (!first) continue;
       const opened = current.slice(0, first.index);
-      if ((opened.match(/\{/g) ?? []).length > (opened.match(/\}/g) ?? []).length) code = `${name} = ${name}\n${code}`;
+      if ((opened.match(/\{/g) ?? []).length > (opened.match(/\}/g) ?? []).length) code = `${name} = ${emptied ? "channel.empty()" : name}\n${code}`;
     }
     // A channel the code sets that already came from outside it (`v = v.mix(…)`,
     // `if (…) { v = v.map { … } }`): read where it is first set, or before, it is
