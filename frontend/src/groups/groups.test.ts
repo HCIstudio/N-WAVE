@@ -186,6 +186,51 @@ describe("a group in the code", () => {
     expect(groupProblem(imported.nodes, imported.edges, steps, "FETCH")).toBeNull();
   });
 
+  it("sees no loop through steps in if blocks, which are written in their arm, not in the group", () => {
+    const process = (name: string) => [`process ${name} {`, "    input:", "    val x", "    output:", "    val x", "    script:", '    "echo $x"', "}", ""];
+    const script = [
+      ...process("A"),
+      ...process("RENAME"),
+      ...process("PREPARE"),
+      ...process("DOWNLOAD"),
+      "workflow FETCH {",
+      "    take:",
+      "    ids",
+      "    main:",
+      "    A(ids)",
+      "    ch_meta = A.out",
+      "    if (params.rename) {",
+      "        RENAME(ch_meta)",
+      "        ch_meta = RENAME.out",
+      "    }",
+      "    PREPARE(ch_meta)",
+      "    if (params.download) {",
+      "        DOWNLOAD(PREPARE.out)",
+      "        ch_meta = DOWNLOAD.out",
+      "    }",
+      "    emit:",
+      "    meta = ch_meta",
+      "}",
+      "",
+      "workflow {",
+      "    FETCH(channel.of('a'))",
+      "    FETCH.out.meta.view()",
+      "}",
+    ].join("\n");
+    const imported = importNextflowScript(script, { path: "main.nf", groupSubworkflows: true });
+    registerDynamicNodeDefinitions(imported.definitions);
+    expect(imported.nodes.find((node) => node.id === "n-prepare")?.data.group).toBeUndefined();
+    const problems = checkWorkflow(imported.nodes, imported.edges, {
+      missingNfCoreComponents: [],
+      settings: DEFAULT_EXECUTION_SETTINGS,
+      docker: null,
+      nextflow: null,
+      limits: null,
+    });
+    expect(problems.filter((problem) => problem.id.startsWith("group-cycle"))).toEqual([]);
+    expect(() => generate(imported.nodes, imported.edges)).not.toThrow();
+  });
+
   it("names its steps' lines, tasks and conditions after the steps", () => {
     const { script: withNames, names } = generateNextflowScriptWithNames(grouped, edges, "Demo", "results");
     const owners = lineOwners(withNames, names, grouped);

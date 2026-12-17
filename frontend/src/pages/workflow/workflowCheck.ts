@@ -94,6 +94,9 @@ const requiredInputs = (node: Node<NodeData>): string[] => {
     .map((port) => port?.name)
     .filter((name): name is string => typeof name === "string" && name !== "");
   if (node.type === "channelOperator") return inputs;
+  // An nf-core step the code calls without its first files on purpose (an index built
+  // from references only, `BBMAP_BBSPLIT([[:], []], …)`): the run passes it empty.
+  if (node.data.nfcoreWithoutPrimary === true) return [];
   return inputs.slice(0, 1);
 };
 
@@ -110,6 +113,16 @@ const checkNodes = (
     .flatMap((node) => getNodeInputFiles(node))
     .map((file) => file.name);
   const missing = new Set(context.missingNfCoreComponents);
+  // Code kept as written (an if block N-WAVE can't draw, say): the steps it calls run from there.
+  const keptCode = nodes
+    .filter((node) => node.type === "channelOperator")
+    .map((node) => String(node.data.channelOperatorCode ?? ""))
+    .join("\n");
+  const calledInCode = (node: Node<NodeData>): boolean => {
+    if (node.data.definitionOnly !== true) return false;
+    const name = String(node.data.label ?? "").replace(/[^A-Za-z0-9_]/g, "");
+    return name !== "" && new RegExp(`(?<![\\w.])${name}\\s*\\(|\\|\\s*${name}\\b`).test(keptCode);
+  };
 
   for (const node of nodes) {
     if (PASSIVE_TYPES.has(node.type ?? "")) continue;
@@ -146,6 +159,8 @@ const checkNodes = (
     // Channel code or a step that reads no channel runs as written (a check, a log message,
     // a subworkflow taking values only): nothing to connect.
     const standalone = (node.type === "channelOperator" || node.type === "process") && (node.data.inputs?.length ?? 0) === 0;
+    // Called from kept code, with what that code passes: nothing to connect on the canvas.
+    if (!connected && calledInCode(node)) continue;
     if (!connected && !placed && !standalone && node.type !== "parameters" && node.type !== "pipeline" && node.type !== "branch") {
       add(node, "unconnected", "warning", `“${label}” isn't connected to anything, so it won't take part in the run.`);
       continue;
@@ -229,11 +244,21 @@ const checkWorkflowWide = (
     const groupCycle = findCycle(contractedEdges(nodes, edges));
     const group = groupCycle?.find((id) => id.startsWith("group:"))?.slice("group:".length);
     if (group) {
+      // Through a branch (if/else): the steps after it, which can't be in the group.
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      const throughBranch = groupCycle?.some((id) => {
+        const node = byId.get(id);
+        return node !== undefined && (node.type === "branch" || branchChain(node, nodes).length > 0);
+      });
+      const looping = throughBranch ? loopingSteps(nodes, edges, group) : [];
       problems.push({
         id: `group-cycle:${group}`,
         level: "error",
-        message: `Data leaves the group “${groupTitle(group)}” and comes back into it through a step outside. Add that step to the group, or take steps out of it.`,
-        nodeId: nodes.find((node) => groupOf(node) === group)?.id,
+        message:
+          looping.length > 0
+            ? `Data leaves the group “${groupTitle(group)}” and comes back into it through a branch (if/else) or a step outside. Take the steps after it out of the group.`
+            : `Data leaves the group “${groupTitle(group)}” and comes back into it through a step outside. Add that step to the group, or take steps out of it.`,
+        nodeId: looping[0] ?? nodes.find((node) => groupOf(node) === group)?.id,
       });
     } else {
       // Through a branch (if/else): the group is called before the branch's block, which sets what it reads.

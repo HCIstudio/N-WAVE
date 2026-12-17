@@ -99,7 +99,8 @@ export const groupTitle = (name: string): string =>
 export const contractedEdges = (nodes: AnyNode[], edges: Edge[]): Edge[] => {
   const groupById = new Map<string, string>();
   for (const node of nodes) {
-    const group = groupOf(node);
+    // A step in an arm of a branch (if/else) is written in its arm, not in its group's subworkflow.
+    const group = isBranchNode(node) || branchChain(node, nodes).length > 0 ? null : groupOf(node);
     if (group) groupById.set(node.id, `group:${group}`);
   }
   const seen = new Set<string>();
