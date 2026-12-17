@@ -196,8 +196,23 @@ type Scope = Map<string, Resolved>;
 const isSimple = (argument: string): boolean =>
   /^(?:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\[\d+\])?|-?\d+(?:\.\d+)?|true|false|null|'[^'\\\n]*'|"[^"\\$\n]*"|\[\])$/.test(argument);
 
-/** A value (`params.a || params.b`): read in place, in brackets. */
-const isPlainValue = (argument: string): boolean => /^[\w.\s!&|=<>'"+\-*/?:]+$/.test(argument) && !argument.includes("\n");
+/** A value (`params.a || params.b`, `params.a && !(params.b) ? params.c : null`): read in place, in brackets. No calls. */
+const isPlainValue = (argument: string): boolean => {
+  if (!/^[\w.\s!&|=<>'"+\-*/?:()]+$/.test(argument) || argument.includes("\n") || /[\w$]\s*\(/.test(argument)) return false;
+  let depth = 0;
+  for (const character of argument) {
+    depth += character === "(" ? 1 : character === ")" ? -1 : 0;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+};
+
+/** Code that reads no variable of the workflow: only parameters, Nextflow's globals and literals. */
+const GLOBALS = new Set(["params", "workflow", "projectDir", "launchDir", "baseDir", "moduleDir", "nextflow", "true", "false", "null", "in", "instanceof", "as", "new", "file", "files"]);
+const readsOnlyGlobals = (code: string): boolean => {
+  const masked = maskSource(code);
+  return [...masked.matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)].every((match) => GLOBALS.has(match[0]));
+};
 
 export const expandWorkflows = (original: string, { files: projectFiles = {}, path = "main.nf", keepsWhole }: ExpandOptions = {}): ExpandedWorkflows => {
   const none: ExpandedWorkflows = { source: original, groups: new Map(), groupParents: new Map(), expanded: [], callPaths: new Map(), groupEmits: new Map() };
@@ -452,9 +467,18 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     const assigned = new Set([...assignedNames(main)].filter((variable) => !fileNames.has(variable)));
     const substituted = new Map<string, string>();
     const preamble: string[] = [];
+    // Nextflow runs an event handler (`workflow.onComplete { … }`) of a named workflow where `params`
+    // is null: a take it reads keeps a variable of its own, set before.
+    const maskedMain = maskSource(main);
+    const handlers = [...maskedMain.matchAll(/\bworkflow\s*\.\s*on(?:Complete|Error)\s*\{/g)].map((match) => {
+      const open = (match.index ?? 0) + match[0].length - 1;
+      return maskedMain.slice(open, closingBracket(maskedMain, open) + 1);
+    });
     takes.forEach((take, index) => {
       const argument = args[index];
-      if (!assigned.has(take) && isSimple(argument)) substituted.set(take, argument);
+      const readInHandler = /\bparams\b/.test(argument) && handlers.some((handler) => new RegExp(`(?<![\\w.$])${take}(?![\\w$])`).test(handler));
+      if (readInHandler) assigned.add(take);
+      else if (!assigned.has(take) && isSimple(argument)) substituted.set(take, argument);
       else if (!assigned.has(take) && isPlainValue(argument)) substituted.set(take, `(${argument})`);
       else assigned.add(take);
     });
@@ -494,7 +518,9 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     const ownAssigned = assignedNames(main);
     takes.forEach((take, index) => {
       if (substituted.has(take)) return;
-      preamble.push(markedLine(`${renames.get(take) ?? take} = ${args[index]}`, callerGroup));
+      // A value from the parameters alone is set in the subworkflow, which reads it (another
+      // workflow's variables aren't seen there); one from the caller's channels, where they are.
+      preamble.push(markedLine(`${renames.get(take) ?? take} = ${args[index]}`, readsOnlyGlobals(args[index]) ? group : callerGroup));
       if (!ownAssigned.has(take)) passed.add(renames.get(take) ?? take);
     });
 

@@ -111,6 +111,85 @@ describe("expandWorkflows", () => {
     expect(written.source).toContain("include { getWorkflowVersion } from 'plugin/nf-core-utils'");
   });
 
+  it("keeps a take an event handler reads as a variable, as Nextflow's handlers can't read params", () => {
+    const files = {
+      "main.nf": [
+        "include { COMPLETION } from './completion'",
+        "workflow {",
+        "    COMPLETION(params.email, params.outdir)",
+        "}",
+        "",
+      ].join("\n"),
+      "completion.nf": [
+        "workflow COMPLETION {",
+        "    take:",
+        "    email",
+        "    outdir",
+        "    main:",
+        "    log.info(outdir)",
+        "    workflow.onComplete {",
+        "        if (email) {",
+        '            log.info("mail to ${email}")',
+        "        }",
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(written.source).toMatch(/\bemail\w* = params\.email\b/);
+    expect(written.source).toContain("log.info(params.outdir)");
+    expect(written.source).not.toMatch(/onComplete[\s\S]*params\.email/);
+  });
+
+  it("brings a function's Groovy imports and plugin includes along with it", () => {
+    const files = {
+      "main.nf": [
+        "include { versionsOf } from './lib/utils'",
+        "workflow {",
+        "    channel.fromPath(params.versions).map { versionsOf(it) }.view()",
+        "}",
+        "",
+      ].join("\n"),
+      "lib/utils.nf": [
+        "import org.yaml.snakeyaml.Yaml",
+        "include { validate } from 'plugin/nf-schema'",
+        "",
+        "def versionsOf(file) {",
+        "    validate([:], 'schema.json')",
+        "    new Yaml().load(file.text)",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const imported = importNextflowScript(files["main.nf"], { files, path: "main.nf" });
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(script).toContain("import org.yaml.snakeyaml.Yaml");
+    expect(script.match(/include \{ validate \} from 'plugin\/nf-schema'/g)).toHaveLength(1);
+    expect(script.indexOf("import org.yaml.snakeyaml.Yaml")).toBeLessThan(script.indexOf("def versionsOf"));
+  });
+
+  it("defines a function two files name alike under the name the script calls it", () => {
+    const files = {
+      "main.nf": [
+        "include { A } from './a'",
+        "include { B } from './b'",
+        "workflow {",
+        "    A(channel.of(1))",
+        "    B(channel.of(2))",
+        "}",
+        "",
+      ].join("\n"),
+      "a.nf": ["def keyOf(x) {", "    x + 1", "}", "", "workflow A {", "    take:", "    ch", "    main:", "    ch.map { keyOf(it) }.view()", "}", ""].join("\n"),
+      "b.nf": ["def keyOf(x) {", "    x * 2", "}", "", "workflow B {", "    take:", "    ch", "    main:", "    ch.map { keyOf(it) }.view()", "}", ""].join("\n"),
+    };
+    const imported = importNextflowScript(files["main.nf"], { files, path: "main.nf" });
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    const called = [...script.matchAll(/\b(keyOf\w*)\(it\)/g)].map((match) => match[1]);
+    expect(new Set(called).size).toBe(2);
+    for (const name of called) expect(script).toMatch(new RegExp(`def ${name}\\(x\\)`));
+  });
+
   it("leaves a workflow whole when asked", () => {
     const kept = expandWorkflows(project["main.nf"], { files: project, path: "main.nf", keepsWhole: (name) => name === "PREPARE" });
     expect(kept.source).toMatch(/PREPARE\(ch_input\)/);

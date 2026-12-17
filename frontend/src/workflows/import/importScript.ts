@@ -832,8 +832,17 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   };
   /** Functions included from the project's files, by name. */
   const keptFunctions = new Set(items.filter((item) => item.kind === "function").map((item) => item.name));
+  const keptImports = new Set(items.filter((item) => item.kind === "other" && /^import\s/.test(item.text)).map((item) => item.text));
   /** Includes kept as they are (plugins, files not imported), by name and path. */
   const keptIncludes = new Set<string>();
+  /** What the script includes from plugins itself. */
+  const scriptPlugins = new Set(
+    items
+      .filter((item) => item.kind === "include")
+      .flatMap((item) => readIncludeItem(item.text))
+      .filter((include) => include.path.startsWith("plugin/"))
+      .map((include) => include.alias),
+  );
   for (const item of items) {
     if (item.kind === "params") {
       params.set(item.name, item.text.replace(/^params\.[\w.]+\s*=\s*/, "").trim());
@@ -851,10 +860,23 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         const local = readLocalInclude(scriptPath, include.path, include.name);
         if (local?.kind === "process") processes.set(include.alias, local.text);
         else if (local?.kind === "function") {
-          // With the functions it calls: each once, however many includes need it.
-          const fresh = topLevelItems(local.text).filter((fn) => fn.kind === "function" && !keptFunctions.has(fn.name));
-          for (const fn of fresh) keptFunctions.add(fn.name);
-          if (fresh.length > 0) kept.push({ placement: "script", start: item.start, text: fresh.map((fn) => [...fn.comments, fn.text].join("\n")).join("\n\n") });
+          // With the functions it calls: each once, however many includes need it. Included under
+          // another name (`mappingKey as mappingKey_2`), it is defined under that name.
+          const nameOf = (fn: TopLevelItem) => (fn.name === include.name ? include.alias : fn.name);
+          const fresh = topLevelItems(local.text).filter((fn) => fn.kind === "function" && !keptFunctions.has(nameOf(fn)));
+          for (const fn of fresh) keptFunctions.add(nameOf(fn));
+          const definition = (fn: TopLevelItem) =>
+            nameOf(fn) === fn.name ? fn.text : fn.text.replace(new RegExp(`^(def\\s+(?:[\\w<>,[\\]]+\\s+)?)${fn.name}(\\s*\\()`), `$1${nameOf(fn)}$2`);
+          if (fresh.length > 0) kept.push({ placement: "script", start: item.start, text: fresh.map((fn) => [...fn.comments, definition(fn)].join("\n")).join("\n\n") });
+          // Its file's Groovy imports, at the top: each once, and not those the script has.
+          const imports = fresh.length > 0 ? local.imports.filter((line) => !keptImports.has(line)) : [];
+          for (const line of imports) keptImports.add(line);
+          if (imports.length > 0) kept.push({ placement: "script", start: -1, text: imports.join("\n") });
+          const plugins = fresh.length > 0 ? local.plugins.filter((plugin) => !keptIncludes.has(`${plugin.alias}\n${plugin.path}`) && !scriptPlugins.has(plugin.alias)) : [];
+          for (const plugin of plugins) keptIncludes.add(`${plugin.alias}\n${plugin.path}`);
+          for (const plugin of plugins) {
+            kept.push({ placement: "script", start: item.start, text: `include { ${plugin.name === plugin.alias ? plugin.name : `${plugin.name} as ${plugin.alias}`} } from '${plugin.path}'` });
+          }
         }
         else if (local?.kind === "workflow") {
           namedWorkflows.set(include.alias, local.item);
@@ -1241,6 +1263,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         inputs: [...inputs.keys()].map((name) => ({ name, label: name, isConnectable: true })),
         outputs: outputs.map((name) => ({ name, label: name, isConnectable: true })),
         channelNames: Object.fromEntries(outputs.map((name) => [name, name])),
+        channelLocalsAsWritten: true,
       },
       label ?? (named ? undefined : summary?.label) ?? described ?? key,
     );

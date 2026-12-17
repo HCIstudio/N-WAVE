@@ -478,19 +478,24 @@ export const generateNextflowScriptWithNames = (
     return current;
   };
   const branchDepth = (id: string) => (chainOf.get(id) ?? []).length;
-  for (const id of [...branchVariables.keys()].sort((left, right) => branchDepth(right) - branchDepth(left))) {
-    const byInput = branchVariables.get(id) as Map<string, BranchVariable>;
-    const bySignature = new Map<string, BranchVariable>();
-    for (const [input, variable] of [...byInput]) {
-      for (const [arm, raws] of variable.arms) variable.arms.set(arm, [...new Set(raws.map(aliasOf))]);
-      const signature = JSON.stringify([...variable.arms].sort(([left], [right]) => left.localeCompare(right)));
-      const first = bySignature.get(signature);
-      if (!first) {
-        bySignature.set(signature, variable);
-        continue;
+  // Until nothing changes: an arm can read a channel of a branch it is in, made one later.
+  for (let merged = true, rounds = 0; merged && rounds < 100; rounds += 1) {
+    merged = false;
+    for (const id of [...branchVariables.keys()].sort((left, right) => branchDepth(right) - branchDepth(left))) {
+      const byInput = branchVariables.get(id) as Map<string, BranchVariable>;
+      const bySignature = new Map<string, BranchVariable>();
+      for (const [input, variable] of [...byInput]) {
+        for (const [arm, raws] of variable.arms) variable.arms.set(arm, [...new Set(raws.map(aliasOf))]);
+        const signature = JSON.stringify([...variable.arms].sort(([left], [right]) => left.localeCompare(right)));
+        const first = bySignature.get(signature);
+        if (!first) {
+          bySignature.set(signature, variable);
+          continue;
+        }
+        sameAs.set(variable.name, first.name);
+        byInput.delete(input);
+        merged = true;
       }
-      sameAs.set(variable.name, first.name);
-      byInput.delete(input);
     }
   }
   for (const [edgeId, name] of edgeChannel) edgeChannel.set(edgeId, aliasOf(name));
