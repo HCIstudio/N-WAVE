@@ -125,6 +125,8 @@ workflow {
     SAMTOOLS_STATS(ch_bam, [[:], [], []])
     BAM_STATS_SAMTOOLS(ch_bam, [[:], [], []])
     BAM_STATS_SAMTOOLS.out.stats.view()
+    ch_versions = channel.empty().mix(BAM_STATS_SAMTOOLS.out.versions)
+    ch_versions.view()
 }
 `,
       // Its own copy of the module takes other inputs: the step runs the catalog's.
@@ -158,6 +160,11 @@ workflow BAM_STATS_SAMTOOLS {
     const copyOf = (label: string) => (imported.nodes.find((candidate) => candidate.data.label === label)?.data as Record<string, unknown> | undefined)?.nfcoreCopy;
     expect(copyOf("SAMTOOLS_STATS")).toBe("catalog");
     expect(copyOf("BAM_STATS_SAMTOOLS")).toBe("catalog");
+    // The catalog's version gives its versions to the topic: the code's `.out.versions` reads none.
+    registerDynamicNodeDefinitions(imported.definitions);
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(script).not.toContain("BAM_STATS_SAMTOOLS.out.versions");
+    expect(script).toMatch(/channel\.empty\(\)\.mix\(channel\.empty\(\)\)/);
   });
 
   it("runs the catalog's version when the project's copy is no process at all", () => {

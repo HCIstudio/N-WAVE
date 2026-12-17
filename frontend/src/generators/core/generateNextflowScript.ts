@@ -772,6 +772,14 @@ export const generateNextflowScriptWithNames = (
     const name = processNames.get(node.id);
     if (name && node.type !== "channelOperator" && /^[A-Z_][A-Z0-9_]*$/.test(name)) stepWorkflows.set(name, workflowOf(node.id));
   }
+  // nf-core steps that run the catalog's version instead of the project's copy, which gives its
+  // versions to the `versions` topic and has no `versions` output.
+  const topicVersions = new Set<string>();
+  for (const node of nodes) {
+    const name = processNames.get(node.id);
+    const outputs = (node.data.outputs ?? []).map((output) => output.name);
+    if (name && node.data.nfcoreCopy === "catalog" && outputs.length > 0 && !outputs.includes("versions")) topicVersions.add(name);
+  }
   const readOutputsOf = (statements: string[], workflow: string) => {
     if (stepWorkflows.size === 0) return;
     statements.forEach((statement, index) => {
@@ -780,6 +788,12 @@ export const generateNextflowScriptWithNames = (
       let text = statement;
       const found = [...masked.matchAll(/(?<![\w.$])([A-Z_][A-Z0-9_]*)\s*\.\s*out\s*\.\s*([A-Za-z_]\w*)/g)];
       for (const match of found.reverse()) {
+        // The code reads its versions the older way (`STEP.out.versions`): they are in the topic, none here.
+        if (match[2] === "versions" && topicVersions.has(match[1])) {
+          const at = match.index ?? 0;
+          text = `${text.slice(0, at)}channel.empty()${text.slice(at + match[0].length)}`;
+          continue;
+        }
         const owner = stepWorkflows.get(match[1]);
         if (owner === undefined || owner === workflow || !within(owner, workflow)) continue;
         const raw = `${match[1]}.out.${match[2]}`;
