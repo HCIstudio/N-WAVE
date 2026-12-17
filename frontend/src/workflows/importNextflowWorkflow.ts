@@ -11,7 +11,6 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { getNfCoreCatalog } from "../api/nfcore";
-import { registerDynamicNodeDefinitions } from "../registry/nodeDefinitions";
 import type { ExecutionSettings } from "../types/execution";
 import type { FileContent } from "../utils/fileContent";
 import { DEFAULT_EXECUTION_SETTINGS } from "../pages/workflow/executionSettings";
@@ -114,9 +113,9 @@ export const importNextflowWorkflow = async ({
     inputs,
     groupSubworkflows,
   });
-  // The nf-core components the canvas uses, so it can show and generate them
-  // (the workflow page asks to install those that aren't).
-  registerDynamicNodeDefinitions(imported.definitions);
+  // The nf-core components the canvas uses aren't registered here: the workflow
+  // page registers the installed ones and asks to install the rest, the same
+  // right after the import as after a reload.
 
   if (imported.nodes.length === 0) {
     warnings.push("No Nextflow process blocks were found to visualize.");

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, installMissingComponents, test } from "./fixtures";
 
 const nameField = (page: Page) =>
   page.getByRole("textbox", { name: "Name", exact: true }).first();
@@ -126,4 +126,32 @@ test.describe("demo nf-core library and custom nodes", () => {
       page.getByRole("button", { name: /^First lines/ })
     ).toHaveCount(0);
   });
+});
+
+// An imported script that includes an nf-core module that isn't installed: the
+// workflow check asks to install it right away, and a reload changes nothing.
+test("asks to install an imported script's nf-core modules the same before and after a reload", async ({ page }) => {
+  await stubGitHub(page);
+  await page.goto("./");
+  await page.getByRole("button", { name: "Import Workflow" }).click();
+  await page.getByLabel("Nextflow File, Project Zip, Folder or DAW Model").setInputFiles({
+    name: "qc.nf",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      "include { FASTQC } from './modules/nf-core/fastqc/main'\n\nworkflow {\n  FASTQC(channel.fromPath(params.reads).map { file -> [[id: file.baseName], file] })\n}\n",
+    ),
+  });
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page).toHaveURL(/\/workflow\//);
+
+  const check = page.getByRole("button", { name: /^Workflow check: / });
+  await expect(check).toHaveAccessibleName(/1 nf-core component to install/);
+  await page.reload();
+  await expect(check).toHaveAccessibleName(/1 nf-core component to install/);
+
+  await installMissingComponents(page);
+  await expect(check).not.toHaveAccessibleName(/to install/);
+  await page.reload();
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(check).not.toHaveAccessibleName(/to install/);
 });

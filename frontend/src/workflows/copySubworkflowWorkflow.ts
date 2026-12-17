@@ -4,7 +4,6 @@
 
 import { createContext, useContext } from "react";
 import { getNfCoreCatalog, getNfCoreModuleSource } from "../api/nfcore";
-import { registerDynamicNodeDefinitions } from "../registry/nodeDefinitions";
 import { copySubworkflow } from "./import/copySubworkflow";
 import type { NfCoreCatalogForImport } from "./import/importScript";
 import type { ImportedWorkflowDraft } from "./importNextflowWorkflow";
@@ -16,8 +15,8 @@ export const buildSubworkflowCopy = async (id: string): Promise<ImportedWorkflow
   const entry = forImport.subworkflows?.find((candidate) => candidate.id === id);
   if (!entry) throw new Error(`${id} isn't in the nf-core catalog.`);
   const copy = copySubworkflow(source, entry, forImport);
-  // The nf-core steps it uses, so the canvas can show and generate them.
-  registerDynamicNodeDefinitions(copy.definitions);
+  // Its nf-core steps come from the installed components, as after a reload:
+  // installing the subworkflow installed the modules it needs.
   return {
     name: copy.name,
     description: `The steps of the nf-core subworkflow ${id.replace(/^nf-core\/subworkflows\//, "")}, to change as you like.`,

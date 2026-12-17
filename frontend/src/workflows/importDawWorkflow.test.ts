@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { buildLintFixtures } from "../../scripts/lint/fixtures";
 import { serializeDawModel, toDawModel, withoutNwaveData } from "../metamodel/toDawModel";
 import catalog from "../registry/nfcore/catalog.json";
-import { getNodeDefinitionForNode } from "../registry/nodeDefinitions";
+import { getMissingNfCoreComponents } from "../registry/nfcore/missingComponents";
+import { getNodeDefinitionForNode, unregisterDynamicNodeDefinitions } from "../registry/nodeDefinitions";
 
 const getNfCoreCatalog = vi.fn();
 vi.mock("../api/nfcore", () => ({ getNfCoreCatalog: () => getNfCoreCatalog() }));
@@ -36,15 +37,19 @@ describe("importDawWorkflow", () => {
     expect(await importDawWorkflow({ source, name: " Mine ", description: "My copy" })).toMatchObject({ name: "Mine", description: "My copy" });
   });
 
-  it("loads the nf-core catalog for a model that refers to nf-core, and registers its nodes", async () => {
+  it("loads the nf-core catalog for a model that refers to nf-core, and leaves its nodes to the installed components", async () => {
     getNfCoreCatalog.mockResolvedValue(catalog);
     const chain = fixture("nfcore-subworkflow-chain");
     const source = serializeDawModel(withoutNwaveData(toDawModel({ nodes: chain.nodes, edges: chain.edges, workflowName: "Chain" })));
+    // The fixtures register their nf-core components; none is installed here.
+    unregisterDynamicNodeDefinitions(chain.nodes.flatMap((node) => (node.data.nwaveNfCoreModuleId ? [getNodeDefinitionForNode(node)?.id ?? ""] : [])));
     const draft = await importDawWorkflow({ source });
     expect(getNfCoreCatalog).toHaveBeenCalledTimes(1);
     expect(draft.importWarnings.filter((warning) => /placeholder/.test(warning))).toEqual([]);
     const align = draft.nodes.find((node) => node.data.nwaveNfCoreModuleId === "nf-core/subworkflows/fastq_align_bwa");
-    expect(align && getNodeDefinitionForNode(align)?.generateNextflow).toBeDefined();
+    expect(align).toBeDefined();
+    // Nothing is registered for the session: the page asks to install them, as after a reload.
+    expect(getMissingNfCoreComponents(draft.nodes)).toContain("nf-core/subworkflows/fastq_align_bwa");
   });
 
   it("still opens the model when the catalog can't be loaded, and says so", async () => {
