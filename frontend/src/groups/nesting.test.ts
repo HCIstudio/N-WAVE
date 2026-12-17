@@ -398,3 +398,55 @@ output {
     expect(publish).toMatch(/reports = PIPELINE\.out\.\w+/);
   });
 });
+
+describe("a take the subworkflow sets again", () => {
+  it("keeps the code that adds to it in the subworkflow, after the step it reads", () => {
+    const script = `
+process STEP {
+    input:
+    val x
+    output:
+    path 'out.txt', emit: txt
+    path 'versions.yml', emit: versions
+    script:
+    "echo $x > out.txt; touch versions.yml"
+}
+
+workflow INNER {
+    take:
+    ch_input
+    ch_versions
+
+    main:
+    STEP(ch_input)
+    ch_versions = ch_versions.mix(STEP.out.versions)
+
+    emit:
+    txt      = STEP.out.txt
+    versions = ch_versions
+}
+
+workflow OUTER {
+    main:
+    ch_versions = channel.empty()
+    INNER(channel.of('a'), ch_versions)
+    INNER.out.versions.view()
+}
+
+workflow {
+    OUTER()
+}
+`;
+    const imported = importNextflowScript(script);
+    const written = generate(imported.nodes, imported.edges);
+    const block = (name: string) => {
+      const start = written.indexOf(`workflow ${name} {`);
+      return written.slice(start, written.indexOf("\n}\n", start));
+    };
+    expect(block("INNER")).toMatch(/\.mix\(\s*STEP\.out\.versions\s*\)/);
+    const outer = block("OUTER");
+    expect(outer).not.toContain("STEP.out");
+    expect(outer).not.toContain("INNER.out.versions_");
+    expect(outer.indexOf("INNER(")).toBeLessThan(outer.indexOf("INNER.out"));
+  });
+});
