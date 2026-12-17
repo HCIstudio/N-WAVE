@@ -155,7 +155,7 @@ workflow BAM_STATS_SAMTOOLS {
 `,
     });
     const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
-    const copyOf = (label: string) => (imported.nodes.find((candidate) => candidate.data.label === label)?.data as Record<string, unknown>).nfcoreCopy;
+    const copyOf = (label: string) => (imported.nodes.find((candidate) => candidate.data.label === label)?.data as Record<string, unknown> | undefined)?.nfcoreCopy;
     expect(copyOf("SAMTOOLS_STATS")).toBe("catalog");
     expect(copyOf("BAM_STATS_SAMTOOLS")).toBe("catalog");
   });
