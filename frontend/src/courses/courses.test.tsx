@@ -333,11 +333,12 @@ describe("the choices course's tasks", () => {
   const set = (nodes: Node<NodeData>[], id: string, data: Partial<NodeData>) =>
     nodes.map((entry) => (entry.id === id ? { ...entry, data: { ...entry.data, ...data } } : entry));
 
-  it("follow the workflow from two aligners into REPORT to a parameter choosing one, and the check goes from an error to none", () => {
+  it("follow the workflow from two aligners mixed into REPORT to a parameter choosing one, with no errors on the way", () => {
     const imported = importNextflowScript(BRANCHES_SCRIPT);
     let { nodes } = imported;
     const { edges } = imported;
-    expect(errors(nodes, edges)).toEqual(["extra:n-report:aligned"]);
+    // The script mixes them into one channel: one connection, as REPORT reads it.
+    expect(errors(nodes, edges)).toEqual([]);
     expect(add.done?.(context(nodes, edges))).toBe(false);
     nodes = [...nodes, { id: "b", type: "branch", position: { x: 0, y: 0 }, data: { label: "If", conditions: [""] } }];
     expect(add.done?.(context(nodes, edges))).toBe(true);

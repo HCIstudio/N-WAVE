@@ -119,8 +119,8 @@ workflow {
 `;
 
 /**
- * Two aligners after TRIM, both into REPORT, which takes one: the workflow
- * check says so. The course Choices in a workflow puts them in a Branch.
+ * Two aligners after TRIM, both mixed into REPORT, which then runs for each.
+ * The course Choices in a workflow puts them in a Branch, so one runs.
  */
 export const BRANCHES_SCRIPT = `params.aligner = 'star'
 

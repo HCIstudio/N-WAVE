@@ -95,7 +95,8 @@ test("else if and switch import as one branch with an arm each", async ({ page }
 test("a switch built from the + menu chooses a step by a parameter's value", async ({ page }) => {
   await importScript(page, "two-aligners.nf", BRANCHES_SCRIPT);
   const check = page.getByRole("button", { name: /^Workflow check/ });
-  await expect(check).toHaveAttribute("aria-label", /^Workflow check: 1 problem to fix/);
+  // Both aligners mixed into REPORT: one channel, so no problem to fix yet.
+  await expect(check).toHaveAttribute("aria-label", "Workflow check: No problems found");
 
   await addNode(page, "Switch on a parameter");
   await page.keyboard.press("Escape");

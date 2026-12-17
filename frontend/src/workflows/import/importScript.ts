@@ -100,6 +100,8 @@ interface Source {
   when?: { id: string; arm: string };
   /** The channel the script read it through (a branch's arms set it): its name on the way back. */
   via?: string;
+  /** One of the channels an argument mixes into one (`a.mix(b)`): those with this key are one connection. */
+  mixed?: string;
 }
 
 /** The nf-core catalog (GET /nfcore/catalog), to recognize included modules and subworkflows. */
@@ -926,8 +928,15 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       sourceHandle: from.port,
       target: to.id,
       targetHandle,
-      ...(order > 0 || from.when || from.via
-        ? { data: { ...(order > 0 ? { order } : {}), ...(from.when ? { when: from.when } : {}), ...(from.via ? { via: from.via } : {}) } }
+      ...(order > 0 || from.when || from.via || from.mixed
+        ? {
+            data: {
+              ...(order > 0 ? { order } : {}),
+              ...(from.when ? { when: from.when } : {}),
+              ...(from.via ? { via: from.via } : {}),
+              ...(from.mixed ? { mixed: from.mixed } : {}),
+            },
+          }
         : {}),
     });
   };
@@ -1058,6 +1067,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   /** Channels an arm sets through operators (`x = a.mix(b).collect()`): their sources aren't all of them. */
   const reshaped = new Set<string>();
 
+  /** Arguments that mix channels into one, counted for their keys. */
+  let mixCount = 0;
   /** The node ports an argument reads; null when it does more than adapt them. */
   const resolveArgument = (argument: string): Source[] | null => {
     const text = argument.trim();
@@ -1071,8 +1082,16 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       return reference ? [reference] : null;
     };
     const tuple = tupleGlueParts(text);
-    const parts = (tuple ? tuple.flatMap((part) => splitMix(part)) : splitMix(stripGlue(text))).map(resolve);
-    return parts.every((entry): entry is Source[] => entry !== null) ? parts.flat() : null;
+    const pieces = tuple ? tuple.flatMap((part) => splitMix(part)) : splitMix(stripGlue(text));
+    const parts = pieces.map(resolve);
+    if (!parts.every((entry): entry is Source[] => entry !== null)) return null;
+    const all = parts.flat();
+    // Channels mixed into one (`a.mix(b)`) are one connection to the step that reads them, as the
+    // script passes one channel.
+    if (tuple || pieces.length < 2) return all;
+    mixCount += 1;
+    const mixed = `mix-${mixCount}`;
+    return all.map((source) => ({ ...source, mixed }));
   };
 
   /** Channel names the import made up, for code given inline as a step's argument. */
@@ -1771,7 +1790,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         if (adds && added?.every((entry) => entry !== null)) {
           flushBlock();
           // All of it is that channel now: steps reading it read it by that name.
-          branchSources.set(adds.name, [...currentSources(adds.name), ...(added as Source[][]).flat()].map((source) => ({ ...source, via: adds.name })));
+          branchSources.set(adds.name, [...currentSources(adds.name), ...(added as Source[][]).flat()].map((source) => ({ ...source, via: adds.name, mixed: undefined })));
           sources.delete(adds.name);
           return;
         }
@@ -1779,7 +1798,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         const from = named && !callOf(text) ? resolveArgument(named[2]) : null;
         if (named && from) {
           flushBlock();
-          branchSources.set(named[1], from.map((source) => ({ ...source, via: named[1] })));
+          branchSources.set(named[1], from.map((source) => ({ ...source, via: named[1], mixed: undefined })));
           if (!/^[A-Za-z_][\w.]*$/.test(named[2].trim())) reshaped.add(named[1]);
           sources.delete(named[1]);
           return;

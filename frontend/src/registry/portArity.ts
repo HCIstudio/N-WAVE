@@ -89,13 +89,15 @@ const armsOf = (edge: Pick<Edge, "source" | "data">, nodes: Node<NodeData>[]): B
 /** The most connections into one input that can carry data in one run (those from exclusive arms don't). */
 const connectionsAtOnce = (all: Edge[], nodes: Node<NodeData>[]): number => {
   // Those through one channel of the script (`ch_versions`, added to in several
-  // `if` blocks) are that channel: one connection, as the script has it.
+  // `if` blocks, or channels an argument mixes, `a.mix(b)`) are that channel:
+  // one connection, as the script has it.
   const seen = new Set<string>();
   const into = all.filter((edge) => {
-    const via = (edge.data as { via?: unknown } | undefined)?.via;
-    if (typeof via !== "string" || !via) return true;
-    if (seen.has(via)) return false;
-    seen.add(via);
+    const data = edge.data as { via?: unknown; mixed?: unknown } | undefined;
+    const key = typeof data?.mixed === "string" && data.mixed ? `mixed:${data.mixed}` : typeof data?.via === "string" && data.via ? `via:${data.via}` : null;
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
   const arms = into.map((edge) => armsOf(edge, nodes));
