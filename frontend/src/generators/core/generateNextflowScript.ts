@@ -1013,12 +1013,6 @@ export const generateNextflowScriptWithNames = (
     ),
   );
 
-  // Helper functions the generated code calls (top-level, strict syntax).
-  const helperFunctions = helperFunctionsFor([workflowBody, ...groupWorkflows, ...processScripts].join("\n"));
-  if (helperFunctions.length > 0) {
-    finalScript += `${helperFunctions.join("\n\n")}\n\n`;
-  }
-
   // Steps can bring the same definitions (a shared helper workflow or function): each once.
   // Functions of the same name from different files: one script can hold one.
   // Functions first, as an imported script's own functions are.
@@ -1032,17 +1026,18 @@ export const generateNextflowScriptWithNames = (
     functionNames.add(name);
     return true;
   });
-  // The script's functions, then N-WAVE's own (`nwaveFilesOf`): the same order after an import, which
-  // keeps the script's where they were.
-  const isNwaveFunction = (definition: string) => /^nwave[A-Z]/.test(functionName(definition) ?? "");
-  const uniqueProcessScripts = [
-    ...definitions.filter((definition) => functionName(definition) && !isNwaveFunction(definition)),
-    ...definitions.filter((definition) => isNwaveFunction(definition)),
-    ...definitions.filter((definition) => !functionName(definition)),
-  ];
-  if (uniqueProcessScripts.length > 0) {
-    finalScript += `${uniqueProcessScripts.map(tidyBlock).join("\n\n")}\n\n`;
+  const functions = definitions.filter((definition) => functionName(definition));
+  if (functions.length > 0) finalScript += `${functions.map(tidyBlock).join("\n\n")}\n\n`;
+
+  // Helper functions the generated code calls (top-level, strict syntax). After the steps' functions:
+  // an import keeps those where the script has them, and these are written again, after them.
+  const helperFunctions = helperFunctionsFor([workflowBody, ...groupWorkflows, ...processScripts].join("\n"));
+  if (helperFunctions.length > 0) {
+    finalScript += `${helperFunctions.join("\n\n")}\n\n`;
   }
+
+  const steps = definitions.filter((definition) => !functionName(definition));
+  if (steps.length > 0) finalScript += `${steps.map(tidyBlock).join("\n\n")}\n\n`;
 
   if (groupWorkflows.length > 0) finalScript += `${groupWorkflows.join("\n\n")}\n\n`;
 
