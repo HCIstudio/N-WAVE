@@ -780,6 +780,35 @@ export const generateNextflowScriptWithNames = (
     const outputs = (node.data.outputs ?? []).map((output) => output.name);
     if (name && node.data.nfcoreCopy === "catalog" && outputs.length > 0 && !outputs.includes("versions")) topicVersions.add(name);
   }
+  // The workflows that set each variable: one set only in a group inside is read through its emits.
+  const variableWorkflows = new Map<string, Set<string>>();
+  const noteSetters = (workflow: string, texts: string[]) => {
+    for (const text of texts) {
+      for (const name of assignedIn(text)) variableWorkflows.set(name, (variableWorkflows.get(name) ?? new Set()).add(workflow));
+    }
+  };
+  for (const scope of scopes.values()) noteSetters(scope.group, scope.statements);
+  noteSetters("", stepStatements);
+  for (const [id, arms] of branchStatements) noteSetters(workflowOf(id), [...arms.values()].flat());
+  const readVariablesOf = (statements: string[], workflow: string) => {
+    statements.forEach((statement, index) => {
+      const masked = maskSource(statement, { keepInterpolations: true });
+      const own = assignedIn(statement);
+      let text = statement;
+      const found = [...masked.matchAll(/(?<![\w.$])([A-Za-z_]\w*)(?![\w$])(?!\s*[(:])/g)];
+      for (const match of found.reverse()) {
+        const setters = variableWorkflows.get(match[1]);
+        if (!setters || setters.size !== 1 || own.has(match[1])) continue;
+        const owner = [...setters][0];
+        if (owner === workflow || !within(owner, workflow)) continue;
+        ownerOf.set(match[1], owner);
+        if (!origin.has(match[1])) origin.set(match[1], { step: "", port: lowerSnake(match[1].replace(/^ch_/, "")) || "out", named: true });
+        const at = match.index ?? 0;
+        text = text.slice(0, at) + nameIn(workflow, match[1]) + text.slice(at + match[0].length);
+      }
+      statements[index] = text;
+    });
+  };
   const readOutputsOf = (statements: string[], workflow: string) => {
     if (stepWorkflows.size === 0) return;
     statements.forEach((statement, index) => {
@@ -808,6 +837,14 @@ export const generateNextflowScriptWithNames = (
   for (const scope of scopes.values()) readOutputsOf(scope.statements, scope.group);
   readOutputsOf(stepStatements, "");
   for (const [id, arms] of branchStatements) for (const statements of arms.values()) readOutputsOf(statements, workflowOf(id));
+  // The entry workflow's sections after main: (`publish: multiqc = x`), where x is set in a group inside.
+  for (const section of ["publish", "onComplete", "onError"] as const) {
+    const texts = placed.get(section);
+    if (texts) {
+      readOutputsOf(texts, "");
+      readVariablesOf(texts, "");
+    }
+  }
 
   // Branches' channels as their workflow names them, then each group's emits and the channels its
   // call passes, until no group needs one more (a take can need an emit of another group, and back).
@@ -1223,6 +1260,11 @@ const nestedOrder = (
       const called = [
         ...[...clusters.keys()].filter((key) => key.startsWith("group:")).map((key) => [key, key.slice("group:".length)] as const),
         ...direct.filter((node) => node.type !== "channelOperator" && names.get(node.id)).map((node) => [node.id, names.get(node.id) as string] as const),
+        // A step in a group or branch here: after the group's call (or the branch) it is in.
+        ...[...clusters.values()]
+          .flat()
+          .filter((node) => node.type !== "channelOperator" && names.get(node.id) && clusterOf.has(node.id))
+          .map((node) => [clusterOf.get(node.id) as string, names.get(node.id) as string] as const),
       ];
       for (const node of called.length > 0 ? direct : []) {
         const code = codeOf(node);

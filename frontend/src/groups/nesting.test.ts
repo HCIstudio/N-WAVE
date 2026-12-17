@@ -356,3 +356,45 @@ workflow {
     expect(written).toMatch(/TAXONOMY\([^)]*\bdb\b[^)]*\)/);
   });
 });
+
+describe("the entry workflow's publish section", () => {
+  it("reads a subworkflow's output through its emit", () => {
+    const script = `
+process REPORT {
+    input:
+    val x
+    output:
+    path 'report.html', emit: html
+    script:
+    "echo $x > report.html"
+}
+
+workflow PIPELINE {
+    main:
+    REPORT(channel.of('a'))
+    report_publish = REPORT.out.html.collect()
+
+    emit:
+    report = report_publish
+}
+
+workflow {
+    main:
+    PIPELINE()
+
+    publish:
+    reports = PIPELINE.out.report
+}
+
+output {
+    reports {
+        path 'reports'
+    }
+}
+`;
+    const imported = importNextflowScript(script);
+    const written = generate(imported.nodes, imported.edges);
+    const publish = written.slice(written.indexOf("    publish:"));
+    expect(publish).toMatch(/reports = PIPELINE\.out\.\w+/);
+  });
+});
