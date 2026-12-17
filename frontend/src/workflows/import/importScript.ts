@@ -2342,6 +2342,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       nfcoreCopy: fits ? "project" : "catalog",
       nfcoreCopyDir: copy.catalogDirs[0],
       ...(fits && copy.includePath ? { nfcoreIncludePath: copy.includePath } : {}),
+      ...(fits && copy.takeCount !== undefined ? { nfcoreTakeCount: copy.takeCount } : {}),
       ...(fitting.get(node.id) ? {} : { nfcoreCatalogDirs: copy.catalogDirs }),
     };
     if (!fits && readable) catalogInstead.push(copy.name);
@@ -2405,6 +2406,8 @@ interface ProjectCopy {
   catalogDirs: string[];
   /** Where the script includes it from, when that isn't the folder's main.nf (`subworkflows/nf-core/x.nf`). */
   includePath?: string;
+  /** How many inputs it takes, when that is the catalog's first ones (an older version, before one was added). */
+  takeCount?: number;
 }
 
 /** The project's own copy of the nf-core component a step includes, or null when it has none. */
@@ -2418,9 +2421,12 @@ const projectCopyOf = (includePath: string, files: Record<string, string>): Proj
     const entry = subworkflows.find((candidate) => candidate.id === `nf-core/subworkflows/${subworkflow}`);
     if (text === undefined || !entry) return null;
     const own = workflowInterface(text);
+    // An older version can take the catalog's first inputs only (one was added since): it still fits.
+    const fewer = own !== null && own.takes.length < entry.takes.length && own.takes.every((take, index) => take === entry.takes[index].name);
     return {
       ...(single ? { includePath: `./${dir}` } : {}),
-      inputsMatch: own !== null && own.takes.length === entry.takes.length,
+      ...(fewer ? { takeCount: own.takes.length } : {}),
+      inputsMatch: own !== null && (own.takes.length === entry.takes.length || fewer),
       emits: own?.emits ?? null,
       catalogDirs: [
         dir,

@@ -86,6 +86,35 @@ workflow {
     expect(generateNextflowScript(imported.nodes, imported.edges, "wf", "results")).toContain("include { FASTQC } from './modules/nf-core/fastqc'\n");
   });
 
+  it("runs an older copy that takes the catalog's first inputs only, and calls it with those", () => {
+    const takes = ["input_workflow", "validate_params", "parameters_schema", "help", "help_full", "show_hidden", "before_text", "after_text", "command"];
+    const read = readProject({
+      "p/main.nf": `include { UTILS_NFSCHEMA_PLUGIN } from './subworkflows/nf-core/utils_nfschema_plugin'
+
+workflow {
+    UTILS_NFSCHEMA_PLUGIN(workflow, true, null, false, false, false, '', '', 'nextflow run')
+}
+`,
+      "p/subworkflows/nf-core/utils_nfschema_plugin/main.nf": `workflow UTILS_NFSCHEMA_PLUGIN {
+    take:
+    ${takes.join("\n    ")}
+
+    main:
+    log.info(command)
+
+    emit:
+    dummy_emit = true
+}
+`,
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const data = imported.nodes.find((candidate) => candidate.data.label === "UTILS_NFSCHEMA_PLUGIN")?.data as Record<string, unknown>;
+    expect(data.nfcoreCopy).toBe("project");
+    registerDynamicNodeDefinitions(imported.definitions);
+    const call = generateNextflowScript(imported.nodes, imported.edges, "wf", "results").match(/UTILS_NFSCHEMA_PLUGIN\(([^\n]*)\)\n/)?.[1] ?? "";
+    expect(call.split(",")).toHaveLength(takes.length);
+  });
+
   it("runs the catalog's version when the project's copy is no process at all", () => {
     const { data, imported } = fastqcNode("// not a module\n");
     expect(data.nfcoreCopy).toBe("catalog");

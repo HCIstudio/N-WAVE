@@ -277,3 +277,42 @@ workflow {
     expect(block(written, "HELLO")).toMatch(/emit:\n {4}greeting = GREET\.out\.greeting\n {4}count = /);
   });
 });
+
+describe("a subworkflow given one channel of a multiMap", () => {
+  it("takes that channel, not all of them", () => {
+    const script = `
+process COUNT {
+    input:
+    tuple val(id), path(bam)
+    output:
+    tuple val(id), path('count.txt'), emit: count
+    script:
+    "wc -l $bam > count.txt"
+}
+
+workflow REPORT {
+    take:
+    status
+
+    main:
+    COUNT(status.filter { it[1] })
+    COUNT.out.count.view()
+}
+
+workflow {
+    ch_mapping = channel.of(['a', file('a.bam')]).multiMap { id, bam ->
+        bam: [id, bam]
+        status: [id, true]
+    }
+    REPORT(ch_mapping.status)
+}
+`;
+    const imported = importNextflowScript(script);
+    const written = generate(imported.nodes, imported.edges);
+    const take = block(written, "REPORT").match(/take:\n((?: {4}\w+\n)+)/)?.[1].trim().split(/\s+/) ?? [];
+    expect(take).toHaveLength(1);
+    expect(written).toMatch(/REPORT\(\w+\.status\)/);
+    const again = importNextflowScript(written);
+    expect(generate(again.nodes, again.edges)).toBe(written);
+  });
+});

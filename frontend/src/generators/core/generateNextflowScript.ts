@@ -801,7 +801,7 @@ export const generateNextflowScriptWithNames = (
     // Each emit as a call naturalize leaves alone and rewrites the channel in (`STEP.out.reads`).
     const emitLines = scope.emits.map((emit) => `    nwaveEmit('${emit.name}', ${emit.value ?? emit.raw})\n`);
     const values = new Map<string, string>();
-    const body = withAssignedCalls(naturalize([...statements, ...emitLines].join(""), processNameSet))
+    let body = withAssignedCalls(naturalize([...statements, ...emitLines].join(""), processNameSet))
       .split("\n")
       .filter((line) => {
         const emit = line.match(/^\s*nwaveEmit\('(\w+)', (.*)\)\s*$/);
@@ -811,6 +811,29 @@ export const generateNextflowScriptWithNames = (
       .join("\n")
       .replace(/^\n+/, "")
       .replace(/\n+$/, "");
+    // A take the workflow reads only by its channels' names (`mapping.status`, a multiMap's): one take
+    // each, as Nextflow spreads a call's several channels over the takes.
+    const takes: GroupScope["takes"] = [];
+    for (const take of scope.takes) {
+      const masked = maskSource(body);
+      const uses = [...masked.matchAll(new RegExp(`(?<![\\w.$])${escapeRegExp(take.name)}(?![\\w$])(?:\\s*\\.\\s*([A-Za-z_]\\w*)(?![\\w$])(?!\\s*[({]))?`, "g"))];
+      const inEmits = [...values.values()].some((value) => new RegExp(`(?<![\\w.$])${escapeRegExp(take.name)}(?![\\w$])`).test(value));
+      if (uses.length === 0 || inEmits || uses.some((use) => !use[1])) {
+        takes.push(take);
+        continue;
+      }
+      const byField = new Map<string, string>();
+      for (const field of new Set(uses.map((use) => use[1]))) {
+        const name = uniqueName(`${take.name}_${lowerSnake(field) || "channel"}`, scope.takeNames);
+        byField.set(field, name);
+        takes.push({ name, raw: `${take.raw}.${field}`, argument: `${take.argument ?? take.raw}.${field}` });
+      }
+      for (const use of uses.reverse()) {
+        const at = use.index ?? 0;
+        body = body.slice(0, at) + (byField.get(use[1]) as string) + body.slice(at + use[0].length);
+      }
+    }
+    scope.takes = takes;
     let block = `workflow ${scope.workflow} {\n`;
     if (scope.takes.length > 0) block += `    take:\n${scope.takes.map((take) => `    ${take.name}`).join("\n")}\n\n`;
     block += `    main:\n${body}\n`;

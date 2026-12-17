@@ -133,7 +133,9 @@ export const generateNfCoreSubworkflowNode =
     buildMixedChannelExpression,
     sanitizeVarName,
   }) => {
-    const takes = manifest.takes ?? [];
+    // The project's older copy takes the catalog's first inputs only.
+    const takeCount = typeof node.data.nfcoreTakeCount === "number" ? node.data.nfcoreTakeCount : undefined;
+    const takes = (manifest.takes ?? []).slice(0, takeCount);
     let connected = 0;
     const args = takes.map((take) => {
       if (take.kind === "channel") {
