@@ -1377,14 +1377,27 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     }
     steps.set(name, node);
     const before = { nodes: nodes.length - 1, edges: edges.length };
-    if (!wireStep(node, args, name)) {
+    // The code calls the project's copy, which takes other inputs than the catalog's version, or
+    // reads an output only the copy has (`STEP.out.bai`): the step runs the project's copy, as written.
+    const copy = projectCopies.get(node.id);
+    const readsOwnOnly =
+      copy?.emits != null &&
+      [...source.matchAll(new RegExp(`(?<![\\w.$])${name}\\s*\\.\\s*out\\s*\\.\\s*([A-Za-z_]\\w*)`, "g"))].some(
+        (match) => (copy.emits as string[]).includes(match[1]) && !copy.catalogEmits.includes(match[1]),
+      );
+    const ownFirst =
+      copy && include && !local && ((!copy.inputsMatch && copy.inputCount === args.length) || readsOwnOnly) ? readLocalInclude(scriptPath, include.path, include.name) : null;
+    if ((ownFirst?.kind === "process" || ownFirst?.kind === "workflow") || !wireStep(node, args, name)) {
       // A module the project has its own copy of, called as that version is
       // (not as the catalog's): the process from the project's file.
       const own = include && !local ? readLocalInclude(scriptPath, include.path, include.name) : null;
       const undo = () => {
         const removed = new Set(nodes.splice(before.nodes).map((made) => made.id));
         edges.splice(before.edges);
-        for (const id of removed) keys.delete(id);
+        for (const id of removed) {
+          keys.delete(id);
+          projectCopies.delete(id);
+        }
         for (const [variable, from] of sources) if (removed.has(from.nodeId)) sources.delete(variable);
         steps.delete(name);
         includes.delete(name);
@@ -2430,6 +2443,10 @@ interface ProjectCopy {
   includePath?: string;
   /** How many inputs it takes, when that is the catalog's first ones (an older version, before one was added). */
   takeCount?: number;
+  /** How many inputs it takes (null if they can't be read). */
+  inputCount: number | null;
+  /** The outputs of the catalog's version. */
+  catalogEmits: string[];
 }
 
 /** The project's own copy of the nf-core component a step includes, or null when it has none. */
@@ -2449,6 +2466,8 @@ const projectCopyOf = (includePath: string, files: Record<string, string>): Proj
       ...(single ? { includePath: `./${dir}` } : {}),
       ...(fewer ? { takeCount: own.takes.length } : {}),
       inputsMatch: own !== null && (own.takes.length === entry.takes.length || fewer),
+      inputCount: own?.takes.length ?? null,
+      catalogEmits: entry.emits.map((emit) => emit.name),
       emits: own?.emits ?? null,
       catalogDirs: [
         dir,
@@ -2469,6 +2488,8 @@ const projectCopyOf = (includePath: string, files: Record<string, string>): Proj
   return {
     ...(single ? { includePath: `./${dir}` } : {}),
     inputsMatch: own !== null && (declarations === undefined || own.inputs === declarations.length),
+    inputCount: own?.inputs ?? null,
+    catalogEmits: (entry as { emits?: string[] }).emits ?? [],
     emits: own?.emits ?? null,
     catalogDirs: [dir],
   };

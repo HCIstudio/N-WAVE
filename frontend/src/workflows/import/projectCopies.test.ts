@@ -122,8 +122,9 @@ include { BAM_STATS_SAMTOOLS } from './subworkflows/nf-core/bam_stats_samtools/m
 
 workflow {
     ch_bam = channel.of([[id: 'a'], file('a.bam'), file('a.bam.bai')])
-    SAMTOOLS_STATS(ch_bam, [[:], [], []])
-    BAM_STATS_SAMTOOLS(ch_bam, [[:], [], []])
+    ch_fasta_fai = channel.of([[id: 'g'], file('g.fa'), file('g.fa.fai')])
+    SAMTOOLS_STATS(ch_bam, ch_fasta_fai)
+    BAM_STATS_SAMTOOLS(ch_bam, ch_fasta_fai)
     BAM_STATS_SAMTOOLS.out.stats.view()
     ch_versions = channel.empty().mix(BAM_STATS_SAMTOOLS.out.versions)
     ch_versions.view()
@@ -179,5 +180,70 @@ workflow BAM_STATS_SAMTOOLS {
     expect(data.nfcoreCopy).toBe("catalog");
     expect(data.nfcoreCatalogDirs).toEqual(["modules/nf-core/fastqc"]);
     expect(imported.warnings.join("\n")).toContain("The nf-core step FASTQC runs N-WAVE's catalog version");
+  });
+
+  it("runs the project's copy, as written, when the code calls it with its own inputs and reads its own outputs", () => {
+    const read = readProject({
+      "p/main.nf": `include { BAM_MARKDUPLICATES_PICARD } from './subworkflows/nf-core/bam_markduplicates_picard/main'
+
+workflow {
+    ch_bam = channel.of([[id: 'a'], file('a.bam')])
+    BAM_MARKDUPLICATES_PICARD(ch_bam, channel.value(file('g.fa')), channel.value(file('g.fa.fai')))
+    ch_bam_bai = BAM_MARKDUPLICATES_PICARD.out.bam.join(BAM_MARKDUPLICATES_PICARD.out.bai, by: [0])
+    ch_bam_bai.view()
+}
+`,
+      // An older copy: three inputs where the catalog's takes two, and `bai` where it has `index`.
+      "p/subworkflows/nf-core/bam_markduplicates_picard/main.nf": `include { PICARD_MARKDUPLICATES } from '../../../modules/nf-core/picard/markduplicates/main'
+include { SAMTOOLS_INDEX } from '../../../modules/nf-core/samtools/index/main'
+
+workflow BAM_MARKDUPLICATES_PICARD {
+    take:
+    ch_bam
+    ch_fasta
+    ch_fai
+
+    main:
+    PICARD_MARKDUPLICATES(ch_bam, ch_fasta, ch_fai)
+    SAMTOOLS_INDEX(PICARD_MARKDUPLICATES.out.bam)
+
+    emit:
+    bam = PICARD_MARKDUPLICATES.out.bam
+    bai = SAMTOOLS_INDEX.out.bai
+}
+`,
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const data = imported.nodes.find((candidate) => candidate.data.label === "BAM_MARKDUPLICATES_PICARD")?.data as Record<string, unknown> | undefined;
+    expect(data?.nfcoreCopy).toBeUndefined();
+    expect(imported.warnings.join("\n")).not.toContain("BAM_MARKDUPLICATES_PICARD runs N-WAVE's catalog version");
+    registerDynamicNodeDefinitions(imported.definitions);
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(script).toContain("bai = SAMTOOLS_INDEX.out.bai");
+    expect(script).toMatch(/\n    BAM_MARKDUPLICATES_PICARD\(ch_bam, \w+, \w+\)\n/);
+    expect(script).toContain("BAM_MARKDUPLICATES_PICARD.out.bam.join(BAM_MARKDUPLICATES_PICARD.out.bai, by: [0])");
+  });
+
+  it("runs the project's copy of a module whose output the code reads, where the catalog's has none of that name", () => {
+    const read = readProject({
+      "p/main.nf": `include { FASTQC } from './modules/nf-core/fastqc/main'
+
+workflow {
+    FASTQC(channel.of([[id: 'a'], file('a.fq')]))
+    FASTQC.out.summary.view()
+}
+`,
+      "p/modules/nf-core/fastqc/main.nf": FASTQC("tuple val(meta), path(reads)").replace(
+        '    path  "versions.yml"',
+        '    tuple val(meta), path("*.txt") , emit: summary\n    path  "versions.yml"',
+      ),
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const data = imported.nodes.find((candidate) => candidate.data.label === "FASTQC")?.data as Record<string, unknown> | undefined;
+    expect(data?.nfcoreCopy).toBeUndefined();
+    registerDynamicNodeDefinitions(imported.definitions);
+    const script = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(script).toContain("emit: summary");
+    expect(script).toMatch(/FASTQC\.out\.summary/);
   });
 });
