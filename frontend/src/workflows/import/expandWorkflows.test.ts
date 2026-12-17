@@ -728,6 +728,56 @@ describe("channel code in if blocks, as older nf-core pipelines write it", () =>
     expect(start).toBeLessThan(body.indexOf("if (params.with_control)"));
   });
 
+  it("reads a channel coming in only in the arms that read it, where it may be set only for them", () => {
+    const script = write(`
+process QC {
+    input:
+    val x
+    output:
+    path 'qc.txt', emit: txt
+    script:
+    "echo $x > qc.txt"
+}
+
+workflow INIT {
+    main:
+    ch_samplesheet = channel.fromPath(params.input)
+
+    // Validate assemblies when supplied
+    if (params.assembly_input) {
+        ch_input_assemblies = channel.fromPath(params.assembly_input)
+    }
+
+    // Prepare ASSEMBLY input channel
+    if (params.assembly_input) {
+        ch_input_assemblies.map { fasta -> [fasta.baseName, fasta] }
+    }
+    else {
+        ch_input_assemblies = channel.empty()
+    }
+
+    QC(ch_samplesheet)
+
+    emit:
+    input_assemblies = ch_input_assemblies
+}
+
+workflow {
+    INIT()
+    INIT.out.input_assemblies.view()
+}
+`);
+    const start = script.indexOf("workflow INIT {");
+    const init = script.slice(start, script.indexOf("\n}\n", start));
+    const prepare = init.indexOf("// Prepare ASSEMBLY input channel");
+    const [ifArm, elseArm] = init.slice(prepare).split(/\}\s*else\s*\{/);
+    // Read where the script reads it: in the arm, which runs only when the first if set it.
+    expect(init.slice(prepare, init.indexOf("if (", prepare))).not.toContain("ch_input_assemblies");
+    expect(ifArm).toMatch(/\n {8}\w+ = ch_input_assemblies\n/);
+    expect(elseArm).not.toContain("ch_input_assemblies");
+    expect(elseArm).toContain("channel.empty()");
+  });
+
   it("reads a channel a chain sets again with `.set` as the channel coming in", () => {
     const script = write(
       [

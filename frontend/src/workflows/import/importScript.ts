@@ -775,6 +775,64 @@ export interface ImportOptions {
 }
 
 /** The mark expandWorkflows puts above a subworkflow's own if blocks. */
+/** Where code starts a channel in an arm from what came in: replaced by the input once the code is read. */
+const STARTED_FROM = "__nwave_started_from_";
+
+/**
+ * The arms (`{ … }` bodies) of the top-level `if … else if … else` chain around a position in
+ * masked code; null when it isn't in one, or the chain has no `else`.
+ */
+const ifElseArmsAround = (masked: string, at: number): Array<{ open: number; close: number }> | null => {
+  // The top-level blocks: their `{` and matching `}` (outside parentheses).
+  const blocks: Array<{ open: number; close: number }> = [];
+  let braces = 0;
+  let parens = 0;
+  let open = -1;
+  for (let index = 0; index < masked.length; index += 1) {
+    const char = masked[index];
+    if (char === "(") parens += 1;
+    else if (char === ")") parens = Math.max(0, parens - 1);
+    else if (char === "{") {
+      if (braces === 0 && parens === 0) open = index;
+      braces += 1;
+    } else if (char === "}") {
+      braces -= 1;
+      if (braces === 0 && open >= 0) {
+        blocks.push({ open, close: index });
+        open = -1;
+      }
+    }
+  }
+  const index = blocks.findIndex((block) => block.open < at && at < block.close);
+  if (index === -1) return null;
+  const between = (left: { close: number }, right: { open: number }) => masked.slice(left.close + 1, right.open);
+  let start = index;
+  while (start > 0 && /^\s*else\s+if\s*\([\s\S]*\)\s*$|^\s*else\s*$/.test(between(blocks[start - 1], blocks[start]))) start -= 1;
+  let end = index;
+  while (end + 1 < blocks.length && /^\s*else\s+if\s*\([\s\S]*\)\s*$|^\s*else\s*$/.test(between(blocks[end], blocks[end + 1]))) end += 1;
+  // It starts with `if (…)`, and ends with a plain `else`.
+  const lineStart = masked.lastIndexOf("\n", blocks[start].open) + 1;
+  if (!/^\s*if\s*\(/.test(masked.slice(lineStart, blocks[start].open))) return null;
+  if (end === start || !/^\s*else\s*$/.test(between(blocks[end - 1], blocks[end]))) return null;
+  return blocks.slice(start, end + 1);
+};
+
+/** An arm needs the channel started from what came in, unless it first sets it without reading it. */
+const needsStart = (arm: string, name: string): boolean => {
+  const mention = new RegExp(`(?<![.\\w$])${name}(?![\\w$])`).exec(arm);
+  if (!mention) return true;
+  const at = mention.index;
+  // `.set { x }`, `.tap { x }`: set, not read.
+  if (/\.\s*(?:set|tap)\s*\{\s*$/.test(arm.slice(0, at))) return false;
+  const lineStart = arm.lastIndexOf("\n", at) + 1;
+  const after = arm.slice(at + name.length);
+  const assigned = /^[ \t]*(?:def\s+)?$/.test(arm.slice(lineStart, at)) && /^\s*=(?!=)/.test(after);
+  if (!assigned) return true;
+  // `x = …` that reads x on its line (`x = x.mix(…)`) needs it.
+  const rest = after.slice(0, after.indexOf("\n") === -1 ? undefined : after.indexOf("\n"));
+  return new RegExp(`(?<![.\\w$])${name}(?![\\w$])`).test(rest.replace(/^\s*=/, ""));
+};
+
 const GROUP_MARK_LINE = /^\s*\/\/ N-WAVE group: ([A-Za-z_]\w*)\s*$/;
 const GROUP_MARK_LINES = /^[ \t]*\/\/ N-WAVE group: [A-Za-z_]\w*[ \t]*\n/gm;
 
@@ -1193,6 +1251,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const isParameter = closureParameterAt(masked());
     // Set first inside an `if` (or a closure), the channel would be unset when the
     // code there doesn't run: the code sets it to what it was before, first.
+    const startedInArms = new Set<string>();
     for (const name of defines) {
       // One whose `channel.empty()` start went with the code: it starts so, where an arm may not set it.
       const emptied = !sources.has(name) && !branchSources.has(name) && emptiedNames.has(name);
@@ -1206,7 +1265,21 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       if (firstSets.length === 0) continue;
       const first = firstSets.reduce((left, right) => (right.index < left.index ? right : left));
       const opened = current.slice(0, first.index);
-      if ((opened.match(/\{/g) ?? []).length > (opened.match(/\}/g) ?? []).length) code = `${name} = ${emptied ? "channel.empty()" : name}\n${code}`;
+      if ((opened.match(/\{/g) ?? []).length <= (opened.match(/\}/g) ?? []).length) continue;
+      // Set in an if with an else: each arm starts it from what it was, where it needs it. Before the
+      // if, the channel coming in would be read where the script reads it only in an arm (it may be
+      // set only when that arm runs).
+      const arms = emptied ? null : ifElseArmsAround(current, first.index + first[0].search(/\S/));
+      if (arms) {
+        for (const arm of [...arms].reverse()) {
+          if (!needsStart(current.slice(arm.open + 1, arm.close), name)) continue;
+          const indent = current.slice(arm.open + 1, arm.close).match(/\n([ \t]*)\S/)?.[1] ?? "    ";
+          code = `${code.slice(0, arm.open + 1)}\n${indent}${name} = ${STARTED_FROM}${name}${code.slice(arm.open + 1)}`;
+        }
+        startedInArms.add(name);
+        continue;
+      }
+      code = `${name} = ${emptied ? "channel.empty()" : name}\n${code}`;
     }
     // A channel the code sets that already came from outside it (`v = v.mix(…)`,
     // `if (…) { v = v.map { … } }`): read where it is first set, or before, it is
@@ -1259,6 +1332,13 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       inputs.set(port, references);
       return `input.${port}`;
     });
+    // The arms' starts read the channel as it came in.
+    for (const name of startedInArms) {
+      const references = branchSources.get(name)?.map((source) => ({ ...source, via: source.via ?? name })) ?? (sources.has(name) ? [sources.get(name) as Source] : []);
+      if (references.length === 0) continue;
+      inputs.set(`${name}_before`, references);
+      code = code.split(`${STARTED_FROM}${name}`).join(`input.${name}_before`);
+    }
     const outputs = [...defines].filter(isOutput);
     // Named like the export names it in the layout line: its first output, else its label.
     if (outputs.length === 0 && label === null) unlabeled += 1;
