@@ -702,6 +702,32 @@ describe("channel code in if blocks, as older nf-core pipelines write it", () =>
     expect(body).not.toContain("channel.empty().mix(");
   });
 
+  it("keeps a channel as it was where an if that sets it again with `.set` doesn't run", () => {
+    const script = write(
+      [
+        process("QC", "qc.txt"),
+        "workflow {",
+        "    ch_bam = channel.fromPath(params.bams).map { bam -> [[id: bam.baseName], bam] }",
+        "    QC(ch_bam)",
+        "    if (params.with_control) {",
+        "        ch_bam",
+        "            .map { meta, bam -> [meta + [control: true], bam] }",
+        "            .set { ch_bam }",
+        "    }",
+        "    ch_bam.view()",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const body = script.slice(script.indexOf("workflow {"));
+    const set = body.match(/\.set \{ (\w+) \}/)?.[1] ?? "";
+    expect(set).not.toBe("");
+    // Before the if, the channel it sets starts as the one coming in; the view reads it either way.
+    const start = body.indexOf(`${set} = `);
+    expect(start).toBeGreaterThan(-1);
+    expect(start).toBeLessThan(body.indexOf("if (params.with_control)"));
+  });
+
   it("reads a channel a chain sets again with `.set` as the channel coming in", () => {
     const script = write(
       [

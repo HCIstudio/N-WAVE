@@ -1198,8 +1198,13 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       const emptied = !sources.has(name) && !branchSources.has(name) && emptiedNames.has(name);
       if (!sources.has(name) && !branchSources.has(name) && !emptied) continue;
       const current = masked();
-      const first = new RegExp(`(?:^|\\n)[ \\t]*(?:def\\s+)?${name}\\s*=(?!=)`).exec(current);
-      if (!first) continue;
+      // Set by `x = …`, or by a chain's `.set { x }` (`.tap { x }`): whichever comes first.
+      const firstSets = [
+        new RegExp(`(?:^|\\n)[ \\t]*(?:def\\s+)?${name}\\s*=(?!=)`).exec(current),
+        new RegExp(`\\.\\s*(?:set|tap)\\s*\\{\\s*${name}\\s*\\}`).exec(current),
+      ].filter((found): found is RegExpExecArray => found !== null);
+      if (firstSets.length === 0) continue;
+      const first = firstSets.reduce((left, right) => (right.index < left.index ? right : left));
       const opened = current.slice(0, first.index);
       if ((opened.match(/\{/g) ?? []).length > (opened.match(/\}/g) ?? []).length) code = `${name} = ${emptied ? "channel.empty()" : name}\n${code}`;
     }
