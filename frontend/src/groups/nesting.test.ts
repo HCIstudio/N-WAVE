@@ -450,3 +450,41 @@ workflow {
     expect(outer.indexOf("INNER(")).toBeLessThan(outer.indexOf("INNER.out"));
   });
 });
+
+describe("a subworkflow emitting a local value", () => {
+  it("sets it without `def`, so Nextflow finds it for the emit", () => {
+    const script = `
+process STEP {
+    input:
+    val x
+    output:
+    path 'out.txt', emit: txt
+    script:
+    "echo $x > out.txt"
+}
+
+workflow INNER {
+    main:
+    def panels = params.panels ? params.panels.tokenize(',') : []
+    STEP(channel.fromList(panels))
+
+    emit:
+    txt    = STEP.out.txt
+    panels = panels
+}
+
+workflow {
+    INNER()
+    if (INNER.out.panels.size() > 1) {
+        INNER.out.txt.view()
+    }
+}
+`;
+    const imported = importNextflowScript(script);
+    const written = generate(imported.nodes, imported.edges);
+    const start = written.indexOf("workflow INNER {");
+    const inner = written.slice(start, written.indexOf("\n}\n", start));
+    expect(inner).toMatch(/\n {4}panels = panels(\n|$)/);
+    expect(inner).toMatch(/\n {4}panels = params\.panels/);
+  });
+});

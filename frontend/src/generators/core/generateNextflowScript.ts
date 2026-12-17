@@ -947,12 +947,15 @@ export const generateNextflowScriptWithNames = (
       scope.takeNames.add(name);
       scope.takes.push({ name, raw: `@variable:${name}`, argument: name });
     }
+    const emitted = scope.emits.map((emit) => [emit.name, values.get(emit.name) ?? emit.value ?? emit.raw] as const);
+    // A variable it emits is no `def` local (`def panels = …`): Nextflow reads the emits from the workflow's variables.
+    for (const [, value] of emitted) {
+      if (/^[A-Za-z_]\w*$/.test(value.trim())) body = body.replace(new RegExp(`^([ \\t]*)def\\s+(${value.trim()}\\s*=(?!=))`, "gm"), "$1$2");
+    }
     let block = `workflow ${scope.workflow} {\n`;
     if (scope.takes.length > 0) block += `    take:\n${scope.takes.map((take) => `    ${take.name}`).join("\n")}\n\n`;
     block += `    main:\n${body}\n`;
-    if (scope.emits.length > 0) {
-      block += `\n    emit:\n${scope.emits.map((emit) => `    ${emit.name} = ${values.get(emit.name) ?? emit.value ?? emit.raw}`).join("\n")}\n`;
-    }
+    if (emitted.length > 0) block += `\n    emit:\n${emitted.map(([name, value]) => `    ${name} = ${value}`).join("\n")}\n`;
     const text = `${block}}`;
     groupTexts.set(group, text);
     return text;
