@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import catalog from "../../registry/nfcore/catalog.json";
+import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
+import { registerDynamicNodeDefinitions } from "../../registry/nodeDefinitions";
 import { importNextflowScript, type NfCoreCatalogForImport } from "./importScript";
 import { readProject } from "./readProject";
 
@@ -64,6 +66,24 @@ describe("a project's own copies of nf-core components", () => {
     expect(data.nfcoreCopy).toBe("project");
     expect(data.nfcoreCatalogDirs).toBeUndefined();
     expect(imported.warnings.join("\n")).not.toContain("catalog version");
+  });
+
+  it("runs the project's copy kept as a file of its own, and the export includes that file", () => {
+    const read = readProject({
+      "p/main.nf": `include { FASTQC } from './modules/nf-core/fastqc'
+
+workflow {
+    FASTQC(channel.of([[id: 'a'], file('a.fq')]))
+    FASTQC.out.html.view()
+}
+`,
+      "p/modules/nf-core/fastqc.nf": FASTQC("tuple val(meta), path(reads)"),
+    });
+    const imported = importNextflowScript(read.source, { catalog: catalog as unknown as NfCoreCatalogForImport, files: read.files, path: read.path });
+    const data = imported.nodes.find((candidate) => candidate.data.label === "FASTQC")?.data as Record<string, unknown>;
+    expect(data.nfcoreCopy).toBe("project");
+    registerDynamicNodeDefinitions(imported.definitions);
+    expect(generateNextflowScript(imported.nodes, imported.edges, "wf", "results")).toContain("include { FASTQC } from './modules/nf-core/fastqc'\n");
   });
 
   it("runs the catalog's version when the project's copy is no process at all", () => {

@@ -183,7 +183,8 @@ export const generateNfCoreSubworkflowNode =
     return {
       processScript: "",
       includeStatements: [
-        includeFor(manifest.processName, alias, manifest.modulePath),
+        // The project's own copy where it keeps it (a file of its own), else the catalog's place.
+        includeFor(manifest.processName, alias, typeof node.data.nfcoreIncludePath === "string" ? node.data.nfcoreIncludePath : manifest.modulePath),
       ],
       // Raw selectors from the settings; inner processes are named
       // "<alias>:<PROCESS>", so `withName: '.*:SALMON_QUANT'` matches.

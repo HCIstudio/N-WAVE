@@ -2341,6 +2341,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       ...node.data,
       nfcoreCopy: fits ? "project" : "catalog",
       nfcoreCopyDir: copy.catalogDirs[0],
+      ...(fits && copy.includePath ? { nfcoreIncludePath: copy.includePath } : {}),
       ...(fitting.get(node.id) ? {} : { nfcoreCatalogDirs: copy.catalogDirs }),
     };
     if (!fits && readable) catalogInstead.push(copy.name);
@@ -2402,6 +2403,8 @@ interface ProjectCopy {
   emits: string[] | null;
   /** The folders the catalog's version needs, if the step runs it instead: its own, and for a subworkflow those of its components. */
   catalogDirs: string[];
+  /** Where the script includes it from, when that isn't the folder's main.nf (`subworkflows/nf-core/x.nf`). */
+  includePath?: string;
 }
 
 /** The project's own copy of the nf-core component a step includes, or null when it has none. */
@@ -2409,11 +2412,14 @@ const projectCopyOf = (includePath: string, files: Record<string, string>): Proj
   const subworkflow = includePath.match(/(?:^|\/)subworkflows\/nf-core\/(.+?)(?:\/main(?:\.nf)?)?$/)?.[1];
   if (subworkflow) {
     const dir = `subworkflows/nf-core/${subworkflow}`;
-    const text = files[`${dir}/main.nf`];
+    // In its folder, or a file of its own (`subworkflows/nf-core/bam_stats_samtools.nf`).
+    const single = files[`${dir}/main.nf`] === undefined && files[`${dir}.nf`] !== undefined;
+    const text = files[`${dir}/main.nf`] ?? files[`${dir}.nf`];
     const entry = subworkflows.find((candidate) => candidate.id === `nf-core/subworkflows/${subworkflow}`);
     if (text === undefined || !entry) return null;
     const own = workflowInterface(text);
     return {
+      ...(single ? { includePath: `./${dir}` } : {}),
       inputsMatch: own !== null && own.takes.length === entry.takes.length,
       emits: own?.emits ?? null,
       catalogDirs: [
@@ -2427,11 +2433,13 @@ const projectCopyOf = (includePath: string, files: Record<string, string>): Proj
   const entry = module ? modules.find((candidate) => candidate.modulePath === module) : undefined;
   if (!entry) return null;
   const dir = `modules/nf-core/${entry.modulePath}`;
-  const text = files[`${dir}/main.nf`];
+  const single = files[`${dir}/main.nf`] === undefined && files[`${dir}.nf`] !== undefined;
+  const text = files[`${dir}/main.nf`] ?? files[`${dir}.nf`];
   if (text === undefined) return null;
   const declarations = (entry as { inputDeclarations?: string[] }).inputDeclarations;
   const own = processInterface(text);
   return {
+    ...(single ? { includePath: `./${dir}` } : {}),
     inputsMatch: own !== null && (declarations === undefined || own.inputs === declarations.length),
     emits: own?.emits ?? null,
     catalogDirs: [dir],
