@@ -392,3 +392,23 @@ describe("importing a script N-WAVE wrote", () => {
     expect(String((step?.data.customNodeDefinition as { source?: string } | undefined)?.source)).toContain("grep -i 'x'");
   });
 });
+
+describe("importNextflowWorkflow: nf-core components that aren't installed", () => {
+  it("leaves them missing, so the page asks to install them as it does after a reload", async () => {
+    const { default: catalog } = await import("../registry/nfcore/catalog.json");
+    const { getMissingNfCoreComponents } = await import("../registry/nfcore/missingComponents");
+    const draft = await importNextflowWorkflow({
+      rawSource: `include { FASTQC } from './modules/nf-core/fastqc/main'
+
+workflow {
+  FASTQC(channel.fromPath(params.reads).map { file -> [[id: file.baseName], file] })
+}
+`,
+      catalog: catalog as never,
+    });
+    const step = draft.nodes.find((node) => node.data.nwaveNfCoreModuleId === "nf-core/fastqc");
+    expect(step).toBeDefined();
+    // No definition is registered for the session: a reload would find none either.
+    expect(getMissingNfCoreComponents(draft.nodes)).toEqual(["nf-core/fastqc"]);
+  });
+});

@@ -8,15 +8,6 @@ import { getNfCoreCatalog } from "../api/nfcore";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { readDawModel } from "../metamodel/dawModel";
 import { type DawCatalog, fromDawModel } from "../metamodel/fromDawModel";
-import { buildNfCoreManifest, type NfCoreCatalogEntryForManifest } from "../registry/nfcore/manifest";
-import {
-  buildNfCoreSubworkflowManifest,
-  createNodeDefinitionFromNfCoreSubworkflowManifest,
-  isNfCoreSubworkflowId,
-  type NfCoreSubworkflowCatalogEntry,
-} from "../registry/nfcore/subworkflow";
-import { createNodeDefinitionFromNfCoreManifest } from "../registry/nfcoreModuleAdapters";
-import { type NodeDefinition, registerDynamicNodeDefinitions } from "../registry/nodeDefinitions";
 import type { ExecutionSettings } from "../types/execution";
 import { DEFAULT_EXECUTION_SETTINGS } from "../pages/workflow/executionSettings";
 
@@ -34,19 +25,6 @@ export interface ImportedDawWorkflowDraft {
   isBuiltin: false;
   isReadOnly: false;
 }
-
-/** The nf-core nodes the canvas uses, from the catalog, so it can show and generate them. */
-const nfCoreDefinitions = (nodes: Node<NodeData>[], catalog: DawCatalog): NodeDefinition[] => {
-  const ids = new Set(nodes.map((node) => node.data.nwaveNfCoreModuleId).filter((id): id is string => typeof id === "string"));
-  return [...ids].flatMap((id) => {
-    if (isNfCoreSubworkflowId(id)) {
-      const entry = catalog.subworkflows?.find((candidate: NfCoreSubworkflowCatalogEntry) => candidate.id === id);
-      return entry ? [createNodeDefinitionFromNfCoreSubworkflowManifest(buildNfCoreSubworkflowManifest(entry))] : [];
-    }
-    const entry = catalog.modules?.find((candidate: NfCoreCatalogEntryForManifest) => candidate.id === id);
-    return entry ? [createNodeDefinitionFromNfCoreManifest(buildNfCoreManifest(entry))] : [];
-  });
-};
 
 export const importDawWorkflow = async ({
   name,
@@ -72,7 +50,8 @@ export const importDawWorkflow = async ({
     }
   }
   const canvas = fromDawModel(model, nfCoreCatalog);
-  registerDynamicNodeDefinitions([...canvas.definitions, ...(nfCoreCatalog ? nfCoreDefinitions(canvas.nodes, nfCoreCatalog) : [])]);
+  // Its nf-core nodes come from the installed components: the workflow page asks
+  // to install the rest, the same right after the import as after a reload.
   if (canvas.nodes.length === 0) warnings.push("The model has no tasks or storages to show.");
   // The model's settings over the defaults, so a setting it doesn't have is
   // still set. Keeps the model's own key order: exporting as a DAW model
