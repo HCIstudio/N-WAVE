@@ -947,12 +947,15 @@ export const generateNextflowScriptWithNames = (
       scope.takeNames.add(name);
       scope.takes.push({ name, raw: `@variable:${name}`, argument: name });
     }
+    const emitted = scope.emits.map((emit) => [emit.name, values.get(emit.name) ?? emit.value ?? emit.raw] as const);
+    // A variable it emits is no `def` local (`def panels = …`): Nextflow reads the emits from the workflow's variables.
+    for (const [, value] of emitted) {
+      if (/^[A-Za-z_]\w*$/.test(value.trim())) body = body.replace(new RegExp(`^([ \\t]*)def\\s+(${value.trim()}\\s*=(?!=))`, "gm"), "$1$2");
+    }
     let block = `workflow ${scope.workflow} {\n`;
     if (scope.takes.length > 0) block += `    take:\n${scope.takes.map((take) => `    ${take.name}`).join("\n")}\n\n`;
     block += `    main:\n${body}\n`;
-    if (scope.emits.length > 0) {
-      block += `\n    emit:\n${scope.emits.map((emit) => `    ${emit.name} = ${values.get(emit.name) ?? emit.value ?? emit.raw}`).join("\n")}\n`;
-    }
+    if (emitted.length > 0) block += `\n    emit:\n${emitted.map(([name, value]) => `    ${name} = ${value}`).join("\n")}\n`;
     const text = `${block}}`;
     groupTexts.set(group, text);
     return text;
@@ -1010,12 +1013,6 @@ export const generateNextflowScriptWithNames = (
     ),
   );
 
-  // Helper functions the generated code calls (top-level, strict syntax).
-  const helperFunctions = helperFunctionsFor([workflowBody, ...groupWorkflows, ...processScripts].join("\n"));
-  if (helperFunctions.length > 0) {
-    finalScript += `${helperFunctions.join("\n\n")}\n\n`;
-  }
-
   // Steps can bring the same definitions (a shared helper workflow or function): each once.
   // Functions of the same name from different files: one script can hold one.
   // Functions first, as an imported script's own functions are.
@@ -1029,13 +1026,18 @@ export const generateNextflowScriptWithNames = (
     functionNames.add(name);
     return true;
   });
-  const uniqueProcessScripts = [
-    ...definitions.filter((definition) => functionName(definition)),
-    ...definitions.filter((definition) => !functionName(definition)),
-  ];
-  if (uniqueProcessScripts.length > 0) {
-    finalScript += `${uniqueProcessScripts.map(tidyBlock).join("\n\n")}\n\n`;
+  const functions = definitions.filter((definition) => functionName(definition));
+  if (functions.length > 0) finalScript += `${functions.map(tidyBlock).join("\n\n")}\n\n`;
+
+  // Helper functions the generated code calls (top-level, strict syntax). After the steps' functions:
+  // an import keeps those where the script has them, and these are written again, after them.
+  const helperFunctions = helperFunctionsFor([workflowBody, ...groupWorkflows, ...processScripts].join("\n"));
+  if (helperFunctions.length > 0) {
+    finalScript += `${helperFunctions.join("\n\n")}\n\n`;
   }
+
+  const steps = definitions.filter((definition) => !functionName(definition));
+  if (steps.length > 0) finalScript += `${steps.map(tidyBlock).join("\n\n")}\n\n`;
 
   if (groupWorkflows.length > 0) finalScript += `${groupWorkflows.join("\n\n")}\n\n`;
 
