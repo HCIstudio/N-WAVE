@@ -67,6 +67,24 @@ scripts/lint-generated-nextflow.sh
 When you change the generator or add a node type, add a combination that uses it to
 `frontend/scripts/lint/fixtures.ts`.
 
+Imports and round trips are checked on real pipelines (nf-core releases and nextflow-io's
+examples, listed in `frontend/scripts/fidelity/pipelines.ts`): each one is imported as the
+import dialog does, exported as **Export project** does, and the export is compared with the
+original code. `--nextflow` adds `nextflow lint` and `nextflow run -preview` (needs Java;
+the launcher is downloaded when `nextflow` isn't on PATH), `--stub` stub runs of the original
+and the export (needs Docker). In `frontend/`:
+
+```bash
+pnpm exec vite-node scripts/fidelity/run.ts -- --small            # hello, rnaseq-nf, blast-example, fetchngs
+pnpm exec vite-node scripts/fidelity/run.ts -- --nextflow         # every pipeline, with lint and preview
+pnpm exec vite-node scripts/fidelity/run.ts -- sarek-3.12.0       # one pipeline
+```
+
+It writes a table per pipeline and fails when a number is worse than
+`frontend/scripts/fidelity/baseline.json`. When your change makes one better, run it with
+`--update-baseline --nextflow` and commit the baseline. CI runs the small set on every pull
+request; run the **Fidelity** workflow by hand for all pipelines.
+
 End-to-end tests (Playwright) cover the canvas flow against the backend-less demo build.
 They run as a separate, non-blocking CI job; locally:
 

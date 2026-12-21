@@ -1,0 +1,524 @@
+// The fidelity checks (#402): import each pipeline as the import dialog does,
+// export it as "Export project" does, and compare the export with the
+// original code. Writes a table per pipeline and compares the numbers with
+// the committed baseline: a number that gets worse fails.
+//
+//   npx vite-node scripts/fidelity/run.ts -- [options] [pipeline ids…]
+//
+//   --small             only the small set (as CI runs on every pull request)
+//   --nextflow          also run `nextflow lint` and `nextflow run -preview -profile test`
+//                       (needs Java; the Nextflow launcher is downloaded when not on PATH)
+//   --stub              also run the original and the export with `-stub -profile test`
+//                       and compare their tasks (implies --nextflow)
+//   --update-baseline   write today's numbers into baseline.json instead of comparing
+//   --cache <dir>       where pipelines are cloned (default: $TMPDIR/nwave-fidelity)
+//   --out <dir>         where the exports, results.json and results.md go
+//                       (default: <cache>/out)
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import type { Edge, Node } from "@xyflow/react";
+import type { NodeData } from "../../src/components/nodes/BaseNode";
+import { buildProjectFiles, type ProjectFileContent, resolveNfCoreComponents } from "../../src/export/exportProject";
+import { generateNextflowScript } from "../../src/generators/core/generateNextflowScript";
+import { checkWorkflow } from "../../src/pages/workflow/workflowCheck";
+import { catalogComponentsOf } from "../../src/project/projectComponents";
+import { laterNextflowVersion, withProjectConfig } from "../../src/project/projectConfig";
+import { registerDynamicNodeDefinitions } from "../../src/registry/nodeDefinitions";
+import catalog from "../../src/registry/nfcore/catalog.json";
+import { getWorkflowInputFiles } from "../../src/utils/inputFiles";
+import { importNextflowScript, type NfCoreCatalogForImport } from "../../src/workflows/import/importScript";
+import { readProject } from "../../src/workflows/import/readProject";
+import { projectSettings } from "../../src/workflows/importNextflowWorkflow";
+import { compareWorkflows, differingFiles, median, type ProjectTexts, type WorkflowComparison } from "./compare";
+import { type FidelityPipeline, PIPELINES } from "./pipelines";
+
+const here = dirname(new URL(import.meta.url).pathname);
+const BASELINE = join(here, "baseline.json");
+
+// ---------------------------------------------------------------- options
+
+const args = process.argv.slice(2).filter((arg) => arg !== "--");
+const flag = (name: string) => args.includes(name);
+const option = (name: string): string | undefined => {
+  const index = args.indexOf(name);
+  return index === -1 ? undefined : args[index + 1];
+};
+const optionValues = new Set(["--cache", "--out"].flatMap((name) => (option(name) ? [option(name)] : [])));
+const wanted = args.filter((arg) => !arg.startsWith("--") && !optionValues.has(arg));
+const runStub = flag("--stub");
+const runNextflow = flag("--nextflow") || runStub;
+const cacheDir = resolve(option("--cache") ?? join(tmpdir(), "nwave-fidelity"));
+const outDir = resolve(option("--out") ?? join(cacheDir, "out"));
+const selected = PIPELINES.filter((pipeline) => (wanted.length > 0 ? wanted.includes(pipeline.id) : !flag("--small") || pipeline.small));
+
+// ---------------------------------------------------------------- files
+
+/** Clone a pipeline at its ref, once. */
+const checkout = (pipeline: FidelityPipeline): string => {
+  const dir = join(cacheDir, "src", pipeline.id);
+  if (existsSync(join(dir, ".done"))) return dir;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dirname(dir), { recursive: true });
+  execFileSync("git", ["clone", "--quiet", "--depth", "1", "--branch", pipeline.ref, pipeline.repository, dir], { stdio: "inherit" });
+  rmSync(join(dir, ".git"), { recursive: true, force: true });
+  writeFileSync(join(dir, ".done"), "");
+  return dir;
+};
+
+/** Every file under a folder, by path from it. */
+const readTree = (root: string): Record<string, Uint8Array> => {
+  const entries: Record<string, Uint8Array> = {};
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      if (name === ".done") continue;
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else entries[relative(root, path)] = new Uint8Array(readFileSync(path));
+    }
+  };
+  walk(root);
+  return entries;
+};
+
+const asText = (content: ProjectFileContent): string => (typeof content === "string" ? content : new TextDecoder().decode(content));
+
+const texts = (files: Record<string, ProjectFileContent>): ProjectTexts =>
+  Object.fromEntries(Object.entries(files).filter(([path]) => /\.(nf|config)$/.test(path)).map(([path, content]) => [path, asText(content)]));
+
+const writeTree = (root: string, files: Record<string, ProjectFileContent>) => {
+  rmSync(root, { recursive: true, force: true });
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(root, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+};
+
+// ---------------------------------------------------------------- nf-core files
+
+interface CatalogEntry {
+  id: string;
+  source: { commit: string; path: string };
+  files?: { paths?: string[] };
+}
+const catalogEntries = new Map<string, CatalogEntry>(
+  [...(catalog as { modules: CatalogEntry[] }).modules, ...((catalog as { subworkflows?: CatalogEntry[] }).subworkflows ?? [])].map((entry) => [
+    entry.id,
+    entry,
+  ]),
+);
+
+/** The files of an nf-core component at the catalog's commit, cached on disk. */
+const componentFiles = async (id: string): Promise<Record<string, string>> => {
+  const entry = catalogEntries.get(id);
+  if (!entry) throw new Error(`${id} is not in the nf-core catalog`);
+  const files: Record<string, string> = {};
+  for (const file of entry.files?.paths ?? ["main.nf", "meta.yml"]) {
+    const cached = join(cacheDir, "nf-core", entry.source.commit, entry.source.path, file);
+    if (!existsSync(cached)) {
+      const url = `https://raw.githubusercontent.com/nf-core/modules/${entry.source.commit}/${entry.source.path}/${file}`;
+      const response = await fetch(url);
+      if (response.status === 404) continue;
+      if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+      mkdirSync(dirname(cached), { recursive: true });
+      writeFileSync(cached, await response.text());
+    }
+    files[file] = readFileSync(cached, "utf8");
+  }
+  return files;
+};
+
+/** The nf-core files a script needs from the catalog: those the project has no own copy of. */
+const nfCoreFiles = async (script: string, own: Record<string, ProjectFileContent>) => {
+  const subworkflowFiles: Record<string, Record<string, string>> = {};
+  const ownFile = (dir: string, file: string) => own[`${dir}/${file}`];
+  for (;;) {
+    const { unresolved } = resolveNfCoreComponents(script, (name) => {
+      const mine = ownFile(`subworkflows/nf-core/${name}`, "main.nf");
+      return mine === undefined ? subworkflowFiles[name]?.["main.nf"] : asText(mine);
+    });
+    if (unresolved.length === 0) break;
+    for (const name of unresolved) subworkflowFiles[name] = await componentFiles(`nf-core/subworkflows/${name}`);
+  }
+  // The project's own copies too: what they include decides the modules (the export keeps them as they are).
+  for (const path of Object.keys(own)) {
+    const name = path.match(/^subworkflows\/nf-core\/(.+)\/main\.nf$/)?.[1];
+    if (name && !subworkflowFiles[name]) subworkflowFiles[name] = { "main.nf": asText(own[path]) };
+  }
+  const { modules } = resolveNfCoreComponents(script, (name) => {
+    const mine = ownFile(`subworkflows/nf-core/${name}`, "main.nf");
+    return mine === undefined ? subworkflowFiles[name]?.["main.nf"] : asText(mine);
+  });
+  const moduleFiles: Record<string, Record<string, string>> = {};
+  for (const module of modules) {
+    if (ownFile(`modules/nf-core/${module}`, "main.nf") === undefined) moduleFiles[module] = await componentFiles(`nf-core/${module}`);
+  }
+  return { moduleFiles, subworkflowFiles };
+};
+
+// ---------------------------------------------------------------- import and export
+
+interface Imported {
+  nodes: Node<NodeData>[];
+  edges: Edge[];
+  warnings: string[];
+  settings: ReturnType<typeof projectSettings>;
+}
+
+/** Import a project's files as the import dialog does (subworkflows grouped). */
+const importProject = (entries: Record<string, ProjectFileContent>): { imported: Imported; support: Record<string, Uint8Array>; main: string } => {
+  const project = readProject(entries);
+  const result = importNextflowScript(project.source.trim(), {
+    catalog: catalog as unknown as NfCoreCatalogForImport,
+    files: project.files,
+    path: project.path,
+    config: project.config,
+    inputs: project.inputs,
+    groupSubworkflows: true,
+  });
+  registerDynamicNodeDefinitions(result.definitions);
+  return {
+    imported: { nodes: result.nodes, edges: result.edges, warnings: result.warnings, settings: projectSettings(project.config || undefined) },
+    support: project.support,
+    main: project.path,
+  };
+};
+
+/** Export an imported canvas as "Export project" does. */
+const exportProject = async (name: string, imported: Imported, support: Record<string, Uint8Array>) => {
+  const settings = imported.settings;
+  const script = withProjectConfig(generateNextflowScript(imported.nodes, imported.edges, name, "results", "{workflow_name}"), settings.project?.config);
+  const { moduleFiles, subworkflowFiles } = await nfCoreFiles(script, support);
+  return buildProjectFiles({
+    workflowName: name,
+    script,
+    inputFiles: getWorkflowInputFiles(imported.nodes),
+    moduleFiles,
+    subworkflowFiles,
+    nextflowVersion: laterNextflowVersion(settings.nextflow.version, settings.project?.nextflowVersion),
+    projectFiles: support,
+    catalogComponents: catalogComponentsOf(imported.nodes),
+  });
+};
+
+// ---------------------------------------------------------------- Nextflow
+
+const launcher = (): string => {
+  const onPath = spawnSync("sh", ["-c", "command -v nextflow"], { encoding: "utf8" }).stdout.trim();
+  if (onPath) return onPath;
+  const local = join(cacheDir, "bin", "nextflow");
+  if (!existsSync(local)) {
+    mkdirSync(dirname(local), { recursive: true });
+    execFileSync("sh", ["-c", `curl -fsSL https://get.nextflow.io -o '${local}' && chmod +x '${local}'`], { stdio: "inherit" });
+  }
+  return local;
+};
+
+interface NextflowOutcome {
+  ok: boolean;
+  /** The first line that says what went wrong. */
+  error?: string;
+  /** Tasks by process name (stub runs). */
+  tasks?: Record<string, number>;
+}
+
+const errorLine = (output: string): string | undefined => {
+  const lines = output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !/^Picked up _JAVA_OPTIONS/.test(line) && !/^-- Check '\.nextflow\.log'/.test(line));
+  const at = lines.findIndex((text) => /^(ERROR|Error|- cause:|Caused by|.*error:)/.test(text) || /Script compilation error/.test(text));
+  // The line and what it goes on to say (a validation error lists the parameters below it).
+  const said = at === -1 ? lines.slice(-1) : lines.slice(at, at + 3);
+  return said.join(" ").slice(0, 400) || undefined;
+};
+
+/**
+ * Nextflow's environment: the version, and no AWS credentials, so public test data on S3
+ * (nf-core's iGenomes) is read anonymously, as on a CI runner.
+ */
+const nextflowEnv = (version: string): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { ...process.env, NXF_VER: version, NXF_ANSI_LOG: "false", NXF_DISABLE_CHECK_LATEST: "true" };
+  for (const name of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"]) delete env[name];
+  return env;
+};
+
+const nextflow = (dir: string, version: string, command: string[], timeout = 20 * 60_000): { ok: boolean; output: string } => {
+  const result = spawnSync(launcher(), command, {
+    cwd: dir,
+    env: nextflowEnv(version),
+    encoding: "utf8",
+    timeout,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return { ok: result.status === 0, output: `${result.stdout ?? ""}\n${result.stderr ?? ""}` };
+};
+
+const lint = (dir: string, version: string): NextflowOutcome => {
+  // `nextflow lint` arrived in 25.04.
+  const { ok, output } = nextflow(dir, laterNextflowVersion(version, "25.04.4"), ["lint", "-o", "concise", "."]);
+  const errors = output.match(/(\d+) files? had (\d+) errors?/);
+  return ok && !errors ? { ok: true } : { ok: false, error: errorLine(output) };
+};
+
+/** `-profile test` where the pipeline has a test profile (nf-core's do; small examples run on their defaults). */
+const testProfile = (dir: string): string[] => {
+  const configs = ["nextflow.config", "conf/test.config"].map((file) => join(dir, file)).filter(existsSync);
+  return configs.some((file) => /\btest\s*\{|includeConfig\s+['"][^'"]*test\.config/.test(readFileSync(file, "utf8"))) ? ["-profile", "test"] : [];
+};
+
+const preview = (dir: string, version: string, out: string): NextflowOutcome => {
+  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-preview", ...testProfile(dir), "--outdir", out]);
+  return ok ? { ok: true } : { ok: false, error: errorLine(output) };
+};
+
+/** Tasks a stub run ran, by process name (its simple name, without the workflow path). */
+const stub = (dir: string, version: string, out: string): NextflowOutcome => {
+  const trace = join(out, "trace.txt");
+  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-stub", ...testProfile(dir), "--outdir", out, "-with-trace", trace]);
+  if (!ok) return { ok: false, error: errorLine(output) };
+  const tasks: Record<string, number> = {};
+  const rows = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").slice(1).filter(Boolean) : [];
+  const header = existsSync(trace) ? readFileSync(trace, "utf8").split("\n")[0].split("\t") : [];
+  const nameColumn = header.indexOf("name");
+  for (const row of rows) {
+    const name = (row.split("\t")[nameColumn] ?? "").replace(/\s*\(.*\)$/, "").split(":").at(-1) ?? "";
+    tasks[name] = (tasks[name] ?? 0) + 1;
+  }
+  return { ok: true, tasks };
+};
+
+// ---------------------------------------------------------------- results
+
+export interface PipelineResult {
+  id: string;
+  /** Import notes, and the workflow check's errors and warnings. */
+  importNotes: number;
+  checkErrors: number;
+  checkWarnings: number;
+  /** The project's own workflows the main script reaches, and how many the export keeps. */
+  workflows: number;
+  kept: number;
+  sameFile: number;
+  sameInterface: number;
+  medianSimilarity: number;
+  /** The export imported and exported again gives the same files. */
+  secondExportIdentical: boolean;
+  secondExportDiffers?: string[];
+  nextflowVersion?: string;
+  lint?: NextflowOutcome;
+  preview?: NextflowOutcome;
+  originalPreview?: NextflowOutcome;
+  originalLint?: NextflowOutcome;
+  stub?: NextflowOutcome;
+  originalStub?: NextflowOutcome;
+  /** Stub runs: every process ran as many tasks as in the original. */
+  sameTasks?: boolean;
+  error?: string;
+  notes?: string[];
+  problems?: string[];
+  details?: WorkflowComparison[];
+}
+
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult> => {
+  const source = checkout(pipeline);
+  const entries = readTree(source);
+  const first = importProject(entries);
+  const problems = checkWorkflow(first.imported.nodes, first.imported.edges, {
+    missingNfCoreComponents: [],
+    settings: first.imported.settings,
+    docker: null,
+    nextflow: null,
+    limits: null,
+  });
+  const exported = await exportProject(pipeline.id, first.imported, first.support);
+  const comparison = compareWorkflows(texts(entries as Record<string, ProjectFileContent>), texts(exported), { original: first.main, exported: "main.nf" });
+  // The export imported again and exported again: the same files.
+  const second = importProject(exported);
+  const again = await exportProject(pipeline.id, second.imported, second.support);
+  const differs = differingFiles(exported, again);
+  const result: PipelineResult = {
+    id: pipeline.id,
+    importNotes: first.imported.warnings.length,
+    checkErrors: problems.filter((problem) => problem.level === "error").length,
+    checkWarnings: problems.filter((problem) => problem.level === "warning").length,
+    workflows: comparison.length,
+    kept: comparison.filter((workflow) => workflow.kept).length,
+    sameFile: comparison.filter((workflow) => workflow.sameFile).length,
+    sameInterface: comparison.filter((workflow) => workflow.sameTakes && workflow.sameEmits).length,
+    medianSimilarity: round(median(comparison.map((workflow) => workflow.similarity))),
+    secondExportIdentical: differs.length === 0,
+    ...(differs.length > 0 ? { secondExportDiffers: differs.slice(0, 20) } : {}),
+    notes: first.imported.warnings,
+    problems: problems.map((problem) => `${problem.level}: ${problem.message}`),
+    details: comparison,
+  };
+  const exportDir = join(outDir, pipeline.id, "export");
+  writeTree(exportDir, exported);
+  if (runNextflow) {
+    const version = laterNextflowVersion(first.imported.settings.nextflow.version, first.imported.settings.project?.nextflowVersion);
+    result.nextflowVersion = version;
+    result.lint = lint(exportDir, version);
+    result.originalLint = lint(source, version);
+    result.preview = preview(exportDir, version, join(outDir, pipeline.id, "preview-export"));
+    result.originalPreview = preview(source, version, join(outDir, pipeline.id, "preview-original"));
+    if (runStub) {
+      result.stub = stub(exportDir, version, join(outDir, pipeline.id, "stub-export"));
+      result.originalStub = stub(source, version, join(outDir, pipeline.id, "stub-original"));
+      if (result.stub.tasks && result.originalStub.tasks) {
+        result.sameTasks = JSON.stringify(Object.entries(result.stub.tasks).sort()) === JSON.stringify(Object.entries(result.originalStub.tasks).sort());
+      }
+    }
+  }
+  return result;
+};
+
+const yes = (value: boolean | undefined) => (value === undefined ? "–" : value ? "yes" : "no");
+const outcome = (value: NextflowOutcome | undefined) => (value === undefined ? "–" : value.ok ? "ok" : "fails");
+
+const table = (results: PipelineResult[]): string => {
+  const head = [
+    "| Pipeline | Notes | Check errors | Check warnings | Workflows kept | Same file | Same takes and emits | Median similarity | Second export identical | Lint (original) | Preview (original) | Stub, same tasks |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  ];
+  const rows = results.map((result) =>
+    result.error
+      ? `| ${result.id} | error: ${result.error.replace(/\|/g, "\\|").slice(0, 120)} | | | | | | | | | | |`
+      : `| ${result.id} | ${result.importNotes} | ${result.checkErrors} | ${result.checkWarnings} | ${result.kept} of ${result.workflows} | ${result.sameFile} | ${result.sameInterface} | ${result.medianSimilarity} | ${yes(result.secondExportIdentical)} | ${outcome(result.lint)} (${outcome(result.originalLint)}) | ${outcome(result.preview)} (${outcome(result.originalPreview)}) | ${result.stub ? `${outcome(result.stub)}, ${yes(result.sameTasks)}` : "–"} |`,
+  );
+  return [...head, ...rows].join("\n");
+};
+
+// ---------------------------------------------------------------- baseline
+
+/** The numbers the baseline keeps, per pipeline. */
+type BaselineEntry = Pick<
+  PipelineResult,
+  "importNotes" | "checkErrors" | "checkWarnings" | "kept" | "sameFile" | "sameInterface" | "medianSimilarity" | "secondExportIdentical"
+> & { lint?: boolean; preview?: boolean; sameTasks?: boolean; error?: boolean };
+
+const baselineOf = (result: PipelineResult): BaselineEntry => ({
+  importNotes: result.importNotes,
+  checkErrors: result.checkErrors,
+  checkWarnings: result.checkWarnings,
+  kept: result.kept,
+  sameFile: result.sameFile,
+  sameInterface: result.sameInterface,
+  medianSimilarity: result.medianSimilarity,
+  secondExportIdentical: result.secondExportIdentical,
+  ...(result.lint ? { lint: result.lint.ok } : {}),
+  ...(result.preview ? { preview: result.preview.ok } : {}),
+  ...(result.sameTasks !== undefined ? { sameTasks: result.sameTasks } : {}),
+  ...(result.error ? { error: true } : {}),
+});
+
+/** What got better than the baseline, in words: the baseline should say so (--update-baseline). */
+export const improvements = (id: string, now: BaselineEntry, before: BaselineEntry | undefined): string[] => {
+  if (!before || now.error) return [];
+  const better: string[] = [];
+  for (const key of ["kept", "sameFile", "sameInterface"] as const) if ((now[key] ?? 0) > (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
+  for (const key of ["importNotes", "checkErrors", "checkWarnings"] as const) if ((now[key] ?? 0) < (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
+  if (now.medianSimilarity > before.medianSimilarity + 0.005) better.push(`${id}: medianSimilarity ${before.medianSimilarity} → ${now.medianSimilarity}`);
+  for (const key of ["secondExportIdentical", "lint", "preview", "sameTasks"] as const) if (before[key] === false && now[key] === true) better.push(`${id}: ${key} holds now`);
+  return better;
+};
+
+/** What got worse than the baseline, in words. */
+export const regressions = (id: string, now: BaselineEntry, before: BaselineEntry | undefined): string[] => {
+  if (!before) return [];
+  const worse: string[] = [];
+  if (now.error && !before.error) worse.push(`${id}: the check fails with an error`);
+  if (now.error) return worse;
+  const fewer = ["kept", "sameFile", "sameInterface"] as const;
+  for (const key of fewer) if ((now[key] ?? 0) < (before[key] ?? 0)) worse.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
+  const more = ["importNotes", "checkErrors", "checkWarnings"] as const;
+  for (const key of more) if ((now[key] ?? 0) > (before[key] ?? 0)) worse.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
+  if (now.medianSimilarity < before.medianSimilarity - 0.005) worse.push(`${id}: medianSimilarity ${before.medianSimilarity} → ${now.medianSimilarity}`);
+  for (const key of ["secondExportIdentical", "lint", "preview", "sameTasks"] as const) {
+    if (before[key] === true && now[key] === false) worse.push(`${id}: ${key} no longer holds`);
+  }
+  return worse;
+};
+
+// ---------------------------------------------------------------- main
+
+const main = async () => {
+  mkdirSync(outDir, { recursive: true });
+  const results: PipelineResult[] = [];
+  for (const pipeline of selected) {
+    const started = Date.now();
+    process.stdout.write(`${pipeline.id} … `);
+    try {
+      results.push(await checkPipeline(pipeline));
+    } catch (error) {
+      results.push({
+        id: pipeline.id,
+        importNotes: 0,
+        checkErrors: 0,
+        checkWarnings: 0,
+        workflows: 0,
+        kept: 0,
+        sameFile: 0,
+        sameInterface: 0,
+        medianSimilarity: 0,
+        secondExportIdentical: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    process.stdout.write(`${((Date.now() - started) / 1000).toFixed(1)} s\n`);
+  }
+  writeFileSync(join(outDir, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
+  writeFileSync(join(outDir, "results.md"), `${table(results)}\n`);
+  process.stdout.write(`\n${table(results)}\n\nDetails: ${join(outDir, "results.json")}\n`);
+
+  const baseline: Record<string, BaselineEntry> = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : {};
+  if (flag("--update-baseline")) {
+    for (const result of results) {
+      const entry = baselineOf(result);
+      // Nextflow's outcomes are kept from an earlier run made with --nextflow when this one ran without.
+      const before = baseline[result.id];
+      baseline[result.id] = {
+        ...entry,
+        ...(entry.lint === undefined && before?.lint !== undefined ? { lint: before.lint } : {}),
+        ...(entry.preview === undefined && before?.preview !== undefined ? { preview: before.preview } : {}),
+        ...(entry.sameTasks === undefined && before?.sameTasks !== undefined ? { sameTasks: before.sameTasks } : {}),
+      };
+    }
+    const sorted = Object.fromEntries(PIPELINES.filter((pipeline) => baseline[pipeline.id]).map((pipeline) => [pipeline.id, baseline[pipeline.id]]));
+    writeFileSync(BASELINE, `${JSON.stringify(sorted, null, 2)}\n`);
+    process.stdout.write(`Baseline written: ${BASELINE}\n`);
+    return;
+  }
+  const compared = results.map((result) => {
+    const now = baselineOf(result);
+    const before = baseline[result.id];
+    // Compare Nextflow's outcomes only when this run had them.
+    const comparable = before && {
+      ...before,
+      ...(now.lint === undefined ? { lint: undefined } : {}),
+      ...(now.preview === undefined ? { preview: undefined } : {}),
+      ...(now.sameTasks === undefined ? { sameTasks: undefined } : {}),
+    };
+    return { worse: regressions(result.id, now, comparable), better: improvements(result.id, now, comparable) };
+  });
+  const better = compared.flatMap((entry) => entry.better);
+  if (better.length > 0) {
+    process.stdout.write(`\nBetter than the baseline (run with --update-baseline and commit baseline.json):\n${better.map((line) => `- ${line}`).join("\n")}\n`);
+  }
+  const worse = compared.flatMap((entry) => entry.worse);
+  if (worse.length > 0) {
+    process.stdout.write(`\nWorse than the baseline:\n${worse.map((line) => `- ${line}`).join("\n")}\n`);
+    process.exit(1);
+  }
+  process.stdout.write("\nNothing is worse than the baseline.\n");
+};
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});
