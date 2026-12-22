@@ -216,7 +216,8 @@ const isPlainValue = (argument: string): boolean => {
 /** `x = NAME(a).reads…`: `NAME(a)`, then `x = NAME.out.reads…`. */
 const pickedCallsApart = (main: string, isWorkflow: (name: string) => boolean): string => {
   const masked = maskSource(main);
-  const pattern = /(^|\n)([ \t]*)((?:def[ \t]+)?[A-Za-z_]\w*[ \t]*=[ \t]*)([A-Za-z_]\w*)[ \t]*\(/g;
+    // `x =\n    NAME (…)` too, as nf-core/ampliseq writes it.
+  const pattern = /(^|\n)([ \t]*)((?:def[ \t]+)?[A-Za-z_]\w*[ \t]*=(?!=)\s*)([A-Za-z_]\w*)[ \t]*\(/g;
   const edits: Array<{ start: number; end: number; text: string }> = [];
   for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
     if (!isWorkflow(match[4])) continue;
@@ -230,11 +231,50 @@ const pickedCallsApart = (main: string, isWorkflow: (name: string) => boolean): 
     edits.push({
       start,
       end: close + 1 + picked[0].length,
-      text: `${match[2]}${main.slice(masked.lastIndexOf(match[4], open), close + 1)}\n${match[2]}${match[3]}${match[4]}.out.${picked[1]}`,
+      text: `${match[2]}${main.slice(masked.lastIndexOf(match[4], open), close + 1)}\n${match[2]}${match[3].trimEnd()} ${match[4]}.out.${picked[1]}`,
     });
   }
   let result = main;
   for (const edit of edits.reverse()) result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+  return result;
+};
+
+/**
+ * `x = NAME(a)`, then `x.reads`: `NAME(a)`, then `NAME.out.reads` (when x is set there only, and read
+ * by its outputs' names only), so the call can be written out as any other.
+ */
+const resultCallsApart = (main: string, isWorkflow: (name: string) => boolean): string => {
+  let result = main;
+  for (let changed = true; changed; ) {
+    changed = false;
+    const masked = maskSource(result);
+    const pattern = /(^|\n)([ \t]*)((?:def[ \t]+)?([A-Za-z_]\w*)[ \t]*=(?!=)\s*)([A-Za-z_]\w*)[ \t]*\(/g;
+    for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+      const [variable, name] = [match[4], match[5]];
+      if (!isWorkflow(name) || variable === name) continue;
+      const open = (match.index ?? 0) + match[0].length - 1;
+      const close = closingBracket(masked, open);
+      if (close === -1) break;
+      const line = masked.slice(close + 1).match(/^[ \t;]*(?=\n|$)/);
+      if (!line || /^\n[ \t]*(?:\.|\||\?|:)/.test(masked.slice(close + 1 + line[0].length))) continue;
+      const uses = [...masked.matchAll(new RegExp(`(?<![.\\w$])${variable}(?![\\w$])`, "g"))];
+      const start = (match.index ?? 0) + match[1].length + match[2].length;
+      const reads = uses.filter((use) => (use.index ?? 0) > close);
+      // Set here only (the one before the call is this one), each read an output by name.
+      if (uses.length !== reads.length + 1) continue;
+      const byName = (use: RegExpMatchArray) => /^[ \t]*\.[ \t]*(?!out\b)[A-Za-z_]\w*(?![\w$])(?![ \t]*[({])/.test(masked.slice((use.index ?? 0) + variable.length));
+      if (reads.length === 0 || !reads.every(byName)) continue;
+      let rest = result.slice(close + 1);
+      const shift = close + 1;
+      for (const use of [...reads].reverse()) {
+        const at = (use.index ?? 0) - shift;
+        rest = `${rest.slice(0, at)}${name}.out${rest.slice(at + variable.length)}`;
+      }
+      result = `${result.slice(0, start)}${result.slice(masked.lastIndexOf(name, open), close + 1)}${rest}`;
+      changed = true;
+      break;
+    }
+  }
   return result;
 };
 
@@ -446,6 +486,7 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     // A subworkflow whose output is picked where it is called (`x = NAME(a).reads.map { … }`) is
     // called on a line of its own first, and the expression reads its output.
     main = pickedCallsApart(main, (name) => scope.get(name)?.kind === "workflow" && !trail.includes(name));
+    main = resultCallsApart(main, (name) => scope.get(name)?.kind === "workflow" && !trail.includes(name));
     const masked = maskSource(main);
     // `x = NAME(…)`, or its emits apart: `(a, b) = NAME(…)`.
     const pattern = /(^|\n)([ \t]*)(?:([A-Za-z_]\w*|\([ \t]*[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)+[ \t]*\))[ \t]*=[ \t]*)?([A-Za-z_]\w*)[ \t]*\(/g;

@@ -162,8 +162,17 @@ const isWrittenValue = (argument: string): boolean => {
   const text = argument.trim();
   if (/^(true|false|null|-?\d+(\.\d+)?)$/.test(text) || /^'(?:[^'\\]|\\.)*'$/.test(text) || /^"[^"$]*"$/.test(text)) return true;
   // A list of lists, maps and plain values only.
-  return /^\[/.test(text) && /^[\s[\]:,]*$/.test(maskSource(text).replace(/(['"])\s*\1/g, "").replace(/[A-Za-z_]\w*\s*:/g, "").replace(/\b(true|false|null|-?\d+(\.\d+)?)\b/g, ""));
+  const masked = maskSource(text);
+  if (/^\[/.test(text) && /^[\s[\]:,]*$/.test(masked.replace(/(['"])\s*\1/g, "").replace(/[A-Za-z_]\w*\s*:/g, "").replace(/\b(true|false|null|-?\d+(\.\d+)?)\b/g, ""))) return true;
+  // …or reading parameters and Nextflow's globals only (`[ [:], params.fasta ]`, as nf-core/viralrecon
+  // gives a step one file): no channel, a value Nextflow gives the step as one.
+  return (
+    /^\[[\s\S]*\]$/.test(text) &&
+    !/[{}]/.test(masked) &&
+    [...masked.replace(/[A-Za-z_]\w*\s*:/g, "").matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)].every((match) => WRITTEN_VALUE_GLOBALS.has(match[0]))
+  );
 };
+const WRITTEN_VALUE_GLOBALS = new Set(["params", "file", "files", "projectDir", "launchDir", "moduleDir", "baseDir", "workflow", "true", "false", "null"]);
 
 /** Remove the indentation the lines share. */
 const dedent = (text: string): string => {

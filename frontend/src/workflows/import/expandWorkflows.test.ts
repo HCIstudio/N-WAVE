@@ -199,6 +199,12 @@ describe("expandWorkflows", () => {
         "    ch_trimmed = TRIM(channel.of(1)).reads.map { it * 2 }",
         "    ch_counted = COUNT(ch_trimmed).counts",
         "    ch_counted.view()",
+        // As nf-core/ampliseq writes it: the call on the lines after the `=`.
+        "    ch_again =",
+        "        COUNT (",
+        "            ch_counted",
+        "        ).counts",
+        "    ch_again.view()",
         "}",
         "",
       ].join("\n"),
@@ -206,9 +212,33 @@ describe("expandWorkflows", () => {
       "count.nf": ["workflow COUNT {", "    take:", "    ch", "    main:", "    ch_n = ch.count()", "    emit:", "    counts = ch_n", "}", ""].join("\n"),
     };
     const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
-    expect(written.expanded.sort()).toEqual(["COUNT", "TRIM"]);
-    expect(written.source).not.toMatch(/\b(?:TRIM|COUNT)\(/);
+    expect(written.expanded.sort()).toEqual(["COUNT", "COUNT", "TRIM"]);
+    expect(written.source).not.toMatch(/\b(?:TRIM|COUNT)\s*\(/);
     expect(written.source).toMatch(/ch_trimmed = \S+\.map \{ it \* 2 \}/);
+  });
+
+  it("writes out a subworkflow whose result is kept whole and read by its outputs' names", () => {
+    const files = {
+      "main.nf": [
+        "include { TRIM } from './trim'",
+        "workflow {",
+        "    ch_trim =",
+        "        TRIM (",
+        "            channel.of(1)",
+        "        )",
+        "    // the reads",
+        "    ch_trim.reads.view()",
+        "    ch_trim.logs.view()",
+        "}",
+        "",
+      ].join("\n"),
+      "trim.nf": ["workflow TRIM {", "    take:", "    ch", "    main:", "    ch_out = ch.map { it + 1 }", "    emit:", "    reads = ch_out", "    logs = ch", "}", ""].join("\n"),
+    };
+    const written = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(written.expanded).toEqual(["TRIM"]);
+    expect(written.source).not.toMatch(/ch_trim\s*=\s*(?:\n|$)/);
+    expect(written.source).not.toMatch(/\bch_trim\b/);
+    expect(written.source).toMatch(/\.view\(\)[\s\S]*\.view\(\)/);
   });
 
   it("reads an output by name from a call's result kept whole", () => {
@@ -797,7 +827,9 @@ describe("channel code in if blocks, as older nf-core pipelines write it", () =>
     );
     const body = script.slice(script.indexOf("workflow {"));
     // When the fasta isn't gzipped, the second if and the view still read a channel.
-    expect(body).toMatch(/\n {4}ch_versions = channel\.empty\(\)\n[\s\S]*if \(params\.fasta/);
+    expect(body).toMatch(/\n {4}ch_versions(?:_\d+)? = channel\.empty\(\)\n[\s\S]*if \(params\.fasta/);
+    // The step in its arm, given its file as written.
+    expect(body).toMatch(/if \(params\.fasta\.endsWith\('\.gz'\)\) \{\n {8}GUNZIP\s*\(\s*\[ \[:\], params\.fasta \]\s*\)/);
     expect(body).not.toContain("channel.empty().mix(");
   });
 
