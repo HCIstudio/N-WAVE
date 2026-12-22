@@ -88,7 +88,7 @@ updates:
     open-pull-requests-limit: 1
     labels: [bioflow-update]
     ignore:
-      # bioflow-insight 2.1.1 needs numpy 1.26, which installs on Python 3.12 at most.
+      # The image stays on Python 3.12 (numpy 1.26 for bioflow-insight); a newer Python is its own update.
       - dependency-name: python
         versions: [">=3.13"]
     cooldown:

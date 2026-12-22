@@ -61,7 +61,7 @@ addresses, no paths outside the project.
 ```jsonc
 {
   "schema": "n-wave-bioflow/1",
-  "tool": { "name": "BioFlow-Insight", "version": "2.1.1", "engine": "nls" },
+  "tool": { "name": "BioFlow-Insight", "version": "3.0.1", "engine": "nls" },
   "dsl": "DSL2",
   // The error BioFlow-Insight (or Nextflow's parser) found in the code, or null.
   "error": { "code": "ewlsif", "message": "Nextflow's parser found an error in the code. It is stricter than …", "file": "main.nf" },
@@ -109,7 +109,7 @@ the structure as far as it can. DSL1 is read by BioFlow-Insight's parser.
 **Mapping to the canvas.** A step maps to a canvas node by its name, its file
 and its code; a subworkflow by its name and file.
 
-## Known gaps in 2.1.1
+## Known gaps (found in 2.1.1, the same results in 3.0.1)
 
 What `analyse.py` works around (N-WAVE keeps this list; it doesn't change their code):
 
