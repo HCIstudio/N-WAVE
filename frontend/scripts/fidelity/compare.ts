@@ -3,12 +3,12 @@
 // emits, and how much of the code in each workflow's `main:` is the same,
 // statement by statement (comments and whitespace left out).
 
-import { stripComments } from "../../src/workflows/nested/workflowGraph";
 import {
   blockBody,
   readIncludeItem,
   splitWorkflowStatements,
   topLevelItems,
+  withoutComments,
   workflowSections,
 } from "../../src/workflows/import/nextflowSource";
 
@@ -37,13 +37,13 @@ export interface WorkflowShape {
 }
 
 /** Code without comments, with runs of whitespace as one space. */
-export const normalizeCode = (code: string): string => stripComments(code).replace(/\s+/g, " ").trim();
+export const normalizeCode = (code: string): string => withoutComments(code).replace(/\s+/g, " ").trim();
 
 /** `name` of `name`, `ch_x = …` or `ch_x // comment`: the declared name of a take or emit line. */
 const declaredName = (line: string): string | null => line.match(/^\s*([A-Za-z_]\w*)/)?.[1] ?? null;
 
 const lines = (section: string): string[] =>
-  stripComments(section)
+  withoutComments(section)
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
@@ -167,11 +167,16 @@ export const reachedWorkflowNames = (files: ProjectTexts, main: string): Set<str
 };
 
 /** Two projects' files that differ: added, removed or changed paths. */
-export const differingFiles = (left: Record<string, string | Uint8Array>, right: Record<string, string | Uint8Array>): string[] => {
-  const asText = (content: string | Uint8Array | undefined) =>
-    content === undefined ? undefined : typeof content === "string" ? content : new TextDecoder().decode(content);
+export const differingFiles = (
+  left: Record<string, string | Uint8Array>,
+  right: Record<string, string | Uint8Array>,
+  /** What of a file's text is compared (all of it by default). */
+  compared: (path: string, text: string) => string = (_path, text) => text,
+): string[] => {
+  const asText = (path: string, content: string | Uint8Array | undefined) =>
+    content === undefined ? undefined : compared(path, typeof content === "string" ? content : new TextDecoder().decode(content));
   const paths = new Set([...Object.keys(left), ...Object.keys(right)]);
-  return [...paths].filter((path) => asText(left[path]) !== asText(right[path])).sort();
+  return [...paths].filter((path) => asText(path, left[path]) !== asText(path, right[path])).sort();
 };
 
 /** The median of some numbers (0 for none). */

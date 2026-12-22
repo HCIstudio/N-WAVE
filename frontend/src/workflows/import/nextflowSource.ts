@@ -21,6 +21,33 @@ export const maskSource = (text: string, { keepInterpolations = false } = {}): s
   return result;
 };
 
+/**
+ * Code without its comments (strings kept as written): what `maskSource` reads as a comment, so a
+ * `//` or `/*` inside a string or a slashy string stays.
+ */
+export const withoutComments = (text: string): string => {
+  const masked = maskSource(text);
+  let out = "";
+  let index = 0;
+  while (index < text.length) {
+    if (masked.startsWith("//", index)) {
+      const end = masked.indexOf("\n", index);
+      index = end === -1 ? text.length : end;
+      continue;
+    }
+    if (masked.startsWith("/*", index)) {
+      const end = masked.indexOf("*/", index + 2);
+      const skipped = text.slice(index, end === -1 ? text.length : end + 2);
+      out += skipped.replace(/[^\n]/g, "");
+      index = end === -1 ? text.length : end + 2;
+      continue;
+    }
+    out += text[index];
+    index += 1;
+  }
+  return out;
+};
+
 const MASK_CACHE_SIZE = 5000;
 const masked = new Map<string, string>();
 const maskedWithInterpolations = new Map<string, string>();

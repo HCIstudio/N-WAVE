@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import type { NodeData } from "../../components/nodes/BaseNode";
+import { importNextflowProject } from "../../workflows/importNextflowWorkflow";
 import { DEFAULT_EXECUTION_SETTINGS } from "./executionSettings";
 import {
   buildRunRequest,
@@ -94,6 +95,27 @@ describe("buildRunRequest", () => {
       fileContent: {},
       executionSettings: { maxCpus: 4, executionTimeout: 0 },
     });
+  });
+
+  it("runs an imported project as written: its own scripts and config, with the edits in them", async () => {
+    const main = "include { GREETING } from './subworkflows/local/greeting'\n\nworkflow {\n    GREETING ( channel.of('world') )\n}\n";
+    const greeting =
+      "workflow GREETING {\n    take:\n    names\n\n    main:\n    GREET ( names )\n\n    emit:\n    greeted = GREET.out\n}\n\nprocess GREET {\n    input:\n    val name\n    output:\n    stdout\n    script:\n    \"echo hello ${name}\"\n}\n";
+    const files = { "main.nf": main, "subworkflows/local/greeting/main.nf": greeting, "nextflow.config": "process.cpus = 1\n" };
+    const { draft, importedSource } = await importNextflowProject({ rawSource: main, files, path: "main.nf", config: files["nextflow.config"], catalog: { modules: [] } as never });
+    const body = buildRunRequest({
+      ...base,
+      nodes: draft.nodes as Node<NodeData>[],
+      edges: draft.edges as Edge[],
+      rawSource: main,
+      sourceFormat: "nextflow",
+      importedSource,
+    });
+    expect(body.asWritten).toBe(true);
+    expect(body.projectConfig).toBe(true);
+    expect(body.nextflowScript).toContain("include { GREETING } from './subworkflows/local/greeting'");
+    expect(body.nextflowScript).toContain("    GREETING ( channel.of('world') )");
+    expect(body.projectScripts).toEqual({ "subworkflows/local/greeting/main.nf": greeting });
   });
 
   it("asks to resume only for a saved workflow", () => {

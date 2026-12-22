@@ -1,5 +1,6 @@
 import api, { isDemoMode } from "../api";
 import { demoProjectFiles } from "../demo/demoProjectFiles";
+import { IMPORTED_SOURCE_PATH, type ImportedSource, isInternalProjectFile, readImportedSource } from "../project/preservedSource";
 
 // The files of an imported project that aren't nodes: a pipeline's lib/,
 // bin/ and assets/ folders, module templates, nextflow_schema.json, ….
@@ -15,11 +16,17 @@ export interface ProjectFileEntry {
 const base = (workflowId: string) => `/workflows/${encodeURIComponent(workflowId)}/project-files`;
 const filePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
-/** The workflow's project files, by path ([] when it has none). */
-export const listProjectFiles = async (workflowId: string): Promise<ProjectFileEntry[]> => {
-  if (isDemoMode) return demoProjectFiles.list(workflowId);
-  const { data } = await api.get<{ files: ProjectFileEntry[] }>(base(workflowId));
-  return data.files ?? [];
+/** The workflow's project files, by path ([] when it has none); N-WAVE's own (`.nwave/`) with `internal`. */
+export const listProjectFiles = async (workflowId: string, { internal = false } = {}): Promise<ProjectFileEntry[]> => {
+  const files = isDemoMode ? await demoProjectFiles.list(workflowId) : ((await api.get<{ files: ProjectFileEntry[] }>(base(workflowId))).data.files ?? []);
+  return internal ? files : files.filter((file) => !isInternalProjectFile(file.path));
+};
+
+/** What the workflow's import kept to write the project back as written; null when it has none. */
+export const readImportedSourceOf = async (workflowId: string): Promise<ImportedSource | null> => {
+  const listed = await listProjectFiles(workflowId, { internal: true }).catch(() => []);
+  if (!listed.some((file) => file.path === IMPORTED_SOURCE_PATH)) return null;
+  return readImportedSource(await readProjectFile(workflowId, IMPORTED_SOURCE_PATH).catch(() => undefined));
 };
 
 /**
@@ -54,7 +61,9 @@ export const saveProjectFiles = async (
 
 /** The workflow's project files with their bytes, by path. */
 export const readProjectFiles = async (workflowId: string): Promise<Record<string, Uint8Array>> => {
-  if (isDemoMode) return demoProjectFiles.read(workflowId);
+  if (isDemoMode) {
+    return Object.fromEntries(Object.entries(await demoProjectFiles.read(workflowId)).filter(([path]) => !isInternalProjectFile(path)));
+  }
   const entries = await listProjectFiles(workflowId);
   const files: Record<string, Uint8Array> = {};
   const queue = [...entries];

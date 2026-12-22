@@ -288,6 +288,7 @@ export const copySubworkflow = (
     definitions: imported.definitions,
     warnings: [...new Set(warnings)],
     channels: imported.channels,
+    groupOrigins: imported.groupOrigins,
   };
 };
 

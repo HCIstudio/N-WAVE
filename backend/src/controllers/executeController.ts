@@ -46,6 +46,9 @@ export const executeProcess = async (req: Request, res: Response): Promise<void>
     resume,
     runProfile,
     catalogComponents,
+    projectScripts,
+    asWritten,
+    projectConfig,
   } = body;
 
   console.log("Execute request received:", {
@@ -86,7 +89,7 @@ export const executeProcess = async (req: Request, res: Response): Promise<void>
   if (nextflowScript) {
     let normalizedScript: string;
     try {
-      normalizedScript = normalizeSubmittedScript(nextflowScript);
+      normalizedScript = asWritten ? nextflowScript : normalizeSubmittedScript(nextflowScript);
     } catch (error: unknown) {
       res.status(400).json({ error: getErrorMessage(error) });
       return;
@@ -109,6 +112,8 @@ export const executeProcess = async (req: Request, res: Response): Promise<void>
         resume,
         runProfile,
         catalogComponents,
+        projectScripts,
+        projectConfig,
       },
       res
     );

@@ -57,6 +57,9 @@ export interface ExpandedWorkflows {
   callPaths: Map<string, string[]>;
   /** What each group emits, as its workflow names it: the export names its emits so again. */
   groupEmits: Map<string, Array<{ name: string; expression: string }>>;
+  /** Where each group's workflow is written: its file (from the project root) and its name there. */
+  /** Each group's workflow as written: its file, its name there, and the name it is called by. */
+  groupOrigins: Map<string, { file: string; name: string; call?: string }>;
 }
 
 const MAX_DEPTH = 12;
@@ -240,8 +243,17 @@ const readsOnlyGlobals = (code: string): boolean => {
 };
 
 export const expandWorkflows = (original: string, { files: projectFiles = {}, path = "main.nf", keepsWhole }: ExpandOptions = {}): ExpandedWorkflows => {
-  const none: ExpandedWorkflows = { source: original, groups: new Map(), groupParents: new Map(), expanded: [], callPaths: new Map(), groupEmits: new Map() };
+  const none: ExpandedWorkflows = {
+    source: original,
+    groups: new Map(),
+    groupParents: new Map(),
+    expanded: [],
+    callPaths: new Map(),
+    groupEmits: new Map(),
+    groupOrigins: new Map(),
+  };
   const groupEmits = new Map<string, Array<{ name: string; expression: string }>>();
+  const groupOrigins = new Map<string, { file: string; name: string; call?: string }>();
   // `STEP\n.out\n.bam` read as `STEP.out.bam`, here and in the project's files.
   const source = joinOutputReferences(original);
   const joined = new Map<string, string>();
@@ -578,6 +590,7 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     const code = [...preamble, body.replace(/^\s*\n/, "").replace(/\s+$/, "")].join("\n");
     expanded.push(name);
     if (!groupEmits.has(group)) groupEmits.set(group, emits);
+    if (!groupOrigins.has(group)) groupOrigins.set(group, { file: resolved.file ?? scriptPath, name: resolved.item.name, call: name });
     // Each subworkflow a group: its steps, and those of the ones it calls in theirs.
     for (const called of calledNames(body)) if (stepsCalled.has(called) && !groups.has(called)) groups.set(called, group);
     for (const variable of assignedNames(code)) if (!groups.has(variable) && !passed.has(variable)) groups.set(variable, group);
@@ -634,5 +647,5 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     for (let parent = parentOf.get(group); parent && !parents.includes(parent); parent = parentOf.get(parent)) parents.unshift(parent);
     groupParents.set(group, parents);
   }
-  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, groupParents, expanded, callPaths, groupEmits };
+  return { source: rebuilt.replace(/\n{3,}/g, "\n\n"), groups, groupParents, expanded, callPaths, groupEmits, groupOrigins };
 };

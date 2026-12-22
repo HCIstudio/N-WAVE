@@ -93,6 +93,11 @@ export interface ImportedCanvas {
    * connection: the arm it holds in, the name it had).
    */
   channels: Record<string, Array<{ nodeId: string; port: string; data?: Record<string, unknown> }>>;
+  /**
+   * Where each group's workflow is written: its file (from the project root) and its name there,
+   * so an export writes it back there as written.
+   */
+  groupOrigins: Record<string, { file: string; name: string; call?: string }>;
 }
 
 interface Source {
@@ -772,6 +777,8 @@ export interface ImportOptions {
   inputs?: Record<string, FileContent>;
   /** Each subworkflow's steps in a group (default). Off: the steps without groups, as one flat workflow. */
   groupSubworkflows?: boolean;
+  /** Runs and the export use the project's config as written (project/preservedSource.ts): nothing of it is left out. */
+  configAsWritten?: boolean;
 }
 
 /** The mark expandWorkflows puts above a subworkflow's own if blocks. */
@@ -2483,7 +2490,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       `${names.length === 1 ? "The nf-core step" : `${names.length} nf-core steps`} ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""} ${names.length === 1 ? "runs" : "run"} N-WAVE's catalog version, not the project's own: the project's copy takes other inputs or lacks an output the workflow reads. The others run the project's own copies, the versions it pins.`,
     );
   }
-  if (settingsLeft.count > 0) {
+  if (settingsLeft.count > 0 && !options.configAsWritten) {
     warnings.push(
       `${settingsLeft.count === 1 ? "A step setting" : `${settingsLeft.count} step settings`} of the project's config (ext.args, resources, …) ${settingsLeft.count === 1 ? "is an expression" : "are expressions"} N-WAVE doesn't take into the nodes: runs and the export leave ${settingsLeft.count === 1 ? "it" : "them"} out. The Project panel shows the config as imported.`,
     );
@@ -2498,7 +2505,15 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       data: { ...(source.when ? { when: source.when } : {}), via: source.via ?? name },
     }));
   }
-  return { name: headerName, nodes, edges, definitions, warnings: [...new Set(warnings)], channels };
+  // Groups N-WAVE wrote: in the script, or in a file of the project.
+  const groupOrigins: ImportedCanvas["groupOrigins"] = Object.fromEntries(written.groupOrigins);
+  for (const group of new Set(inlined.groups.values())) {
+    if (groupOrigins[group]) continue;
+    const defines = (text: string) => topLevelItems(text).some((item) => item.kind === "workflow" && item.name === group);
+    const file = defines(original) ? scriptPath : Object.keys(files).find((path) => path.endsWith(".nf") && defines(files[path]));
+    if (file) groupOrigins[group] = { file, name: group };
+  }
+  return { name: headerName, nodes, edges, definitions, warnings: [...new Set(warnings)], channels, groupOrigins };
 
   function keyOf(node: Node<NodeData>): string {
     return keys.get(node.id) ?? node.id;

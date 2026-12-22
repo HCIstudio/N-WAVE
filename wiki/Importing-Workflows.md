@@ -220,9 +220,12 @@ groups: the layout line marks their steps with their group and its color
 (`FASTQC 380,80 "FastQC" @READ_QC#2`), and their steps import as nodes of their own, in the
 group's color.
 
-For scripts written by hand, the first export writes them in N-WAVE's layout (steps called by
-name, outputs read as `STEP.out.x`, code N-WAVE has no node for in its place); from then on
-the code stays the same. A project made of several files can be exported as one script; its
+Imported code with an entry `workflow { }` (a script, a folder, a zip or GitHub) is run and
+exported as a project
+[as written](https://github.com/HCIstudio/N-WAVE/wiki/Exporting-Projects#an-imported-project-as-written),
+with the edits made on the canvas in its own code. **Download script** writes it in N-WAVE's
+layout (steps called by name, outputs read as `STEP.out.x`, code N-WAVE has no node for in its
+place); from then on that code stays the same. A project made of several files can be exported as one script; its
 helper functions then move to the top of that script.
 
 ## Demo 4: nf-core/rnaseq imported from GitHub

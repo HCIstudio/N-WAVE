@@ -53,11 +53,18 @@ export const preparePipelineRun = (
  */
 export const buildScriptRunFiles = (
   nextflowScript: string,
-  options: { useDocker: boolean; resourceConfig: string; profile?: RunProfile }
+  options: {
+    useDocker: boolean;
+    resourceConfig: string;
+    profile?: RunProfile;
+    /** The project's other scripts (an imported project's own): the components they include are needed too. */
+    otherScripts?: string[];
+  }
 ) => {
   const assets = extractNwaveNextflowAssets(nextflowScript);
-  const modules = getReferencedNfCoreModules(assets.script);
-  const subworkflows = getReferencedNfCoreSubworkflows(assets.script);
+  const scanned = [assets.script, ...(options.otherScripts ?? [])].join("\n");
+  const modules = getReferencedNfCoreModules(scanned);
+  const subworkflows = getReferencedNfCoreSubworkflows(scanned);
   const hasNfCoreModules = modules.length > 0 || subworkflows.length > 0;
   // A run profile chooses the containers; it goes last, so it wins.
   const useProcessDocker = options.profile
@@ -72,6 +79,7 @@ export const buildScriptRunFiles = (
     .join("\n\n")}\n`;
   return {
     script: assets.script,
+    scanned,
     config,
     modules,
     subworkflows,
@@ -88,7 +96,7 @@ export const prepareScriptRun = async (
   dirs: RunDirectories,
   scriptPath: string,
   nextflowScript: string,
-  options: { useDocker: boolean; resourceConfig: string; profile?: RunProfile },
+  options: { useDocker: boolean; resourceConfig: string; profile?: RunProfile; otherScripts?: string[] },
   install: InstallOptions = {}
 ): Promise<PreparedRun> => {
   const run = buildScriptRunFiles(nextflowScript, options);
@@ -98,6 +106,6 @@ export const prepareScriptRun = async (
 
   await ensureModulesInstalled(run.modules, install);
   await ensureSubworkflowsInstalled(run.subworkflows, install);
-  materializeNfCoreModules(run.script, [dirs.main, dirs.workflow]);
+  materializeNfCoreModules(run.scanned, [dirs.main, dirs.workflow]);
   return run.prepared;
 };

@@ -1,0 +1,723 @@
+// Writing an imported project back as written (#403–#405). An import keeps the
+// project's own Nextflow files and the canvas as it was imported. A run or an
+// export generates the script for the canvas as imported and for the canvas as
+// it is now, with the same generator: a workflow whose code is the same in both
+// was not edited, and is written as the project wrote it, in its own file. Only
+// the workflows that were edited are written from the canvas, in place of the
+// original ones, in the files they came from.
+//
+// A workflow written from the canvas has the interface the canvas gives it. A
+// workflow kept as written that it calls, or that calls it, needs the same
+// takes and emits; where they differ, that one is written from the canvas too.
+
+import type { Edge, Node } from "@xyflow/react";
+import type { NodeData } from "../components/nodes/BaseNode";
+import { GENERATED_HEADER } from "../generators/core/generateNextflowScript";
+import { LAYOUT_PREFIX } from "../generators/core/layoutComment";
+import {
+  blockBody,
+  maskSource,
+  readIncludeItem,
+  splitWorkflowStatements,
+  type TopLevelItem,
+  topLevelItems,
+  withoutComments,
+  workflowSections,
+} from "../workflows/import/nextflowSource";
+import { directoryOf, normalizePath, relativePath } from "../workflows/import/projectPaths";
+import { patchWorkflow } from "./patchWorkflow";
+import { statementsOf } from "./projectConfig";
+
+/** Where an import keeps what it needs to write the project back (a project file, not shown). */
+export const IMPORTED_SOURCE_PATH = ".nwave/imported-source.json";
+
+/** Project files N-WAVE keeps for itself: not shown, not in runs, not exported. */
+export const isInternalProjectFile = (path: string): boolean => path.startsWith(".nwave/");
+
+export interface ImportedSource {
+  version: 1;
+  /** The main script's path among the files. */
+  main: string;
+  /** The project's own Nextflow and config files, as written (.nf, .config), by path. */
+  files: Record<string, string>;
+  /** Each group's workflow: the file it is written in and its name there. */
+  groups: Record<string, { file: string; name: string; call?: string }>;
+  /** The canvas as imported. */
+  canvas: { nodes: Node<NodeData>[]; edges: Edge[] };
+}
+
+export interface PreservedProject {
+  /** The main script's path. */
+  main: string;
+  /**
+   * The main script, with N-WAVE's config block (as the generated script has it) and the
+   * canvas's layout and notes after it.
+   */
+  script: string;
+  /** The project's other own Nextflow files: as written, or with edited workflows in place. */
+  files: Record<string, string>;
+  /** The workflows written from the canvas ("" for the entry workflow); none when nothing was edited. */
+  rewritten: string[];
+  /** The workflows the edit was made in as written (only what changed in them differs). */
+  patched: string[];
+  /** Why each rewritten workflow couldn't be kept as written. */
+  why: Record<string, string>;
+  /** The config N-WAVE's script holds for the canvas as imported and as it is now. */
+  config: { imported: string; current: string };
+}
+
+/** Whether a project can be run and exported as written: its main script at the top, with an entry workflow. */
+export const canKeepAsWritten = (main: string, text: string): boolean =>
+  !main.includes("/") && topLevelItems(text).some((item) => item.kind === "workflow" && !item.name);
+
+/** Generates the script for a canvas (the workflow's name, outdir and naming as for the run or export). */
+export type GenerateScript = (nodes: Node<NodeData>[], edges: Edge[]) => string;
+
+// ---------------------------------------------------------------- reading code
+
+const CONFIG_BLOCK = /\/\*\s*N-WAVE_NEXTFLOW_CONFIG\s*([\s\S]*?)\*\//g;
+const NOTE_BLOCK = /\/\* Note: [\s\S]*?\*\//g;
+
+/** A generated script apart: its code, its config block's text, and its layout line and notes. */
+const splitGenerated = (script: string): { code: string; config: string; tail: string[] } => {
+  const config: string[] = [];
+  let code = script.replace(CONFIG_BLOCK, (_match, block: string) => {
+    config.push(block.replace(/\*\\\//g, "*/").trim());
+    return "";
+  });
+  const tail: string[] = [];
+  code = code.replace(NOTE_BLOCK, (note) => {
+    tail.push(note);
+    return "";
+  });
+  code = code
+    .split("\n")
+    .filter((line) => {
+      if (line.startsWith(LAYOUT_PREFIX)) {
+        tail.push(line);
+        return false;
+      }
+      return line !== GENERATED_HEADER;
+    })
+    .join("\n");
+  // The first line names the workflow.
+  code = code.replace(/^\s*\/\/[^\n]*\n/, "");
+  return { code, config: config.filter(Boolean).join("\n\n"), tail };
+};
+
+/** A script without N-WAVE's config block, layout line and notes. */
+export const withoutNwaveParts = (text: string): string =>
+  text
+    .replace(CONFIG_BLOCK, "")
+    .replace(NOTE_BLOCK, "")
+    .split("\n")
+    .filter((line) => !line.startsWith(LAYOUT_PREFIX))
+    .join("\n")
+    .replace(/^\s*\n/, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\s+$/, "");
+
+/** Code without comments, runs of whitespace as one space: what two versions are compared by. */
+const normalized = (code: string): string => withoutComments(code).replace(/\s+/g, " ").trim();
+
+/** Names code calls: `FOO(…)`, `ch | FOO`, `FOO.out` (not after a dot, not in strings). */
+const calledNames = (code: string): Set<string> => {
+  const masked = maskSource(code);
+  const names = new Set<string>();
+  for (const match of masked.matchAll(/(?<![.\w$])([A-Za-z_]\w*)\s*(?:\(|\.\s*out\b)|\|\s*([A-Za-z_]\w*)/g)) names.add(match[1] ?? match[2]);
+  return names;
+};
+
+interface Interface {
+  takes: string[];
+  emits: string[];
+}
+
+/** A workflow's takes (in order) and emits (by name). */
+const interfaceOf = (item: TopLevelItem): Interface => {
+  const sections = workflowSections(blockBody(item.text));
+  const takes = withoutComments(sections.take)
+    .split("\n")
+    .map((line) => line.trim().match(/^([A-Za-z_]\w*)/)?.[1])
+    .filter((name): name is string => Boolean(name));
+  const emits = splitWorkflowStatements(sections.emit)
+    .map((statement) => withoutComments(statement.text).trim().match(/^([A-Za-z_]\w*)/)?.[1])
+    .filter((name): name is string => Boolean(name));
+  return { takes, emits };
+};
+
+const sameInterface = (left: Interface, right: Interface): boolean =>
+  left.takes.join(",") === right.takes.join(",") && [...left.emits].sort().join(",") === [...right.emits].sort().join(",");
+
+/** A workflow's text with another name: `workflow NAME {`. */
+const renamedWorkflow = (text: string, name: string): string =>
+  text.replace(/^workflow(?:\s+[A-Za-z_]\w*)?(\s*\{)/, name ? `workflow ${name}$1` : "workflow$1");
+
+const stem = (path: string): string => path.replace(/\.nf$/, "");
+
+/** An include of `name` (as `alias`) from `target` (a project file, or a path as written) in `file`. */
+const includeLine = (file: string, name: string, alias: string, target: { file: string } | { path: string }): string => {
+  const from = "file" in target ? relativePath(directoryOf(file), stem(target.file)) : target.path;
+  return `include { ${name === alias ? name : `${name} as ${alias}`} } from '${from}'`;
+};
+
+/** A file's text with `lines` added after its last include (or at its top, after the comments). */
+const withIncludes = (text: string, lines: string[]): string => {
+  if (lines.length === 0) return text;
+  const items = topLevelItems(text);
+  const last = items.filter((item) => item.kind === "include").at(-1);
+  const at = last ? last.end : (items[0]?.start ?? 0);
+  const before = text.slice(0, at);
+  const after = text.slice(at);
+  return last ? `${before}\n${lines.join("\n")}${after}` : `${before}${lines.join("\n")}\n\n${after}`;
+};
+
+/** A file's text with one item's code replaced (its comments before it stay). */
+const replaceItem = (text: string, item: TopLevelItem, code: string): string => {
+  const at = text.indexOf(item.text, item.start);
+  return at === -1 ? text : text.slice(0, at) + code + text.slice(at + item.text.length);
+};
+
+/** The names a file defines (processes, workflows, functions) and those its includes bring in. */
+const namesIn = (text: string): Set<string> => {
+  const names = new Set<string>();
+  for (const item of topLevelItems(text)) {
+    if (item.kind === "include") for (const include of readIncludeItem(item.text)) names.add(include.alias);
+    else if ((item.kind === "process" || item.kind === "workflow" || item.kind === "function") && item.name) names.add(item.name);
+  }
+  return names;
+};
+
+const lowerSnake = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "step";
+
+/** The arguments of the first call `name(...)` from `from` on, with where the call's brackets are. */
+const callAt = (code: string, masked: string, from: number): { open: number; close: number; args: string[] } | null => {
+  const open = masked.indexOf("(", from);
+  if (open === -1) return null;
+  const args: string[] = [];
+  let depth = 0;
+  let start = open + 1;
+  for (let index = open; index < masked.length; index += 1) {
+    const char = masked[index];
+    if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char)) {
+      depth -= 1;
+      if (depth === 0) {
+        if (code.slice(start, index).trim() !== "" || args.length > 0) args.push(code.slice(start, index).trim());
+        return { open, close: index, args };
+      }
+    } else if (char === "," && depth === 1) {
+      args.push(code.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  return null;
+};
+
+/**
+ * The generated code with each workflow's takes and emits as they were before the edit, where the
+ * edit only reordered or dropped some: N-WAVE writes takes in the order the steps first use them and
+ * only what is still connected, while the code as written keeps its own. A dropped take is passed
+ * what it was passed before (or nothing, `channel.empty()`, when that is gone too); a dropped emit
+ * emits nothing.
+ */
+const takesInOrder = (code: string, beforeCode: string, itemsBefore: TopLevelItem[]): { code: string; droppedEmits: Map<string, string[]> } => {
+  let result = code;
+  const droppedEmits = new Map<string, string[]>();
+  const calls = (text: string, name: string, count: number) => {
+    const masked = maskSource(text);
+    const found: Array<{ open: number; close: number; args: string[] }> = [];
+    for (const match of masked.matchAll(new RegExp(`(?<![\\w.])${name}\\s*\\(`, "g"))) {
+      const call = callAt(text, masked, match.index ?? 0);
+      if (call && call.args.length === count) found.push(call);
+    }
+    return found;
+  };
+  for (const was of itemsBefore) {
+    if (was.kind !== "workflow" || !was.name) continue;
+    const is = topLevelItems(result).find((item) => item.kind === "workflow" && item.name === was.name);
+    if (!is) continue;
+    const before = interfaceOf(was);
+    const now = interfaceOf(is);
+    if (before.takes.join(",") === now.takes.join(",") && now.emits.every((emit) => before.emits.includes(emit)) && now.emits.length === before.emits.length) continue;
+    if (new Set(before.takes).size !== before.takes.length || !now.takes.every((take) => before.takes.includes(take)) || !now.emits.every((emit) => before.emits.includes(emit))) continue;
+    // The take section, and the emits dropped.
+    const takeLines = new RegExp(`(\\n[ \\t]*take:[ \\t]*\\n)((?:[ \\t]*\\w+[ \\t]*\\n){${now.takes.length}})`);
+    const takes = before.takes.map((take) => `    ${take}`).join("\n");
+    let text = is.text;
+    if (before.takes.join(",") !== now.takes.join(",")) {
+      text = now.takes.length === 0 ? text.replace(/(\{[ \t]*\n)/, `$1    take:\n${takes}\n\n`) : text.replace(takeLines, (_match, head: string) => `${head}${takes}\n`);
+      if (text === is.text) continue;
+    }
+    const dropped = before.emits.filter((emit) => !now.emits.includes(emit));
+    if (dropped.length > 0) {
+      droppedEmits.set(was.name, dropped);
+      const lines = dropped.map((emit) => `    ${emit} = channel.empty()`).join("\n");
+      text = /\n[ \t]*emit:[ \t]*\n/.test(maskSource(text)) ? text.replace(/\n\}\s*$/, `\n${lines}\n}`) : text.replace(/\n\}\s*$/, `\n\n    emit:\n${lines}\n}`);
+    }
+    result = result.replace(is.text, text);
+    if (before.takes.join(",") === now.takes.join(",")) continue;
+    // Its calls: each passes what it passed before.
+    const earlier = calls(beforeCode, was.name, before.takes.length);
+    const stillThere = new Set(maskSource(withoutComments(result)).match(/[A-Za-z_]\w*/g) ?? []);
+    const stillCalled = new Set([...maskSource(withoutComments(result)).matchAll(/(?<![\w.])([A-Z][A-Z0-9_]*)\s*\(/g)].map((match) => match[1]));
+    const passable = (arg: string) =>
+      (maskSource(arg).match(/(?<![\w.])[A-Za-z_]\w*/g) ?? []).every((name) => stillThere.has(name)) &&
+      [...maskSource(arg).matchAll(/(?<![\w.])([A-Z][A-Z0-9_]*)\s*\.\s*out\b/g)].every((match) => stillCalled.has(match[1]));
+    const found = calls(result, was.name, now.takes.length);
+    if (found.length !== earlier.length) continue;
+    for (let index = found.length - 1; index >= 0; index -= 1) {
+      const call = found[index];
+      const args = before.takes.map((take, position) => {
+        const at = now.takes.indexOf(take);
+        if (at !== -1) return call.args[at];
+        const arg = earlier[index].args[position];
+        return passable(arg) ? arg : "channel.empty()";
+      });
+      result = `${result.slice(0, call.open + 1)}${args.join(", ")}${result.slice(call.close)}`;
+    }
+  }
+  return { code: result, droppedEmits };
+};
+
+// ---------------------------------------------------------------- writing back
+
+/**
+ * The project as written, with what was edited on the canvas written from it; null when the
+ * imported source can't be used (its main script is in a folder, or it has no entry workflow).
+ */
+export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[], edges: Edge[], generate: GenerateScript): PreservedProject | null => {
+  const main = imported.main;
+  const mainText = imported.files[main];
+  if (mainText === undefined || !canKeepAsWritten(main, mainText)) return null;
+
+  const before = splitGenerated(generate(imported.canvas.nodes, imported.canvas.edges));
+  const now = splitGenerated(generate(nodes, edges));
+  const config = { imported: before.config, current: now.config };
+  // The script as written without what N-WAVE writes into it (when it came from an N-WAVE export):
+  // its config block, layout line and notes are the canvas's now.
+  // After the code, so a `#!` line stays first.
+  const nwaveParts = [now.config ? `/* N-WAVE_NEXTFLOW_CONFIG\n${now.config.replace(/\*\//g, "*\\/")}\n*/` : "", ...now.tail].filter(Boolean);
+  const scriptFrom = (text: string) => `${withoutNwaveParts(text)}\n${nwaveParts.length > 0 ? `\n${nwaveParts.join("\n\n")}\n` : ""}`;
+  const ownFiles = Object.fromEntries(Object.entries(imported.files).filter(([path]) => path.endsWith(".nf")));
+  const others = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([path]) => path !== main));
+
+  // Nothing edited: the project as it was.
+  if (normalized(before.code) === normalized(now.code)) {
+    return { main, script: scriptFrom(mainText), files: others(ownFiles), rewritten: [], patched: [], why: {}, config };
+  }
+
+  const itemsBefore = topLevelItems(before.code);
+  const { code: nowCode, droppedEmits } = takesInOrder(now.code, before.code, itemsBefore);
+  const itemsNow = topLevelItems(nowCode);
+  const workflowsBefore = new Map(itemsBefore.filter((item) => item.kind === "workflow").map((item) => [item.name, item]));
+  const workflowsNow = new Map(itemsNow.filter((item) => item.kind === "workflow").map((item) => [item.name, item]));
+
+  // A group renamed on the canvas: its workflow as written, included by the new name.
+  const renamedFrom = new Map<string, string>();
+  for (const [name, item] of workflowsNow) {
+    if (workflowsBefore.has(name)) continue;
+    for (const [old, was] of workflowsBefore) {
+      if (workflowsNow.has(old) || [...renamedFrom.values()].includes(old)) continue;
+      // N-WAVE may name a group's channels after it too (`ch_bam_align_umi`).
+      const byName = normalized(renamedWorkflow(was.text, name));
+      const throughout = normalized(was.text).split(old).join(name).split(lowerSnake(old)).join(lowerSnake(name));
+      if (byName !== normalized(item.text) && throughout !== normalized(item.text)) continue;
+      renamedFrom.set(name, old);
+      workflowsBefore.set(name, item);
+      break;
+    }
+  }
+
+  /** Where a generated workflow was written in the project ("" is the entry workflow, in the main script). */
+  const originOf = (generated: string): { file: string; name: string; call?: string } | undefined => {
+    const name = renamedFrom.get(generated) ?? generated;
+    return name === "" ? { file: main, name: "" } : (imported.groups[name] ?? imported.groups[name.replace(/(?:_WF)+$/, "")]);
+  };
+  const originalItem = (origin: { file: string; name: string } | undefined): TopLevelItem | undefined => {
+    const text = origin ? ownFiles[origin.file] : undefined;
+    return text === undefined ? undefined : topLevelItems(text).find((item) => item.kind === "workflow" && item.name === origin?.name);
+  };
+  const originKey = (name: string) => {
+    const origin = originOf(name);
+    return origin ? `${origin.file}#${origin.name}` : null;
+  };
+  /** Groups that share their workflow with another (a subworkflow called twice). */
+  const shared = (name: string): boolean => {
+    const key = originKey(name);
+    return key !== null && [...workflowsNow.keys()].some((other) => other !== name && originKey(other) === key);
+  };
+
+  const callees = new Map([...workflowsNow].map(([name, item]) => [name, [...calledNames(blockBody(item.text))].filter((called) => workflowsNow.has(called) && called !== name)]));
+  const callers = new Map<string, string[]>();
+  for (const [name, called] of callees) for (const callee of called) callers.set(callee, [...(callers.get(callee) ?? []), name]);
+
+  const unchanged = (name: string): boolean => {
+    const was = workflowsBefore.get(name);
+    const is = workflowsNow.get(name);
+    // A workflow the project has from elsewhere (an nf-core subworkflow): its include stays as written.
+    const origin = originOf(name);
+    const fromElsewhere = !origin || ownFiles[origin.file] === undefined;
+    return Boolean(was && is && (fromElsewhere || originalItem(origin)) && normalized(was.text) === normalized(is.text));
+  };
+  /** Whether the workflow, written from the canvas, fits where the code as written calls it, and the other way round. */
+  const fits = (name: string): boolean => {
+    const original = originalItem(originOf(name));
+    const is = workflowsNow.get(name);
+    if (!original || !is || shared(name)) return false;
+    // The code as written calls it by the name it was called (the group's name).
+    if (name !== "" && imported.groups[name] === undefined) return false;
+    return sameInterface(interfaceOf(original), interfaceOf(is));
+  };
+
+  /**
+   * Edited workflows written as a change of the code as written (patchWorkflow.ts): where the edit
+   * leaves the workflow's takes and emits as they were, the original keeps them and its callers.
+   */
+  const patched = new Map<string, string>();
+  const why: Record<string, string> = {};
+  for (const [name, is] of workflowsNow) {
+    const was = workflowsBefore.get(name);
+    const original = originalItem(originOf(name));
+    if (unchanged(name)) continue;
+    if (!was || !original || (name !== "" && originOf(name) === undefined)) {
+      why[name] = "new on the canvas";
+      continue;
+    }
+    const before = interfaceOf(was);
+    const after = interfaceOf(is);
+    if (before.takes.join(",") !== after.takes.join(",") || !sameInterface(before, after)) {
+      why[name] = "its takes or emits changed";
+      continue;
+    }
+    const code = patchWorkflow(original.text, was.text, is.text, droppedEmits);
+    if (code !== null) patched.set(name, code);
+    else why[name] = "the edit couldn't be placed in its code as written";
+  }
+
+  // A shared workflow edited in one of its calls: the edited copy goes into a file of its own, and
+  // the include of that call points there. Not where the caller's file calls another copy by the same name.
+  const copies = new Map<string, { file: string; call: string; caller: string }>();
+  for (const name of [...patched.keys()]) {
+    if (!shared(name)) continue;
+    const origin = originOf(name);
+    const caller = callers.get(name)?.[0];
+    const callerOrigin = caller === undefined ? undefined : originOf(caller);
+    const call = origin?.call;
+    const clash = [...workflowsNow.keys()].some((other) => other !== name && originKey(other) === originKey(name) && originOf(callers.get(other)?.[0] ?? "\0")?.file === callerOrigin?.file);
+    if (!origin || !call || !callerOrigin || clash || (callers.get(name)?.length ?? 0) !== 1) {
+      patched.delete(name);
+      why[name] = "it is shared, and its copy can't be included apart";
+      continue;
+    }
+    copies.set(name, { file: `subworkflows/local/${lowerSnake(name)}/main.nf`, call, caller: caller as string });
+  }
+
+  const kept = new Set([...workflowsNow.keys()].filter((name) => unchanged(name) || patched.has(name)));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const name of [...kept]) {
+      const misfit = (callees.get(name) ?? []).some((callee) => !kept.has(callee) && !fits(callee)) || (callers.get(name) ?? []).some((caller) => !kept.has(caller) && !fits(name));
+      if (misfit) {
+        kept.delete(name);
+        why[name] ??= "a workflow it calls, or one that calls it, was rewritten";
+        changed = true;
+      }
+    }
+  }
+
+  const files = { ...ownFiles };
+  const rewritten = [...workflowsNow.keys()].filter((name) => !kept.has(name));
+  const changed = [...patched.keys()].filter((name) => kept.has(name));
+  /** Where each generated workflow is defined now, and by what name. */
+  const placed = new Map<string, { file: string; name: string }>();
+  for (const name of kept) {
+    const copy = copies.get(name);
+    const origin = originOf(name);
+    if (copy) placed.set(name, { file: copy.file, name: copy.call });
+    else if (origin) placed.set(name, origin);
+  }
+  for (const name of rewritten) {
+    const origin = originOf(name);
+    const inPlace = origin && originalItem(origin) && !shared(name);
+    placed.set(name, inPlace ? origin : { file: `subworkflows/local/${lowerSnake(name)}/main.nf`, name });
+  }
+
+  // Processes and functions of the generated script: where they are in the project.
+  const definitionsNow = new Map(itemsNow.filter((item) => (item.kind === "process" || item.kind === "function") && item.name).map((item) => [item.name, item]));
+  const definitionsBefore = new Map(itemsBefore.filter((item) => (item.kind === "process" || item.kind === "function") && item.name).map((item) => [item.name, item]));
+  const includesNow = new Map<string, { name: string; path: string }>();
+  for (const item of itemsNow) if (item.kind === "include") for (const include of readIncludeItem(item.text)) includesNow.set(include.alias, include);
+  const definedIn = new Map<string, { file: string; name: string; item: TopLevelItem }>();
+  for (const [path, text] of Object.entries(files)) {
+    for (const item of topLevelItems(text)) {
+      if ((item.kind === "process" || item.kind === "function") && item.name && !definedIn.has(item.name)) definedIn.set(item.name, { file: path, name: item.name, item });
+    }
+  }
+  const changedDefinition = (name: string): boolean => {
+    const was = definitionsBefore.get(name);
+    const is = definitionsNow.get(name);
+    return Boolean(is && (!was || normalized(was.text) !== normalized(is.text)));
+  };
+  /** A definition the project has under another name (a process called twice: `FASTQC_2`). */
+  const copyOf = (name: string): { file: string; name: string } | null => {
+    const item = definitionsNow.get(name);
+    if (!item) return null;
+    for (const at of definedIn.values()) {
+      const renamed = item.text.replace(new RegExp(`^(process|def\\s+(?:[A-Za-z_][\\w<>,]*\\s+)?)${name}\\b`), `$1${at.name}`);
+      if (at.name !== name && normalized(renamed) === normalized(at.item.text)) return { file: at.file, name: at.name };
+    }
+    return null;
+  };
+  // An edited process or function goes in place of the original; a new one into a file of its own
+  // (a process) or the main script (a function).
+  const added = new Map<string, string>();
+  for (const [name, item] of definitionsNow) {
+    if (!changedDefinition(name)) continue;
+    const at = definedIn.get(name);
+    if (at) {
+      if (definitionsBefore.has(name)) files[at.file] = replaceItem(files[at.file], at.item, item.text);
+      continue;
+    }
+    if (copyOf(name)) continue;
+    if (item.kind === "process") {
+      const file = `modules/local/${lowerSnake(name)}/main.nf`;
+      files[file] = `${item.text}\n`;
+      added.set(name, file);
+    } else {
+      files[main] = withDefinition(files[main], item.text);
+      added.set(name, main);
+    }
+  }
+  /** Where a name the code calls is defined: a file of the project, or an include as the script has it. */
+  const locate = (called: string): { name: string; target: { file: string } | { path: string } } | null => {
+    const workflow = placed.get(called);
+    if (workflow) return { name: workflow.name || called, target: { file: workflow.file } };
+    const own = definedIn.get(called);
+    if (own) return { name: own.name, target: { file: own.file } };
+    const fresh = added.get(called);
+    if (fresh) return { name: called, target: { file: fresh } };
+    const copy = copyOf(called);
+    if (copy) return { name: copy.name, target: { file: copy.file } };
+    const include = includesNow.get(called);
+    if (include) return { name: include.name, target: include.path.startsWith(".") ? { file: normalizePath(include.path) } : { path: include.path } };
+    return null;
+  };
+  const resolveTarget = (target: { file: string } | { path: string }): { file: string } | { path: string } => {
+    if (!("file" in target)) return target;
+    const base = target.file;
+    const file = [base, `${base}.nf`, `${base}/main.nf`].find((candidate) => candidate in files || [...placed.values()].some((at) => at.file === candidate));
+    return { file: file ?? base };
+  };
+
+  // The edited workflows, in place.
+  const needs = new Map<string, Set<string>>();
+  for (const name of changed) {
+    const at = placed.get(name);
+    if (!at) continue;
+    const copy = copies.get(name);
+    const origin = originOf(name);
+    if (copy && origin) {
+      const code = renamedWorkflow(patched.get(name) as string, copy.call);
+      files[copy.file] = `${withIncludes(code, includesOf(ownFiles[origin.file], origin.file, copy.file))}\n`;
+      const callerAt = placed.get(copy.caller);
+      if (callerAt && callerAt.file in files) files[callerAt.file] = redirectedInclude(files[callerAt.file], callerAt.file, copy.call, copy.file);
+      continue;
+    }
+    const item = topLevelItems(files[at.file]).find((candidate) => candidate.kind === "workflow" && candidate.name === at.name);
+    const code = patched.get(name) as string;
+    if (!item) continue;
+    files[at.file] = replaceItem(files[at.file], item, code);
+    needs.set(at.file, new Set([...(needs.get(at.file) ?? []), ...calledNames(code)]));
+  }
+  for (const name of rewritten) {
+    const at = placed.get(name) as { file: string; name: string };
+    const code = renamedWorkflow((workflowsNow.get(name) as TopLevelItem).text, at.name);
+    const original = at.file in files ? originalItem({ file: at.file, name: at.name }) : undefined;
+    if (original && at.file in files) files[at.file] = replaceItem(files[at.file], topLevelItems(files[at.file]).find((item) => item.kind === "workflow" && item.name === at.name) ?? original, code);
+    else files[at.file] = `${files[at.file] ? `${files[at.file].replace(/\s+$/, "")}\n\n` : ""}${code}\n`;
+    needs.set(at.file, new Set([...(needs.get(at.file) ?? []), ...calledNames(code)]));
+  }
+  // What they call: included where it isn't defined or included already.
+  for (const [file, called] of needs) {
+    const known = namesIn(files[file]);
+    const lines: string[] = [];
+    for (const name of called) {
+      if (known.has(name)) continue;
+      const found = locate(name);
+      if (!found) continue;
+      const target = resolveTarget(found.target);
+      if ("file" in target && target.file === file) continue;
+      const line = includeLine(file, found.name, name, target);
+      known.add(name);
+      // A renamed group: its include, where the old name's was (when nothing calls that any more).
+      const old = renamedFrom.get(name);
+      const item = old && !calledNames(files[file]).has(old) ? topLevelItems(files[file]).find((candidate) => candidate.kind === "include" && readIncludeItem(candidate.text).length === 1 && readIncludeItem(candidate.text)[0].alias === old) : undefined;
+      // Its path as written.
+      if (item && readIncludeItem(item.text)[0].name === found.name) files[file] = replaceItem(files[file], item, item.text.replace(/\{[^}]*\}/, `{ ${found.name} as ${name} }`));
+      else if (item) files[file] = replaceItem(files[file], item, line);
+      else lines.push(line);
+    }
+    files[file] = withIncludes(files[file], lines);
+    // The include of a renamed group's old name, where nothing calls it any more.
+    for (const old of renamedFrom.values()) {
+      if (calledNames(files[file]).has(old)) continue;
+      const item = topLevelItems(files[file]).find((candidate) => candidate.kind === "include" && readIncludeItem(candidate.text).some((include) => include.alias === old));
+      if (!item) continue;
+      const rest = readIncludeItem(item.text).filter((include) => include.alias !== old);
+      const restLine = rest.length === 0 ? "" : `include { ${rest.map((include) => (include.name === include.alias ? include.name : `${include.name} as ${include.alias}`)).join("; ")} } from '${rest[0].path}'`;
+      const text = files[file];
+      const at = text.indexOf(item.text, item.start);
+      if (at === -1) continue;
+      files[file] = restLine ? replaceItem(text, item, restLine) : text.slice(0, at) + text.slice(at + item.text.length).replace(/^[ \t]*\n/, "");
+    }
+  }
+
+  // Code of the script that is new (a parameter, an input's channel): in the main script.
+  const keyOf = (item: TopLevelItem) => `${item.kind}:${normalized(item.text)}`;
+  const codeBefore = new Set(itemsBefore.filter((item) => item.kind === "params" || item.kind === "other" || item.kind === "enable").map(keyOf));
+  const newCode = itemsNow.filter((item) => (item.kind === "params" || item.kind === "other" || item.kind === "enable") && !codeBefore.has(keyOf(item)));
+  if (newCode.length > 0) files[main] = withDefinition(files[main], newCode.map((item) => item.text).join("\n"));
+
+  return { main, script: scriptFrom(files[main]), files: others(files), rewritten, patched: changed, why: Object.fromEntries(rewritten.map((name) => [name, why[name] ?? "rewritten"])), config };
+};
+
+/** The include lines of a file, written from another file's folder (for a copy of a workflow of it). */
+const includesOf = (text: string, from: string, to: string): string[] =>
+  topLevelItems(text)
+    .filter((item) => item.kind === "include")
+    .flatMap((item) =>
+      readIncludeItem(item.text).map((include) =>
+        include.path.startsWith(".")
+          ? includeLine(to, include.name, include.alias, { file: normalizePath(`${directoryOf(from)}/${include.path}`) })
+          : `include { ${include.name === include.alias ? include.name : `${include.name} as ${include.alias}`} } from '${include.path}'`,
+      ),
+    );
+
+/** A file's text with the include of `alias` pointing to `target` (the name it has there is `alias`). */
+const redirectedInclude = (text: string, file: string, alias: string, target: string): string => {
+  const item = topLevelItems(text).find((candidate) => candidate.kind === "include" && readIncludeItem(candidate.text).some((include) => include.alias === alias));
+  const line = includeLine(file, alias, alias, { file: target });
+  if (!item) return withIncludes(text, [line]);
+  const rest = readIncludeItem(item.text).filter((include) => include.alias !== alias);
+  const restLine = rest.length === 0 ? "" : `include { ${rest.map((include) => (include.name === include.alias ? include.name : `${include.name} as ${include.alias}`)).join("; ")} } from '${rest[0].path}'\n`;
+  return replaceItem(text, item, `${restLine}${line}`);
+};
+
+/** A file's text with code added before its first workflow. */
+const withDefinition = (text: string, code: string): string => {
+  const first = topLevelItems(text).find((item) => item.kind === "workflow");
+  if (!first) return `${text.replace(/\s+$/, "")}\n\n${code}\n`;
+  return `${text.slice(0, first.start)}${code}\n\n${text.slice(first.start)}`;
+};
+
+// ---------------------------------------------------------------- config
+
+/** The statements of a config's block (`process { … }`, `params { … }`) or of the whole text, by their text. */
+const configStatements = (text: string): Array<{ head: string; text: string }> =>
+  statementsOf(text).map((statement) => ({ head: statement.head.split(/[\s{=]/)[0], text: statement.text }));
+
+/**
+ * What the canvas changed in N-WAVE's config, as config to add after the project's own:
+ * each setting that is new or other than at the import, in its block.
+ */
+export const changedConfig = (imported: string, current: string): string => {
+  const before = configStatements(imported);
+  const now = configStatements(current);
+  const parts: string[] = [];
+  const blockBody = (text: string) => text.slice(text.indexOf("{") + 1, text.lastIndexOf("}"));
+  for (const statement of now) {
+    if (before.some((other) => normalized(other.text) === normalized(statement.text))) continue;
+    const isBlock = /^[A-Za-z_][\w.]*\s*\{/.test(maskSource(statement.text));
+    const same = isBlock ? before.find((other) => other.head === statement.head && /\{/.test(other.text)) : undefined;
+    if (!same) {
+      parts.push(statement.text);
+      continue;
+    }
+    // A block both have: only its statements that changed.
+    const inner = changedConfig(blockBody(same.text), blockBody(statement.text));
+    if (inner) parts.push(`${statement.head} {\n${inner.split("\n").map((line) => `    ${line}`).join("\n")}\n}`);
+  }
+  return parts.join("\n");
+};
+
+/**
+ * The project's nextflow.config as written, with what the canvas changed in N-WAVE's config and
+ * N-WAVE's own additions (error strategy, run profiles) after it; null when the project has none.
+ */
+export const preservedConfig = (imported: ImportedSource, config: PreservedProject["config"], additions: string): string | null => {
+  const own = imported.files["nextflow.config"];
+  if (own === undefined) return null;
+  const changed = changedConfig(config.imported, config.current);
+  const extra = [
+    changed ? `// Settings changed in N-WAVE\n${changed}` : "",
+    additions ? `// From N-WAVE's execution settings\n${additions}` : "",
+  ].filter(Boolean);
+  return extra.length === 0 ? own : `${own.replace(/\s+$/, "")}\n\n${extra.join("\n\n")}\n`;
+};
+
+// ---------------------------------------------------------------- at the import
+
+/** nf-core's components in a project: shared code, kept with the project's other files. */
+const isNfCoreComponent = (path: string): boolean => /^(modules|subworkflows)\/nf-core\//.test(path);
+
+/**
+ * What an import keeps to write the project back: its own Nextflow and config files (a single
+ * script as `main.nf`), where each group's workflow is written, and the canvas as imported.
+ */
+export const importedSourceFor = ({
+  rawSource,
+  files,
+  path,
+  groupOrigins,
+  nodes,
+  edges,
+}: {
+  rawSource: string;
+  files?: Record<string, string>;
+  path?: string;
+  groupOrigins: ImportedSource["groups"];
+  nodes: Node<NodeData>[];
+  edges: Edge[];
+}): ImportedSource => {
+  const main = path ?? "main.nf";
+  const own = Object.fromEntries(Object.entries(files ?? {}).filter(([file]) => /\.(nf|config)$/.test(file) && !isNfCoreComponent(file)));
+  return {
+    version: 1,
+    main,
+    files: { ...own, [main]: own[main] ?? rawSource },
+    groups: groupOrigins,
+    // A copy: the canvas changes, this stays as imported.
+    canvas: JSON.parse(JSON.stringify({ nodes, edges })),
+  };
+};
+
+// ---------------------------------------------------------------- for an export
+
+/**
+ * What "Export project" writes for an imported project: its main script, and its own files and
+ * config as written with the edits in them (for buildProjectFiles); null when it can't be.
+ */
+export const preservedExport = (
+  imported: ImportedSource,
+  nodes: Node<NodeData>[],
+  edges: Edge[],
+  generate: GenerateScript,
+  additions = "",
+): { script: string; preserved: { main: string; files: Record<string, string>; config?: string } } | null => {
+  const project = preserveSource(imported, nodes, edges, generate);
+  if (!project) return null;
+  const config = preservedConfig(imported, project.config, additions);
+  return { script: project.script, preserved: { main: project.main, files: project.files, ...(config !== null ? { config } : {}) } };
+};
+
+/** The imported source kept with a workflow's project files, when it has one that can be read. */
+export const readImportedSource = (content: string | Uint8Array | undefined): ImportedSource | null => {
+  if (content === undefined) return null;
+  try {
+    const parsed = JSON.parse(typeof content === "string" ? content : new TextDecoder().decode(content)) as ImportedSource;
+    return parsed?.version === 1 && typeof parsed.main === "string" && parsed.files && parsed.canvas ? parsed : null;
+  } catch {
+    return null;
+  }
+};

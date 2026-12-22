@@ -65,6 +65,17 @@ export interface ProjectExportInput {
    * of is written as the project has it (the version it pins).
    */
   catalogComponents?: string[];
+  /**
+   * An imported project written back as written (project/preservedSource.ts): `script` is its
+   * main script, at `main`; its other own files go where they were, and its nextflow.config
+   * as written, with N-WAVE's changes after it, instead of the one N-WAVE writes.
+   */
+  preserved?: {
+    main: string;
+    files: Record<string, string>;
+    /** The project's nextflow.config with N-WAVE's changes; none when it had none. */
+    config?: string;
+  };
 }
 
 /**
@@ -156,6 +167,18 @@ export const resolveNfCoreComponents = (
     subworkflows: Array.from(subworkflows).sort(),
     unresolved,
   };
+};
+
+const textOf = (content: ProjectFileContent | undefined): string | undefined =>
+  content === undefined ? undefined : typeof content === "string" ? content : new TextDecoder().decode(content);
+
+/**
+ * What N-WAVE adds to a project's own nextflow.config: the error strategy and the run profiles
+ * the workflow's settings give it, when they do.
+ */
+export const nwaveConfigAdditions = (profiles: RunProfile[] = [], errorStrategy?: ErrorStrategy): string => {
+  const parts = [...errorStrategyConfig(errorStrategy), ...(usableProfiles(profiles).length > 0 ? ["", buildProfilesBlock(profiles)] : [])];
+  return parts.join("\n").trim();
 };
 
 /** A folder/file-name friendly version of the workflow name. */
@@ -365,35 +388,49 @@ export const buildProjectFiles = (
   const projectName = toProjectName(input.workflowName);
   const { script, config } = extractNextflowConfig(input.script);
   const subworkflowFiles = input.subworkflowFiles ?? {};
+  // A preserved project's other files include components too.
   const { modules, subworkflows, unresolved } = resolveNfCoreComponents(
-    script,
-    (name) => subworkflowFiles[name]?.["main.nf"],
+    [script, ...Object.values(input.preserved?.files ?? {})].join("\n"),
+    (name) => subworkflowFiles[name]?.["main.nf"] ?? textOf(input.projectFiles?.[`subworkflows/nf-core/${name}/main.nf`]),
   );
   if (unresolved.length > 0) {
     throw new Error(`Missing files for nf-core subworkflow ${unresolved[0]}.`);
   }
   const nextflowVersion = input.nextflowVersion || DEFAULT_NEXTFLOW_VERSION;
 
-  // Processes and named workflows in their own files, as Nextflow projects have them.
-  const split = splitProject(script);
   const kept = Object.fromEntries(
-    Object.entries(input.projectFiles ?? {}).filter(([path]) => isSafeRelativePath(path)),
+    Object.entries(input.projectFiles ?? {}).filter(([path]) => isSafeRelativePath(path) && !path.startsWith(".nwave/")),
   );
-  const files: Record<string, ProjectFileContent> = {
-    ...kept,
-    ...split.files,
-    "main.nf": split.main,
-    "nextflow.config": buildNextflowConfig(config, input.profiles, input.errorStrategy),
-    "README.md": buildReadme({
-      projectName,
-      workflowName: input.workflowName || projectName,
-      modules,
-      subworkflows,
-      inputFiles: input.inputFiles,
-      nextflowVersion,
-      profiles: input.profiles,
-    }),
-  };
+  const readme = buildReadme({
+    projectName,
+    workflowName: input.workflowName || projectName,
+    modules,
+    subworkflows,
+    inputFiles: input.inputFiles,
+    nextflowVersion,
+    profiles: input.profiles,
+  });
+  const preserved = input.preserved;
+  const files: Record<string, ProjectFileContent> = preserved
+    ? {
+        // The project's own files where they were, its README and its config as written.
+        ...kept,
+        ...Object.fromEntries(Object.entries(preserved.files).filter(([path]) => isSafeRelativePath(path))),
+        [preserved.main]: script,
+        "nextflow.config": preserved.config ?? buildNextflowConfig(config, input.profiles, input.errorStrategy),
+        ...(kept["README.md"] ? {} : { "README.md": readme }),
+      }
+    : (() => {
+        // Processes and named workflows in their own files, as Nextflow projects have them.
+        const split = splitProject(script);
+        return {
+          ...kept,
+          ...split.files,
+          "main.nf": split.main,
+          "nextflow.config": buildNextflowConfig(config, input.profiles, input.errorStrategy),
+          "README.md": readme,
+        };
+      })();
 
   // The project's own copy of a component stays, unless a node needs the catalog's.
   const catalog = new Set(input.catalogComponents ?? []);

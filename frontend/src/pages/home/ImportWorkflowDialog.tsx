@@ -9,7 +9,8 @@ import { logActivity } from "../../activity/activityLog";
 import { Modal } from "../../components/common";
 import { looksLikeDawModel } from "../../metamodel/dawModel";
 import { importDawWorkflow } from "../../workflows/importDawWorkflow";
-import { importNextflowWorkflow } from "../../workflows/importNextflowWorkflow";
+import { importNextflowProject } from "../../workflows/importNextflowWorkflow";
+import { IMPORTED_SOURCE_PATH } from "../../project/preservedSource";
 import { useFeature } from "../../settings/useFeatures";
 import { saveProjectFiles } from "../../api/projectFiles";
 import { type ImportProject, readFolder, readProject, readZip } from "../../workflows/import/readProject";
@@ -124,9 +125,9 @@ const ImportWorkflowDialog: React.FC<{
         sourceKey: form.fileName || undefined,
       };
       const isDawModel = !form.project && looksLikeDawModel(form.source);
-      const draft = isDawModel
-        ? await importDawWorkflow({ ...named, source: form.source })
-        : await importNextflowWorkflow({
+      const project = isDawModel
+        ? { draft: await importDawWorkflow({ ...named, source: form.source }), importedSource: null }
+        : await importNextflowProject({
             ...named,
             rawSource: form.source,
             // Groups switched off (Global Settings → Features): the canvas shows none either way.
@@ -140,6 +141,7 @@ const ImportWorkflowDialog: React.FC<{
                 }
               : {}),
           });
+      const draft = project.draft;
       const skipped = form.project?.skipped ?? [];
       if (skipped.length > 0) {
         draft.importWarnings = [
@@ -149,7 +151,11 @@ const ImportWorkflowDialog: React.FC<{
       }
       const response = await api.post("/workflows", draft);
       // The project's other files (lib/, bin/, assets/, …), for its runs and its export.
-      const support = form.project?.support ?? {};
+      // With what the import keeps to write the project back as written (its own scripts, the canvas as imported).
+      const support: Record<string, Uint8Array> = {
+        ...(form.project?.support ?? {}),
+        ...(project.importedSource ? { [IMPORTED_SOURCE_PATH]: new TextEncoder().encode(JSON.stringify(project.importedSource)) } : {}),
+      };
       if (Object.keys(support).length > 0) {
         try {
           await saveProjectFiles(response.data._id, support, (stored, total) => setStoredFiles({ stored, total }));

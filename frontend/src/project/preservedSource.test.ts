@@ -1,0 +1,273 @@
+import type { Edge, Node } from "@xyflow/react";
+import { describe, expect, it } from "vitest";
+import type { NodeData } from "../components/nodes/BaseNode";
+import { changedConfig, type ImportedSource, preserveSource, preservedConfig, readImportedSource, withoutNwaveParts } from "./preservedSource";
+
+// The generator stands in by a node that holds the script it "writes" for the canvas.
+const canvas = (script: string): { nodes: Node<NodeData>[]; edges: Edge[] } => ({
+  nodes: [{ id: "script", type: "process", position: { x: 0, y: 0 }, data: { label: "script", script } as NodeData }],
+  edges: [],
+});
+const generate = (nodes: Node<NodeData>[]) => String((nodes[0]?.data as { script?: string } | undefined)?.script ?? "");
+
+const MAIN = `include { FETCH } from './subworkflows/local/fetch'
+include { REPORT } from './modules/local/report'
+
+params.input = null
+
+workflow {
+    // Fetch the runs
+    FETCH ( params.input )
+    REPORT(FETCH.out.tsv)
+}
+`;
+
+const FETCH = `include { RUNINFO } from '../../modules/local/runinfo'
+
+workflow FETCH {
+    take:
+    ids     // channel: ids
+
+    main:
+    // The run information
+    RUNINFO ( ids )
+
+    emit:
+    tsv = RUNINFO.out.tsv
+}
+`;
+
+// What N-WAVE writes for the canvas as imported.
+const GENERATED = `process RUNINFO {
+    input:
+    val id
+    output:
+    path "*.tsv", emit: tsv
+    script:
+    "touch x.tsv"
+}
+
+process REPORT {
+    input:
+    path tsv
+    script:
+    "cat $tsv"
+}
+
+workflow FETCH {
+    take:
+    ch_input
+
+    main:
+    RUNINFO(ch_input)
+
+    emit:
+    tsv = RUNINFO.out.tsv
+}
+
+workflow {
+    FETCH(params.input)
+    REPORT(FETCH.out.tsv)
+}
+`;
+
+const imported = (script = GENERATED, files: Record<string, string> = {}): ImportedSource => ({
+  version: 1,
+  main: "main.nf",
+  files: { "main.nf": MAIN, "subworkflows/local/fetch/main.nf": FETCH, "nextflow.config": "params.input = null\n", ...files },
+  groups: { FETCH: { file: "subworkflows/local/fetch/main.nf", name: "FETCH", call: "FETCH" } },
+  canvas: canvas(script),
+});
+
+const preserve = (source: ImportedSource, script: string) => {
+  const { nodes, edges } = canvas(script);
+  return preserveSource(source, nodes, edges, generate);
+};
+
+describe("preserveSource", () => {
+  it("writes the project as it was when nothing was edited", () => {
+    const project = preserve(imported(), GENERATED);
+    expect(project).not.toBeNull();
+    expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(FETCH);
+    expect(project?.rewritten).toEqual([]);
+    expect(project?.patched).toEqual([]);
+  });
+
+  it("writes N-WAVE's config block and layout into the main script, outside its code", () => {
+    const withLayout = `/* N-WAVE_NEXTFLOW_CONFIG\nprocess.cpus = 2\n*/\n\n${GENERATED}\n// N-WAVE layout: x 1,2`;
+    const project = preserve(imported(withLayout), withLayout);
+    expect(project?.script.startsWith(MAIN.trimEnd())).toBe(true);
+    expect(project?.script).toContain("/* N-WAVE_NEXTFLOW_CONFIG\nprocess.cpus = 2\n*/");
+    expect(project?.script).toContain("// N-WAVE layout: x 1,2");
+    expect(project?.config.current).toBe("process.cpus = 2");
+  });
+
+  it("makes an edit inside a subworkflow in its file, and nowhere else", () => {
+    const edited = GENERATED.replace("    RUNINFO(ch_input)\n", "    RUNINFO(ch_input)\n    ch_seen = ch_input.view()\n");
+    const project = preserve(imported(), edited);
+    expect(project?.patched).toEqual(["FETCH"]);
+    expect(project?.rewritten).toEqual([]);
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(FETCH.replace("    RUNINFO ( ids )\n", "    RUNINFO ( ids )\n    ch_seen = ids.view()\n"));
+    expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
+  });
+
+  it("writes an edited process where it was defined", () => {
+    const runinfo = `process RUNINFO {\n    input:\n    val id\n    output:\n    path "*.tsv", emit: tsv\n    script:\n    "touch x.tsv"\n}\n`;
+    const source = imported(GENERATED, { "modules/local/runinfo.nf": runinfo });
+    const project = preserve(source, GENERATED.replace('"touch x.tsv"', '"touch y.tsv"'));
+    expect(project?.files["modules/local/runinfo.nf"]).toContain('"touch y.tsv"');
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(FETCH);
+  });
+
+  it("puts a new process into a module of its own and includes it", () => {
+    const added = GENERATED.replace(
+      "workflow FETCH {",
+      `process SUMMARY {\n    input:\n    path tsv\n    script:\n    "wc -l $tsv"\n}\n\nworkflow FETCH {`,
+    ).replace("    REPORT(FETCH.out.tsv)\n", "    REPORT(FETCH.out.tsv)\n    SUMMARY(FETCH.out.tsv)\n");
+    const project = preserve(imported(), added);
+    expect(project?.files["modules/local/summary/main.nf"]).toContain("process SUMMARY");
+    expect(project?.script).toContain("include { SUMMARY } from './modules/local/summary/main'");
+    expect(project?.script).toContain("    SUMMARY(FETCH.out.tsv)");
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(FETCH);
+  });
+
+  it("keeps a subworkflow as written when only the order N-WAVE writes its takes in changed", () => {
+    const two = (takes: string, call: string, extra = "") =>
+      GENERATED.replace("    take:\n    ch_input\n", `    take:\n${takes}\n`)
+        .replace("    RUNINFO(ch_input)\n", `    RUNINFO(ch_input)\n    ch_seen = ch_other.view()\n${extra}`)
+        .replace("FETCH(params.input)", call);
+    const source = imported(two("    ch_input\n    ch_other", "FETCH(params.input, channel.of(1))"));
+    // A step that used `ch_input` first went: N-WAVE now writes `ch_other` first.
+    const project = preserve(source, two("    ch_other\n    ch_input", "FETCH(channel.of(1), params.input)", "    ch_extra = ch_input.view()\n"));
+    expect(project?.rewritten).toEqual([]);
+    expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
+  });
+
+  it("keeps a renamed group's subworkflow as written, included by the new name from where it was", () => {
+    const renamed = GENERATED.replace("workflow FETCH {", "workflow FETCH_ALL {").replace(/FETCH\(params\.input\)/, "FETCH_ALL(params.input)").replace("FETCH.out.tsv", "FETCH_ALL.out.tsv");
+    const project = preserve(imported(), renamed);
+    expect(project?.rewritten).toEqual([]);
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(FETCH);
+    expect(withoutNwaveParts(project?.script ?? "")).toBe(
+      MAIN.trimEnd()
+        .replace("include { FETCH } from './subworkflows/local/fetch'", "include { FETCH as FETCH_ALL } from './subworkflows/local/fetch'")
+        .replace("FETCH ( params.input )", "FETCH_ALL ( params.input )")
+        .replace("FETCH.out.tsv", "FETCH_ALL.out.tsv"),
+    );
+  });
+
+  it("rewrites a subworkflow whose takes change, and its caller", () => {
+    const edited = GENERATED.replace("    take:\n    ch_input\n", "    take:\n    ch_input\n    ch_other\n").replace("FETCH(params.input)", "FETCH(params.input, channel.of(1))");
+    const project = preserve(imported(), edited);
+    expect(project?.rewritten.sort()).toEqual(["", "FETCH"]);
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toContain("ch_other");
+    expect(project?.script).toContain("FETCH(params.input, channel.of(1))");
+  });
+
+  it("gives an edited copy of a shared subworkflow a file of its own", () => {
+    const sharedMain = `include { FETCH } from './subworkflows/local/fetch'
+include { FETCH as FETCH_AGAIN } from './subworkflows/local/fetch'
+include { OUTER } from './subworkflows/local/outer'
+
+workflow {
+    FETCH ( params.input )
+    OUTER ( params.input )
+}
+`;
+    const outer = `include { FETCH as FETCH_AGAIN } from '../fetch'
+
+workflow OUTER {
+    take:
+    ids
+
+    main:
+    FETCH_AGAIN ( ids )
+}
+`;
+    const generated = (extra: string) => `workflow FETCH {
+    take:
+    ch_input
+
+    main:
+    RUNINFO(ch_input)
+
+    emit:
+    tsv = RUNINFO.out.tsv
+}
+
+workflow FETCH_AGAIN {
+    take:
+    ch_input
+
+    main:
+    RUNINFO(ch_input)${extra}
+
+    emit:
+    tsv = RUNINFO.out.tsv
+}
+
+workflow OUTER {
+    take:
+    ch_input
+
+    main:
+    FETCH_AGAIN(ch_input)
+}
+
+workflow {
+    FETCH(params.input)
+    OUTER(params.input)
+}
+`;
+    const source: ImportedSource = {
+      ...imported(generated("")),
+      files: { "main.nf": sharedMain, "subworkflows/local/fetch/main.nf": FETCH, "subworkflows/local/outer/main.nf": outer },
+      groups: {
+        FETCH: { file: "subworkflows/local/fetch/main.nf", name: "FETCH", call: "FETCH" },
+        FETCH_AGAIN: { file: "subworkflows/local/fetch/main.nf", name: "FETCH", call: "FETCH_AGAIN" },
+        OUTER: { file: "subworkflows/local/outer/main.nf", name: "OUTER", call: "OUTER" },
+      },
+    };
+    const project = preserve(source, generated("\n    ch_seen = ch_input.view()"));
+    expect(project?.patched).toEqual(["FETCH_AGAIN"]);
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(FETCH);
+    const copy = project?.files["subworkflows/local/fetch_again/main.nf"] ?? "";
+    expect(copy).toContain("workflow FETCH_AGAIN {");
+    expect(copy).toContain("    ch_seen = ids.view()");
+    // At the same depth as the original, its includes read the same.
+    expect(copy).toContain("include { RUNINFO } from '../../modules/local/runinfo'");
+    expect(project?.files["subworkflows/local/outer/main.nf"]).toContain("include { FETCH_AGAIN } from '../fetch_again/main'");
+    expect(project?.files["subworkflows/local/outer/main.nf"]).not.toContain("FETCH as FETCH_AGAIN");
+  });
+
+  it("can't keep a project whose main script is in a folder", () => {
+    const source = { ...imported(), main: "workflows/main.nf", files: { "workflows/main.nf": MAIN } };
+    expect(preserve(source, GENERATED)).toBeNull();
+  });
+});
+
+describe("config as written", () => {
+  it("lists only the settings that changed, in their block", () => {
+    const before = "process {\n    cpus = 1\n    memory = '2 GB'\n}\nparams.depth = 3";
+    const now = "process {\n    cpus = 4\n    memory = '2 GB'\n}\nparams.depth = 3\nparams.extra = true";
+    expect(changedConfig(before, now)).toBe("process {\n    cpus = 4\n}\nparams.extra = true");
+    expect(changedConfig(before, before)).toBe("");
+  });
+
+  it("keeps the project's nextflow.config and adds N-WAVE's changes after it", () => {
+    const config = preservedConfig(imported(), { imported: "process.cpus = 1", current: "process.cpus = 2" }, "process.errorStrategy = 'retry'");
+    expect(config).toBe("params.input = null\n\n// Settings changed in N-WAVE\nprocess.cpus = 2\n\n// From N-WAVE's execution settings\nprocess.errorStrategy = 'retry'\n");
+    expect(preservedConfig(imported(), { imported: "a = 1", current: "a = 1" }, "")).toBe("params.input = null\n");
+  });
+});
+
+describe("readImportedSource", () => {
+  it("reads what the import kept, and nothing else", () => {
+    const source = imported();
+    expect(readImportedSource(new TextEncoder().encode(JSON.stringify(source)))?.main).toBe("main.nf");
+    expect(readImportedSource(new TextEncoder().encode("{}"))).toBeNull();
+    expect(readImportedSource(new TextEncoder().encode("not json"))).toBeNull();
+    expect(readImportedSource(undefined)).toBeNull();
+  });
+});

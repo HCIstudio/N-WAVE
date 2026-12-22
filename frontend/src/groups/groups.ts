@@ -298,18 +298,24 @@ export const withoutGroup = <T extends AnyNode>(nodes: T[], name: string): T[] =
     return { ...node, data: withGroupPath(node.data as Record<string, unknown>, path.filter((group) => group !== name)) } as T;
   });
 
-/** The nodes with the group `from` called `to`, also where it is around another group. */
+/**
+ * The nodes with the group `from` called `to`, also where it is around another group, and the names
+ * its emits have as written (`emitNames`, by group) kept under the new name.
+ */
 export const renamedGroup = <T extends AnyNode>(nodes: T[], from: string, to: string): T[] =>
   nodes.map((node) => {
-    const data = node.data as { group?: unknown; groupParents?: unknown };
+    const data = node.data as { group?: unknown; groupParents?: unknown; emitNames?: unknown };
     const parents = Array.isArray(data.groupParents) ? (data.groupParents as string[]) : [];
-    if (data.group !== from && !parents.includes(from)) return node;
+    const emitNames = data.emitNames && typeof data.emitNames === "object" ? (data.emitNames as Record<string, unknown>) : null;
+    const namesEmits = emitNames !== null && from in emitNames;
+    if (data.group !== from && !parents.includes(from) && !namesEmits) return node;
     return {
       ...node,
       data: {
         ...node.data,
         ...(data.group === from ? { group: to } : {}),
         ...(parents.includes(from) ? { groupParents: parents.map((group) => (group === from ? to : group)) } : {}),
+        ...(namesEmits ? { emitNames: Object.fromEntries(Object.entries(emitNames).map(([group, names]) => [group === from ? to : group, names])) } : {}),
       },
     } as T;
   });

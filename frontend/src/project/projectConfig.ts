@@ -214,7 +214,7 @@ export const schemaParameters = (json: string): Map<string, SchemaParameter> => 
 export const isTestConfig = (path: string) => path === "nf-test.config" || /(^|\/)tests\//.test(path);
 
 /** The statements at the top of a config text (or a block's body), each with its head. */
-const statementsOf = (text: string): Array<{ text: string; head: string }> => {
+export const statementsOf = (text: string): Array<{ text: string; head: string }> => {
   const masked = maskSource(text);
   const statements: Array<{ text: string; head: string }> = [];
   let depth = 0;
