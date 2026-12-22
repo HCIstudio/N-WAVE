@@ -34,7 +34,7 @@ import { importNextflowScript, type NfCoreCatalogForImport } from "../../src/wor
 import { readProject } from "../../src/workflows/import/readProject";
 import { projectSettings } from "../../src/workflows/importNextflowWorkflow";
 import { renamedGroup } from "../../src/groups/groups";
-import { type ImportedSource, importedSourceFor, preserveSource, preservedExport, withoutNwaveParts } from "../../src/project/preservedSource";
+import { canKeepAsWritten, type ImportedSource, importedSourceFor, preserveSource, preservedExport, withoutNwaveParts } from "../../src/project/preservedSource";
 import { compareWorkflows, differingFiles, median, type ProjectTexts, type WorkflowComparison } from "./compare";
 import { type FidelityPipeline, PIPELINES } from "./pipelines";
 
@@ -185,6 +185,8 @@ const importProject = (entries: Record<string, ProjectFileContent>): { imported:
     config: project.config,
     inputs: project.inputs,
     groupSubworkflows: true,
+    // As the app imports it: a project kept as written keeps its config too.
+    configAsWritten: preserve && project.config !== undefined && canKeepAsWritten(project.path, project.files[project.path] ?? project.source),
   });
   registerDynamicNodeDefinitions(result.definitions);
   return {
@@ -470,6 +472,8 @@ interface EditResult {
   changedFiles: number;
   lint?: boolean;
   preview?: boolean;
+  lintError?: string;
+  previewError?: string;
 }
 
 const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult> => {
@@ -538,9 +542,7 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
         patchedNames: project?.patched.slice(0, 20),
         why: Object.fromEntries(Object.entries(project?.why ?? {}).filter(([, reason]) => !reason.startsWith("a workflow it calls")).slice(0, 10)),
         changed: changed.slice(0, 20),
-        ...(runNextflow
-          ? { lint: lint(dir, version).ok, preview: preview(dir, version, join(outDir, pipeline.id, `preview-edit-${edit.id}`)).ok }
-          : {}),
+        ...(runNextflow ? nextflowOfEdit(dir, version, join(outDir, pipeline.id, `preview-edit-${edit.id}`)) : {}),
       };
     }
   }
@@ -559,6 +561,18 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     }
   }
   return result;
+};
+
+/** Lint and preview of an edit's export, with Nextflow's error where one fails. */
+const nextflowOfEdit = (dir: string, version: string, out: string) => {
+  const linted = lint(dir, version);
+  const previewed = preview(dir, version, out);
+  return {
+    lint: linted.ok,
+    preview: previewed.ok,
+    ...(linted.ok ? {} : { lintError: linted.error }),
+    ...(previewed.ok ? {} : { previewError: previewed.error }),
+  };
 };
 
 const yes = (value: boolean | undefined) => (value === undefined ? "–" : value ? "yes" : "no");

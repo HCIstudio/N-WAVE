@@ -329,27 +329,48 @@ const editedInPlace = (original: string, before: string, now: string, names: Map
   const left = lexed(before).map((token) => asWritten(token.text));
   const right = lexed(now).map((token) => asWritten(token.text));
   const pairs = [...commonPairs(left, right), [left.length, right.length] as [number, number]];
-  const hunks: Array<{ from: string[]; to: string[]; after: string[] }> = [];
+  /** Each change: the tokens `left[start, end)` become `to`. */
+  const hunks: Array<{ start: number; end: number; to: string[] }> = [];
   let i = 0;
   let j = 0;
   for (const [a, b] of pairs) {
-    if (a > i || b > j) hunks.push({ from: left.slice(i, a), to: right.slice(j, b), after: left.slice(Math.max(0, i - 2), i) });
+    if (a > i || b > j) hunks.push({ start: i, end: a, to: right.slice(j, b) });
     i = a + 1;
     j = b + 1;
   }
   if (hunks.length === 0) return original;
   const edits: Array<{ start: number; end: number; text: string }> = [];
-  for (const hunk of hunks) {
-    // Where it is: its tokens (or, for an insertion, the two before it), once in the original.
-    const needle = hunk.from.length > 0 ? hunk.from : hunk.after;
-    if (needle.length === 0) return null;
+  const placesOf = (needle: string[]): number[] => {
     const places: number[] = [];
     for (let k = 0; k + needle.length <= own.length; k += 1) if (needle.every((token, n) => own[k + n].text === token)) places.push(k);
-    if (places.length !== 1) return null;
-    const at = places[0];
-    const last = own[at + needle.length - 1];
-    if (hunk.from.length > 0) edits.push({ start: own[at].start, end: last.end, text: joinedTokens(hunk.to) });
-    else edits.push({ start: last.end, end: last.end, text: joinedTokens(hunk.to) });
+    return places;
+  };
+  for (const hunk of hunks) {
+    // Where it is: its tokens, with as few around them as make them found once in the original
+    // (`false` of `f(x, false, false)` is the first by the `, false )` after it).
+    let found: { at: number; before: number } | null = null;
+    for (let around = 0; around <= 8 && !found; around += 1) {
+      for (let before = around; before >= 0 && !found; before -= 1) {
+        const after = around - before;
+        if (hunk.start - before < 0 || hunk.end + after > left.length) continue;
+        const needle = left.slice(hunk.start - before, hunk.end + after);
+        // An insertion is found by a token on either side.
+        if (needle.length === 0 || (hunk.start === hunk.end && before === 0 && after === 0)) continue;
+        const places = placesOf(needle);
+        if (places.length === 1) found = { at: places[0], before };
+      }
+    }
+    if (!found) return null;
+    const first = found.at + found.before;
+    const size = hunk.end - hunk.start;
+    if (size > 0) edits.push({ start: own[first].start, end: own[first + size - 1].end, text: joinedTokens(hunk.to) });
+    else {
+      // Between the token before and the one after (whichever the needle has).
+      const at = found.before > 0 ? own[first - 1].end : own[first].start;
+      const text = joinedTokens(hunk.to);
+      const spaced = found.before === 0 && /[\w,]$/.test(text) && /^[\w"']/.test(own[first].text);
+      edits.push({ start: at, end: at, text: spaced ? `${text} ` : text });
+    }
   }
   let result = original;
   for (const change of edits.sort((x, y) => y.start - x.start)) result = result.slice(0, change.start) + change.text + result.slice(change.end);
@@ -783,6 +804,13 @@ const patchStatements = (
       continue;
     }
     if (pairedNow.has(j)) continue;
+    // Not before the original statement that calls a step it reads (`STEP.out…`): where the
+    // original calls a step in a statement that does more, the generator's call matches nothing.
+    const reads = [...maskSource(withoutComments(is.statements[j].text)).matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\.\s*out\b/g)].map((match) => match[1]);
+    for (const step of reads) {
+      const calling = own.statements.findIndex((statement) => new RegExp(`(?<![\\w.])${step}\\s*\\(`).test(maskSource(withoutComments(statement.text))));
+      if (calling > anchor) anchor = calling;
+    }
     inserted.set(anchor, [...(inserted.get(anchor) ?? []), is.statements[j]]);
   }
   for (const [use, statements] of aliases) inserted.set(use - 1, [...(inserted.get(use - 1) ?? []), ...statements]);

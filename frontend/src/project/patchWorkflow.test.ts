@@ -105,6 +105,24 @@ describe("patchWorkflow", () => {
     expect(patched).toBe(original.replace("    RUNINFO (\n", "    RUNINFO_RENAMED (\n"));
   });
 
+  it("changes one of several equal settings in place, found by the code around it", () => {
+    // N-WAVE names the first argument (a channel the code writes inline); a setting after it changes.
+    const own = original.replace("TO_FTP(RUNINFO.out.tsv)", "TO_FTP(\n        RUNINFO.out.tsv.map { meta, tsv -> [meta, tsv, []] },\n        false,\n        false,\n        false\n    )");
+    const was = before.replace("TO_FTP(RUNINFO.out.tsv)", "ch_to_ftp_tsv = RUNINFO.out.tsv.map { meta, tsv -> [meta, tsv, []] }\n    TO_FTP(ch_to_ftp_tsv, false, false, false)");
+    const now = was.replace("TO_FTP(ch_to_ftp_tsv, false, false, false)", "TO_FTP(ch_to_ftp_tsv, true, false, false)");
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).toBe(own.replace("[]] },\n        false,", "[]] },\n        true,"));
+  });
+
+  it("puts a new statement that reads a step's output after the original statement that calls it", () => {
+    // The original calls the step at the head of a chain; N-WAVE writes the call on its own.
+    const own = original.replace("TO_FTP(RUNINFO.out.tsv)", "TO_FTP ( RUNINFO.out.tsv )\n        .tsv\n        .splitCsv ( header:true )\n        .set { rows }");
+    const was = before.replace("TO_FTP(RUNINFO.out.tsv)", "TO_FTP(RUNINFO.out.tsv)\n\n    TO_FTP.out.tsv\n        .splitCsv ( header:true )\n        .set { rows }");
+    const now = was.replace("TO_FTP(RUNINFO.out.tsv)\n", "TO_FTP(RUNINFO.out.tsv)\n    ch_view = TO_FTP.out.tsv.view()\n");
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).toBe(own.replace(".set { rows }", ".set { rows }\n    ch_view = TO_FTP.out.tsv.view()"));
+  });
+
   it("finds a removed statement the generator writes in another order", () => {
     const reordered = `workflow FETCH {
     main:
