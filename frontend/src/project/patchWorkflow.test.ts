@@ -123,6 +123,31 @@ describe("patchWorkflow", () => {
     expect(patched).toBe(own.replace(".set { rows }", ".set { rows }\n    ch_view = TO_FTP.out.tsv.view()"));
   });
 
+  it("removes a step in an if block whose else only set what the step read, keeping the rest as written", () => {
+    // The generator drops the `else` (nothing reads `ch_gtf` once the step is gone); the original keeps it.
+    const own = original.replace(
+      "TO_FTP(RUNINFO.out.tsv)",
+      "if (params.merge) {\n        ch_gtf = RUNINFO.out.tsv\n    } else {\n        ch_gtf = ids\n    }\n    TO_FTP(\n        ch_gtf\n    )",
+    );
+    const was = before.replace(
+      "TO_FTP(RUNINFO.out.tsv)",
+      "if (params.merge) {\n        ch_gtf = RUNINFO.out.tsv\n    } else {\n        ch_gtf = ch_ids\n    }\n    TO_FTP(ch_gtf)",
+    );
+    const now = was.replace("    } else {\n        ch_gtf = ch_ids\n    }\n    TO_FTP(ch_gtf)", "    }").replace(/\n {4}ch_versions = ch_versions\.mix\(TO_FTP[^\n]*/, "").replace("tsv = TO_FTP.out.tsv", "tsv = RUNINFO.out.tsv");
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).toContain("    } else {\n        ch_gtf = ids\n    }");
+    expect(patched).not.toContain("TO_FTP(");
+  });
+
+  it("keeps a chain that starts by naming its channel again when a step mixed into another channel goes", () => {
+    const own = original.replace("TO_FTP(RUNINFO.out.tsv)", "ch_rows = ch_rows\n        .filter { row -> row }\n    TO_FTP(RUNINFO.out.tsv)");
+    const was = before.replace("TO_FTP(RUNINFO.out.tsv)", "ch_rows = ch_rows\n        .filter { row -> row }\n    TO_FTP(RUNINFO.out.tsv)");
+    const now = was.replace("    TO_FTP(RUNINFO.out.tsv)\n", "").replace(/\n {4}ch_versions = ch_versions\.mix\(TO_FTP[^\n]*/, "").replace("tsv = TO_FTP.out.tsv", "tsv = RUNINFO.out.tsv");
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).toContain("    ch_rows = ch_rows\n        .filter { row -> row }");
+    expect(patched).not.toContain("TO_FTP(");
+  });
+
   it("finds a removed statement the generator writes in another order", () => {
     const reordered = `workflow FETCH {
     main:

@@ -231,15 +231,19 @@ const branchesPatched = (original: string, before: string, now: string, context:
   const own = branchesOf(original);
   const was = branchesOf(before);
   const is = branchesOf(now);
-  if (!own || !was || !is || own.length > was.length || was.length !== is.length) return null;
+  if (!own || !was || !is || own.length > was.length || was.length < is.length) return null;
+  // Branches the edit dropped that only set what nothing reads any more: the original keeps them.
+  for (let k = is.length; k < was.length; k += 1) {
+    if (!onlyDead(before.slice(was[k].start, was[k].end), context.dead)) return null;
+  }
   // Branches N-WAVE adds (an `else` naming a channel the code as written names before the `if`):
   // only when the edit left them as they were.
-  for (let k = own.length; k < was.length; k += 1) {
+  for (let k = own.length; k < is.length; k += 1) {
     if (normalized(before.slice(was[k].start, was[k].end)) !== normalized(now.slice(is[k].start, is[k].end))) return null;
   }
   let result = original;
   // From the last branch, so earlier positions hold.
-  for (let k = own.length - 1; k >= 0; k -= 1) {
+  for (let k = Math.min(own.length, is.length) - 1; k >= 0; k -= 1) {
     if (normalized(was[k].head) !== normalized(is[k].head)) return null;
     const wasBody = before.slice(was[k].start, was[k].end);
     const isBody = now.slice(is[k].start, is[k].end);
@@ -413,7 +417,10 @@ export const patchWorkflow = (original: string, before: string, now: string, dro
   const generatedTakes = takesOf(before);
   const originalTakes = takesOf(original);
   const takeNames = generatedTakes.length === originalTakes.length ? generatedTakes.map((take, index): [string, string] => [take, originalTakes[index]]) : [];
-  const patched = patchStatements(original, own, was.statements, is.statements, { takeNames, originalTakes, droppedEmits });
+  // What the code reads after the edit: its names, the variables it sets left out where it sets them.
+  const readNow = new Set(identifiers(maskSource(withoutComments(now)).replace(/(^|\n)([ \t]*)[A-Za-z_]\w*([ \t]*=(?!=))/g, "$1$2$3")));
+  const dead = new Set([...maskSource(withoutComments(was ? before.slice(was.at) : "")).matchAll(/(?:^|\n)[ \t]*([A-Za-z_]\w*)[ \t]*=(?!=)/g)].map((match) => match[1]).filter((name) => !readNow.has(name)));
+  const patched = patchStatements(original, own, was.statements, is.statements, { takeNames, originalTakes, droppedEmits, dead });
   return patched === null ? null : withoutGone(patched, before, now);
 };
 
@@ -551,8 +558,8 @@ const withoutGone = (code: string, before: string, now: string): string | null =
     return null;
   }
   if (use.test(maskSource(result))) return null;
-  // `ch_versions = ch_versions`, left when all it mixed in went.
-  return result.replace(/\n[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*\1[ \t]*(?=\n)/g, "");
+  // `ch_versions = ch_versions`, left when all it mixed in went (not the head of a chain on the lines after).
+  return result.replace(/\n[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*\1[ \t]*(?=\n(?![ \t]*[.|?:]))/g, "");
 };
 
 interface Context {
@@ -562,7 +569,18 @@ interface Context {
   droppedEmits: Map<string, string[]>;
   /** The names the block around this one found (for a branch of an `if`). */
   names?: Map<string, string>;
+  /** Variables set before the edit that nothing reads after it: setting them is dead code, which the original keeps. */
+  dead?: Set<string>;
 }
+
+/** The variable a statement sets (`x = …`), if it sets one. */
+const assignedName = (statement: Statement): string | undefined => withoutComments(statement.text).trim().match(/^([A-Za-z_]\w*)\s*=(?!=)/)?.[1];
+
+/** Whether a block only sets variables nothing reads any more. */
+const onlyDead = (body: string, dead: Set<string> | undefined): boolean => {
+  const statements = splitWorkflowStatements(body);
+  return statements.length > 0 && statements.every((statement) => dead?.has(assignedName(statement) ?? "") === true);
+};
 
 /**
  * The statements of a block in the original (from `own.at` in its text) with the change between two
@@ -778,6 +796,8 @@ const patchStatements = (
   const removed = new Set<number>();
   for (let i = 0; i < was.statements.length; i += 1) {
     if (keptBefore.has(i) || pairedBefore.has(i)) continue;
+    // Setting what nothing reads any more: the original keeps it.
+    if (context.dead?.has(assignedName(was.statements[i]) ?? "")) continue;
     const j = matched.get(i);
     if (j === undefined) return null;
     removed.add(j);
