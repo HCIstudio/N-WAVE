@@ -132,6 +132,33 @@ describe("preserveSource", () => {
     expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(FETCH);
   });
 
+  it("includes a step now called elsewhere from where the project includes it", () => {
+    // (The module is outside the project's files, as nf-core's are.)
+    const source = imported(GENERATED, { "subworkflows/local/fetch/main.nf": FETCH.replace("'../../modules/", "'../../../modules/") });
+    const project = preserve(source, GENERATED.replace("    REPORT(FETCH.out.tsv)\n", "    REPORT(FETCH.out.tsv)\n    RUNINFO(params.input)\n"));
+    expect(project?.script).toContain("include { RUNINFO } from './modules/local/runinfo'");
+    expect(Object.keys(project?.files ?? {}).some((path) => path.startsWith("modules/local/runinfo/"))).toBe(false);
+  });
+
+  it("adds a helper N-WAVE writes once the code calls it", () => {
+    const helper = "def filesOf(item) {\n    item instanceof List ? item[1] : item\n}\n\n";
+    const project = preserve(imported(helper + GENERATED), helper + GENERATED.replace("    REPORT(FETCH.out.tsv)\n", "    REPORT(FETCH.out.tsv.map { filesOf(it) })\n"));
+    expect(project?.script).toContain("def filesOf(item) {");
+    expect(project?.script).toContain("REPORT(FETCH.out.tsv.map { filesOf(it) })");
+  });
+
+  it("includes a step called again under another name from the process it copies", () => {
+    const runinfo = `process RUNINFO {\n    input:\n    val id\n    output:\n    path "*.tsv", emit: tsv\n    script:\n    "touch x.tsv"\n}\n`;
+    const source = imported(GENERATED, { "modules/local/runinfo.nf": runinfo });
+    const again = GENERATED.replace("process REPORT {", `${runinfo.replace("process RUNINFO", "process RUNINFO_2")}\nprocess REPORT {`).replace(
+      "    REPORT(FETCH.out.tsv)\n",
+      "    REPORT(FETCH.out.tsv)\n    RUNINFO_2(params.input)\n",
+    );
+    const project = preserve(source, again);
+    expect(project?.script).toContain("include { RUNINFO as RUNINFO_2 } from './modules/local/runinfo'");
+    expect(Object.keys(project?.files ?? {})).not.toContain("modules/local/runinfo_2/main.nf");
+  });
+
   it("keeps a subworkflow as written when only the order N-WAVE writes its takes in changed", () => {
     const two = (takes: string, call: string, extra = "") =>
       GENERATED.replace("    take:\n    ch_input\n", `    take:\n${takes}\n`)

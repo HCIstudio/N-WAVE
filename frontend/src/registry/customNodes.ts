@@ -698,11 +698,25 @@ const parseTypedInput = (declaration: string, index: number): CustomNodeArgument
   return { kind, name: single[1], fields: [{ kind, name: single[1] }] };
 };
 
+/** A typed tuple input (Nextflow 26): `tuple(meta: Map, reads: Path)`. */
+const parseTypedTuple = (declaration: string, index: number): CustomNodeArgument | null => {
+  const inner = declaration.match(/^tuple\s*\(([\s\S]*)\)\s*$/)?.[1];
+  if (inner === undefined) return null;
+  const parts = splitTopLevel(inner).map((part) => part.match(/^([A-Za-z_]\w*)\s*:\s*(\S[\s\S]*)$/));
+  if (parts.length === 0 || parts.some((part) => part === null)) return null;
+  const fields: CustomNodeArgumentField[] = (parts as RegExpMatchArray[]).map(([, name, type]) =>
+    isFileType(type) ? { kind: "path", name } : { kind: "val", name, meta: /^meta\d*$/.test(name) },
+  );
+  return { kind: "tuple", name: fields.find((field) => field.kind === "path")?.name ?? `tuple_${index + 1}`, fields };
+};
+
 const parseInputDeclaration = (
   declaration: string,
   index: number
 ): CustomNodeArgument | null => {
   if (!LEGACY_QUALIFIER.test(declaration)) return parseTypedInput(declaration, index);
+  const typedTuple = parseTypedTuple(declaration, index);
+  if (typedTuple) return typedTuple;
   // `path x`, `path(x)`, `path x, stageAs: 'y'`; `path '*'` (no name): input_<n>.
   const simple = declaration.match(/^(path|val|each|env|stdin|file)\b\s*\(?\s*([A-Za-z_][A-Za-z0-9_]*)?/);
   if (simple && !declaration.startsWith("tuple")) {

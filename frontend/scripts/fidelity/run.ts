@@ -6,6 +6,7 @@
 //   npx vite-node scripts/fidelity/run.ts -- [options] [pipeline ids…]
 //
 //   --small             only the small set (as CI runs on every pull request)
+//   --shard <i>/<n>     only every n-th pipeline, from the i-th (CI runs all of them in n jobs)
 //   --nextflow          also run `nextflow lint` and `nextflow run -preview -profile test`
 //                       (needs Java; the Nextflow launcher is downloaded when not on PATH)
 //   --stub              also run the original and the export with `-stub -profile test`
@@ -33,7 +34,7 @@ import { getWorkflowInputFiles } from "../../src/utils/inputFiles";
 import { importNextflowScript, type NfCoreCatalogForImport } from "../../src/workflows/import/importScript";
 import { readProject } from "../../src/workflows/import/readProject";
 import { projectSettings } from "../../src/workflows/importNextflowWorkflow";
-import { renamedGroup } from "../../src/groups/groups";
+import { groupProblem, renamedGroup, withGroup, withoutGroup } from "../../src/groups/groups";
 import { boxesOf, compareDag, type DagComparison, readCanvas, readDag } from "./dag";
 import { canKeepAsWritten, type ImportedSource, importedSourceFor, preserveSource, preservedExport, withoutNwaveParts } from "../../src/project/preservedSource";
 import { compareWorkflows, differingFiles, median, type ProjectTexts, type WorkflowComparison } from "./compare";
@@ -50,7 +51,7 @@ const option = (name: string): string | undefined => {
   const index = args.indexOf(name);
   return index === -1 ? undefined : args[index + 1];
 };
-const optionValues = new Set(["--cache", "--out"].flatMap((name) => (option(name) ? [option(name)] : [])));
+const optionValues = new Set(["--cache", "--out", "--shard"].flatMap((name) => (option(name) ? [option(name)] : [])));
 const wanted = args.filter((arg) => !arg.startsWith("--") && !optionValues.has(arg));
 const runStub = flag("--stub");
 /** Export as N-WAVE did before it kept a project's own code (to compare). */
@@ -58,7 +59,11 @@ const preserve = !flag("--generated");
 const runNextflow = flag("--nextflow") || runStub;
 const cacheDir = resolve(option("--cache") ?? join(tmpdir(), "nwave-fidelity"));
 const outDir = resolve(option("--out") ?? join(cacheDir, "out"));
-const selected = PIPELINES.filter((pipeline) => (wanted.length > 0 ? wanted.includes(pipeline.id) : !flag("--small") || pipeline.small));
+const shard = /^(\d+)\/(\d+)$/.exec(option("--shard") ?? "");
+if (option("--shard") !== undefined && (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2]))) throw new Error("--shard takes <i>/<n>, like 2/8");
+const selected = PIPELINES.filter((pipeline) => (wanted.length > 0 ? wanted.includes(pipeline.id) : !flag("--small") || pipeline.small)).filter(
+  (_, index) => !shard || index % Number(shard[2]) === Number(shard[1]) - 1,
+);
 
 // ---------------------------------------------------------------- files
 
@@ -388,6 +393,23 @@ const innermostStep = (nodes: Node<NodeData>[]): Node<NodeData> | undefined =>
     .filter((node) => node.type === "process" && typeof node.data.group === "string" && (node.data.outputs ?? []).length > 0)
     .sort((a, b) => ((b.data.groupParents as string[] | undefined)?.length ?? 0) - ((a.data.groupParents as string[] | undefined)?.length ?? 0))[0];
 
+/** Two steps of the innermost subworkflow, one reading the other's output, that can be grouped. */
+const groupablePair = (nodes: Node<NodeData>[], edges: Edge[]): string[] | null => {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const steps = nodes
+    .filter((node) => node.type === "process" && typeof node.data.group === "string" && !node.data.branch)
+    .sort((a, b) => ((b.data.groupParents as string[] | undefined)?.length ?? 0) - ((a.data.groupParents as string[] | undefined)?.length ?? 0));
+  for (const step of steps) {
+    for (const edge of edges.filter((candidate) => candidate.source === step.id)) {
+      const next = byId.get(edge.target);
+      if (next?.type !== "process" || next.data.group !== step.data.group || next.data.branch) continue;
+      const pair = [step.id, next.id];
+      if (groupProblem(nodes, edges, pair, "FIDELITY_GROUP") === null) return pair;
+    }
+  }
+  return null;
+};
+
 const EDITS: Edit[] = [
   // Moving steps changes no code: the export is the project as written.
   { id: "moved", apply: (nodes, edges) => ({ nodes: nodes.map((node) => ({ ...node, position: { x: node.position.x + 40, y: node.position.y + 40 } })), edges }) },
@@ -448,6 +470,49 @@ const EDITS: Edit[] = [
     apply: (nodes, edges) => {
       const group = innermostStep(nodes)?.data.group as string | undefined;
       return group ? { nodes: renamedGroup(nodes, group, `${group}_RENAMED`), edges } : null;
+    },
+  },
+  // An input reconnected: a step that read channel code made from another step's output reads that output itself.
+  {
+    id: "reconnect",
+    apply: (nodes, edges) => {
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      const sameGroup = (a: Node<NodeData>, b: Node<NodeData>) => a.data.group === b.data.group && JSON.stringify(a.data.branch ?? null) === JSON.stringify(b.data.branch ?? null);
+      for (const edge of edges) {
+        const code = byId.get(edge.source);
+        const target = byId.get(edge.target);
+        if (code?.type !== "channelOperator" || target?.type !== "process" || typeof target.data.group !== "string" || edge.data?.when) continue;
+        const into = edges.filter((other) => other.target === code.id);
+        const from = into.length === 1 ? byId.get(into[0].source) : undefined;
+        if (from?.type !== "process" || !sameGroup(from, target) || !sameGroup(code, target) || into[0].data?.when) continue;
+        const moved: Edge = { ...edge, id: `${edge.id}-reconnected`, source: from.id, sourceHandle: into[0].sourceHandle, data: { fromCode: true } };
+        return { nodes, edges: [...edges.filter((other) => other.id !== edge.id), moved] };
+      }
+      return null;
+    },
+  },
+  // Two steps of a subworkflow grouped: a workflow of their own, called where they were.
+  {
+    id: "group",
+    apply: (nodes, edges) => {
+      const pair = groupablePair(nodes, edges);
+      return pair ? { nodes: withGroup(nodes, pair, "FIDELITY_GROUP"), edges } : null;
+    },
+  },
+  // Grouped and ungrouped again: nothing changes.
+  {
+    id: "regroup",
+    apply: (nodes, edges) => {
+      const pair = groupablePair(nodes, edges);
+      return pair ? { nodes: withoutGroup(withGroup(nodes, pair, "FIDELITY_GROUP"), "FIDELITY_GROUP"), edges } : null;
+    },
+  },
+  // A subworkflow ungrouped: its steps in the workflow that called it.
+  {
+    id: "ungroup",
+    apply: (nodes, edges) => {
+      const group = innermostStep(nodes)?.data.group as string | undefined;
+      return group ? { nodes: withoutGroup(nodes, group), edges } : null;
     },
   },
   // A step added inside a subworkflow: that subworkflow changes.

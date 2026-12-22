@@ -9,7 +9,8 @@ name: Fidelity
 # imported in the browser (e2e/importPipelines.spec.ts).
 #
 # Pull requests run the small set; run the workflow by hand for every
-# pipeline, optionally with stub runs of the original and the export.
+# pipeline (in 8 jobs at once), optionally with stub runs of the original and
+# the export.
 on:
   pull_request:
   workflow_dispatch:
@@ -24,9 +25,13 @@ permissions:
 
 jobs:
   fidelity:
-    name: Fidelity (${{ github.event_name == 'workflow_dispatch' && 'all pipelines' || 'small set' }})
+    name: Fidelity (${{ github.event_name == 'workflow_dispatch' && format('all pipelines, {0} of 8', matrix.shard) || 'small set' }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[1, 2, 3, 4, 5, 6, 7, 8]' || '[1]') }}
     defaults:
       run:
         working-directory: frontend
@@ -61,12 +66,14 @@ jobs:
           "$JAVA_HOME_21_X64/bin/java" -version
 
       - name: Fidelity checks
-        run: >-
-          pnpm exec vite-node scripts/fidelity/run.ts --
-          --nextflow
-          ${{ github.event_name == 'workflow_dispatch' && inputs.stub && '--stub' || '' }}
-          ${{ github.event_name != 'workflow_dispatch' && '--small' || '' }}
-          --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
+        env:
+          EVENT: ${{ github.event_name }}
+          STUB: ${{ github.event_name == 'workflow_dispatch' && inputs.stub }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then selection=(--shard "$SHARD/8"); else selection=(--small); fi
+          if [ "$STUB" = true ]; then selection+=(--stub); fi
+          pnpm exec vite-node scripts/fidelity/run.ts -- --nextflow "${selection[@]}" --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
 
       # The same pipelines imported in the browser (the demo build): no console errors, no
       # problems but nf-core components to install, and the views show the same steps.
@@ -89,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fidelity-results
+          name: fidelity-results-${{ matrix.shard }}
           path: |
             ${{ env.FIDELITY_CACHE }}/out/results.*
             ${{ env.FIDELITY_CACHE }}/out/*/export

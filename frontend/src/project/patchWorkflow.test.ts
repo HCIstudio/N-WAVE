@@ -148,6 +148,168 @@ describe("patchWorkflow", () => {
     expect(patched).not.toContain("TO_FTP(");
   });
 
+  it("reads the outputs of steps grouped from the group, where the original gathers them otherwise", () => {
+    const own = [
+      "workflow FILTER {",
+      "    take:",
+      "    reads",
+      "",
+      "    main:",
+      "    ch_versions = channel.empty()",
+      "    SORT ( reads )",
+      "    ch_versions = ch_versions.mix(SORT.out.versions.first())",
+      "    ORPHANS ( SORT.out.bam )",
+      "    ch_versions = ch_versions.mix(ORPHANS.out.versions.first())",
+      "    STATS ( ORPHANS.out.bam )",
+      "",
+      "    emit:",
+      "    bam      = ORPHANS.out.bam // channel: [ val(meta), bam ]",
+      "    tuples   = SORT.out.versions.mix(",
+      "        ORPHANS.out.versions",
+      "    )",
+      "    versions = ch_versions",
+      "}",
+    ].join("\n");
+    const was = [
+      "workflow FILTER {",
+      "    take:",
+      "    reads",
+      "",
+      "    main:",
+      "    SORT(reads)",
+      "    ORPHANS(SORT.out.bam)",
+      "    STATS(ORPHANS.out.bam)",
+      "    ch_versions_filter = channel.empty().mix(",
+      "        SORT.out.versions.first(),",
+      "        ORPHANS.out.versions.first()",
+      "    )",
+      "    filter_tuples = SORT.out.versions.mix(",
+      "        ORPHANS.out.versions",
+      "    )",
+      "",
+      "    emit:",
+      "    bam = ORPHANS.out.bam",
+      "    tuples = filter_tuples",
+      "    versions = ch_versions_filter",
+      "}",
+    ].join("\n");
+    const now = [
+      "workflow FILTER {",
+      "    take:",
+      "    reads",
+      "",
+      "    main:",
+      "    GROUP(reads)",
+      "    STATS(GROUP.out.bam)",
+      "    ch_versions_filter = channel.empty().mix(",
+      "        GROUP.out.sort_versions.first(),",
+      "        GROUP.out.orphans_versions.first()",
+      "    )",
+      "    filter_tuples = GROUP.out.sort_versions.mix(",
+      "        GROUP.out.orphans_versions",
+      "    )",
+      "",
+      "    emit:",
+      "    bam = GROUP.out.bam",
+      "    tuples = filter_tuples",
+      "    versions = ch_versions_filter",
+      "}",
+    ].join("\n");
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).toBe(
+      [
+        "workflow FILTER {",
+        "    take:",
+        "    reads",
+        "",
+        "    main:",
+        "    ch_versions = channel.empty()",
+        "    GROUP(reads)",
+        "    ch_versions = ch_versions.mix(GROUP.out.sort_versions.first())",
+        "    ch_versions = ch_versions.mix(GROUP.out.orphans_versions.first())",
+        "    STATS ( GROUP.out.bam )",
+        "",
+        "    emit:",
+        "    bam      = GROUP.out.bam // channel: [ val(meta), bam ]",
+        "    tuples   = GROUP.out.sort_versions.mix(",
+        "        GROUP.out.orphans_versions",
+        "    )",
+        "    versions = ch_versions",
+        "}",
+      ].join("\n"),
+    );
+  });
+
+  it("moves a statement the generated code only moved as written", () => {
+    const own = ["workflow W {", "    main:", "    PRIDE(ids.pride, categories, skip)", "    SRA(ids.sra)", "    REPORT(SRA.out.tsv)", "}"].join("\n");
+    const was = ["workflow W {", "    main:", "    PRIDE(ids.pride)", "    SRA(ids.sra)", "    REPORT(SRA.out.tsv)", "}"].join("\n");
+    const now = ["workflow W {", "    main:", "    SRA(ids.sra)", "    REPORT(SRA.out.tsv)", "    PRIDE(ids.pride)", "    MORE(SRA.out.tsv)", "}"].join("\n");
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).toContain("    PRIDE(ids.pride, categories, skip)");
+    expect(patched).not.toContain("PRIDE(ids.pride)\n");
+    expect(patched).toContain("    MORE(SRA.out.tsv)");
+  });
+
+  it("reconnects an input the original writes as inline channel code", () => {
+    const own = [
+      "workflow INTERVALS {",
+      "    take:",
+      "    fasta_fai",
+      "    nucleotides",
+      "",
+      "    main:",
+      "    if (!params.intervals) {",
+      "        BUILD(fasta_fai)",
+      "        combined = BUILD.out.output",
+      "        CREATE(combined.map{ _meta, path -> path }, nucleotides)",
+      "    } else {",
+      "        CREATE(file(params.intervals), nucleotides)",
+      "    }",
+      "",
+      "    emit:",
+      "    bed = CREATE.out.bed",
+      "}",
+    ].join("\n");
+    const generated = (input: string) =>
+      [
+        "workflow INTERVALS {",
+        "    take:",
+        "    fasta_fai",
+        "    nucleotides",
+        "",
+        "    main:",
+        "    if (!params.intervals) {",
+        "        BUILD(fasta_fai)",
+        "        ch_map = BUILD.out.output.map{ _meta, path -> path }",
+        `        CREATE_2(${input}, nucleotides)`,
+        "        ch_combined = BUILD.out.output",
+        "    } else {",
+        "        CREATE(file(params.intervals), nucleotides)",
+        "    }",
+        "",
+        "    emit:",
+        "    bed = CREATE.out.bed",
+        "}",
+      ].join("\n");
+    const patched = patchWorkflow(own, generated("ch_map"), generated("BUILD.out.output")) as string;
+    expect(patched).toContain("        CREATE(combined, nucleotides)");
+    expect(patched.replace("        CREATE(combined, nucleotides)", "        CREATE(combined.map{ _meta, path -> path }, nucleotides)")).toBe(own);
+  });
+
+  it("removes the calls of steps grouped into a new workflow, calls it, and emits its output", () => {
+    const own = "workflow RNASEQ {\n    take:\n    read_pairs_ch\n    transcriptome\n\n    main:\n    index = INDEX(transcriptome)\n    fastqc_ch = FASTQC(read_pairs_ch)\n    quant_ch = QUANT(read_pairs_ch, index)\n\n    emit:\n    fastqc = fastqc_ch\n    quant = quant_ch\n}";
+    const was = "workflow RNASEQ {\n    take:\n    read_pairs_ch\n\n    main:\n    ch_index_transcriptome = params.transcriptome\n    fastqc_ch_rnaseq = FASTQC(read_pairs_ch)\n    index = INDEX(ch_index_transcriptome)\n    quant_ch_rnaseq = QUANT(read_pairs_ch, INDEX.out)\n\n    emit:\n    fastqc = FASTQC.out\n    quant = QUANT.out\n}";
+    const now = "workflow RNASEQ {\n    take:\n    read_pairs_ch\n\n    main:\n    ch_index_transcriptome = params.transcriptome\n    fastqc_ch_rnaseq = FASTQC(read_pairs_ch)\n    FIDELITY_GROUP(ch_index_transcriptome, read_pairs_ch)\n\n    emit:\n    fastqc = FASTQC.out\n    quant = FIDELITY_GROUP.out.quant\n}";
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).not.toContain("INDEX(");
+    expect(patched).not.toContain("QUANT(");
+    expect(patched).toContain("    FIDELITY_GROUP(transcriptome, read_pairs_ch)");
+    expect(patched).toContain("    quant = FIDELITY_GROUP.out.quant");
+    // The rest as written.
+    expect(patched).toContain("    fastqc_ch = FASTQC(read_pairs_ch)");
+    expect(patched).toContain("    fastqc = fastqc_ch");
+  });
+
   it("finds a removed statement the generator writes in another order", () => {
     const reordered = `workflow FETCH {
     main:

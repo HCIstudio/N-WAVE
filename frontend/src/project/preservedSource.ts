@@ -13,6 +13,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { GENERATED_HEADER } from "../generators/core/generateNextflowScript";
+import { withoutGroup } from "../groups/groups";
 import { LAYOUT_PREFIX } from "../generators/core/layoutComment";
 import {
   blockBody,
@@ -25,6 +26,7 @@ import {
   workflowSections,
 } from "../workflows/import/nextflowSource";
 import { directoryOf, normalizePath, relativePath } from "../workflows/import/projectPaths";
+import { callAt, inlinedCall } from "./inlineWorkflow";
 import { patchWorkflow } from "./patchWorkflow";
 import { statementsOf } from "./projectConfig";
 
@@ -190,30 +192,6 @@ const namesIn = (text: string): Set<string> => {
 
 const lowerSnake = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "step";
 
-/** The arguments of the first call `name(...)` from `from` on, with where the call's brackets are. */
-const callAt = (code: string, masked: string, from: number): { open: number; close: number; args: string[] } | null => {
-  const open = masked.indexOf("(", from);
-  if (open === -1) return null;
-  const args: string[] = [];
-  let depth = 0;
-  let start = open + 1;
-  for (let index = open; index < masked.length; index += 1) {
-    const char = masked[index];
-    if ("([{".includes(char)) depth += 1;
-    else if (")]}".includes(char)) {
-      depth -= 1;
-      if (depth === 0) {
-        if (code.slice(start, index).trim() !== "" || args.length > 0) args.push(code.slice(start, index).trim());
-        return { open, close: index, args };
-      }
-    } else if (char === "," && depth === 1) {
-      args.push(code.slice(start, index).trim());
-      start = index + 1;
-    }
-  }
-  return null;
-};
-
 /**
  * The generated code with each workflow's takes and emits as they were before the edit, where the
  * edit only reordered or dropped some: N-WAVE writes takes in the order the steps first use them and
@@ -371,13 +349,42 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   };
 
   /**
+   * Groups ungrouped on the canvas (their steps still on it): the workflow that called the group,
+   * as written with the group's code in place of its call (inlineWorkflow.ts), is patched against
+   * the canvas as imported without that group.
+   */
+  const ungrouped = new Map<string, { original: string; was: TopLevelItem; group: string }>();
+  const groupsNow = new Set(nodes.flatMap((node) => [node.data.group, ...((node.data.groupParents as string[] | undefined) ?? [])]).filter((group): group is string => typeof group === "string"));
+  for (const group of workflowsBefore.keys()) {
+    if (group === "" || workflowsNow.has(group) || groupsNow.has(group) || [...renamedFrom.values()].includes(group)) continue;
+    const steps = new Set(
+      imported.canvas.nodes.filter((node) => node.data.group === group || ((node.data.groupParents as string[] | undefined) ?? []).includes(group)).map((node) => node.id),
+    );
+    if (!nodes.some((node) => steps.has(node.id))) continue;
+    const callers_ = [...workflowsBefore].filter(([name, item]) => name !== group && calledNames(blockBody(item.text)).has(group)).map(([name]) => name);
+    const caller = callers_[0];
+    if (callers_.length !== 1 || !workflowsNow.has(caller)) continue;
+    const origin = originOf(group);
+    const callerOriginal = originalItem(originOf(caller));
+    const groupOriginal = originalItem(origin);
+    if (!origin || !callerOriginal || !groupOriginal) continue;
+    // By the name the caller calls it as written.
+    const original = [origin.call, group, origin.name].filter((name): name is string => Boolean(name)).reduce<string | null>((found, name) => found ?? inlinedCall(callerOriginal.text, groupOriginal.text, name), null);
+    if (original === null) continue;
+    const without = splitGenerated(generate(withoutGroup(imported.canvas.nodes, group), imported.canvas.edges));
+    const was = topLevelItems(takesInOrder(without.code, before.code, itemsBefore).code).find((item) => item.kind === "workflow" && item.name === caller);
+    if (was) ungrouped.set(caller, { original, was, group });
+  }
+
+  /**
    * Edited workflows written as a change of the code as written (patchWorkflow.ts): where the edit
    * leaves the workflow's takes and emits as they were, the original keeps them and its callers.
    */
   const patched = new Map<string, string>();
   const why: Record<string, string> = {};
   for (const [name, is] of workflowsNow) {
-    const was = workflowsBefore.get(name);
+    const inlined = ungrouped.get(name);
+    const was = inlined?.was ?? workflowsBefore.get(name);
     const original = originalItem(originOf(name));
     if (unchanged(name)) continue;
     if (!was || !original || (name !== "" && originOf(name) === undefined)) {
@@ -390,7 +397,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       why[name] = "its takes or emits changed";
       continue;
     }
-    const code = patchWorkflow(original.text, was.text, is.text, droppedEmits);
+    const code = patchWorkflow(inlined?.original ?? original.text, was.text, is.text, droppedEmits);
     if (code !== null) patched.set(name, code);
     else why[name] = "the edit couldn't be placed in its code as written";
   }
@@ -417,7 +424,10 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   for (let changed = true; changed; ) {
     changed = false;
     for (const name of [...kept]) {
-      const misfit = (callees.get(name) ?? []).some((callee) => !kept.has(callee) && !fits(callee)) || (callers.get(name) ?? []).some((caller) => !kept.has(caller) && !fits(name));
+      // A workflow new on the canvas (steps grouped) is written as it is: its caller's patch calls it so.
+      const isNew = (callee: string) => why[callee] === "new on the canvas" && !workflowsBefore.has(callee);
+      const misfit =
+        (callees.get(name) ?? []).some((callee) => !kept.has(callee) && !fits(callee) && !isNew(callee)) || (callers.get(name) ?? []).some((caller) => !kept.has(caller) && !fits(name));
       if (misfit) {
         kept.delete(name);
         why[name] ??= "a workflow it calls, or one that calls it, was rewritten";
@@ -464,7 +474,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const item = definitionsNow.get(name);
     if (!item) return null;
     for (const at of definedIn.values()) {
-      const renamed = item.text.replace(new RegExp(`^(process|def\\s+(?:[A-Za-z_][\\w<>,]*\\s+)?)${name}\\b`), `$1${at.name}`);
+      const renamed = item.text.replace(new RegExp(`^(process\\s+|def\\s+(?:[A-Za-z_][\\w<>,]*\\s+)?)${name}\\b`), `$1${at.name}`);
       if (at.name !== name && normalized(renamed) === normalized(at.item.text)) return { file: at.file, name: at.name };
     }
     return null;
@@ -472,6 +482,17 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   // An edited process or function goes in place of the original; a new one into a file of its own
   // (a process) or the main script (a function).
   const added = new Map<string, string>();
+  const addDefinition = (name: string, item: TopLevelItem): string => {
+    if (item.kind === "process") {
+      const file = `modules/local/${lowerSnake(name)}/main.nf`;
+      files[file] = `${item.text}\n`;
+      added.set(name, file);
+      return file;
+    }
+    files[main] = withDefinition(files[main], item.text);
+    added.set(name, main);
+    return main;
+  };
   for (const [name, item] of definitionsNow) {
     if (!changedDefinition(name)) continue;
     const at = definedIn.get(name);
@@ -480,15 +501,23 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       continue;
     }
     if (copyOf(name)) continue;
-    if (item.kind === "process") {
-      const file = `modules/local/${lowerSnake(name)}/main.nf`;
-      files[file] = `${item.text}\n`;
-      added.set(name, file);
-    } else {
-      files[main] = withDefinition(files[main], item.text);
-      added.set(name, main);
-    }
+    addDefinition(name, item);
   }
+  /** Where the project's files include a name from: one module, whichever file includes it. */
+  const includedIn = (called: string): { name: string; target: { file: string } | { path: string } } | null => {
+    const found = new Map<string, { name: string; target: { file: string } | { path: string } }>();
+    for (const [path, text] of Object.entries(ownFiles)) {
+      for (const item of topLevelItems(text)) {
+        if (item.kind !== "include") continue;
+        for (const include of readIncludeItem(item.text)) {
+          if (include.alias !== called) continue;
+          const target = include.path.startsWith(".") ? { file: normalizePath(`${directoryOf(path)}/${include.path}`) } : { path: include.path };
+          found.set(`${include.name} ${"file" in target ? target.file : target.path}`, { name: include.name, target });
+        }
+      }
+    }
+    return found.size === 1 ? [...found.values()][0] : null;
+  };
   /** Where a name the code calls is defined: a file of the project, or an include as the script has it. */
   const locate = (called: string): { name: string; target: { file: string } | { path: string } } | null => {
     const workflow = placed.get(called);
@@ -501,6 +530,12 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (copy) return { name: copy.name, target: { file: copy.file } };
     const include = includesNow.get(called);
     if (include) return { name: include.name, target: include.path.startsWith(".") ? { file: normalizePath(include.path) } : { path: include.path } };
+    // One the project's files include (a module of nf-core): from where they include it, when that is one place.
+    const written = includedIn(called);
+    if (written) return written;
+    // One the generated script defines (a helper of its own) that the project's code didn't need until now.
+    const definition = definitionsNow.get(called);
+    if (definition) return { name: called, target: { file: addDefinition(called, definition) } };
     return null;
   };
   const resolveTarget = (target: { file: string } | { path: string }): { file: string } | { path: string } => {
@@ -529,6 +564,26 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (!item) continue;
     files[at.file] = replaceItem(files[at.file], item, code);
     needs.set(at.file, new Set([...(needs.get(at.file) ?? []), ...calledNames(code)]));
+  }
+  // A group's code in its caller: what it calls, included as the group's file included it.
+  for (const [caller, { group }] of ungrouped) {
+    const at = placed.get(caller);
+    const origin = originOf(group);
+    const groupItem = originalItem(origin);
+    if (!changed.includes(caller) || !at || !origin || !groupItem || !(at.file in files)) continue;
+    const called = calledNames(blockBody(groupItem.text));
+    const known = namesIn(files[at.file]);
+    const groupFile = ownFiles[origin.file];
+    const lines = includesOf(groupFile, origin.file, at.file).filter((line) => {
+      const [include] = readIncludeItem(line);
+      return include !== undefined && called.has(include.alias) && !known.has(include.alias);
+    });
+    for (const item of topLevelItems(groupFile)) {
+      if ((item.kind === "process" || item.kind === "function" || item.kind === "workflow") && item.name && item.name !== origin.name && called.has(item.name) && !known.has(item.name)) {
+        lines.push(includeLine(at.file, item.name, item.name, { file: origin.file }));
+      }
+    }
+    files[at.file] = withIncludes(files[at.file], lines);
   }
   for (const name of rewritten) {
     const at = placed.get(name) as { file: string; name: string };
@@ -559,8 +614,8 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       else lines.push(line);
     }
     files[file] = withIncludes(files[file], lines);
-    // The include of a renamed group's old name, where nothing calls it any more.
-    for (const old of renamedFrom.values()) {
+    // The include of a renamed group's old name, or of a group ungrouped, where nothing calls it any more.
+    for (const old of [...renamedFrom.values(), ...[...ungrouped.values()].map((entry) => entry.group)]) {
       if (calledNames(files[file]).has(old)) continue;
       const item = topLevelItems(files[file]).find((candidate) => candidate.kind === "include" && readIncludeItem(candidate.text).some((include) => include.alias === old));
       if (!item) continue;

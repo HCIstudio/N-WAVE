@@ -35,7 +35,9 @@ const similarity = (leftTokens: string[], rightTokens: string[]): number => {
   const left = leftTokens.map((token) => token.toLowerCase().replace(/^params\./, ""));
   const right = rightTokens.map((token) => token.toLowerCase().replace(/^params\./, ""));
   const value = dice(left, right);
-  return left[0] !== undefined && left[0] === right[0] ? 0.5 + value / 2 : value;
+  // A step called again is `STEP_2` in the generated code.
+  const head = (token: string | undefined) => token?.replace(/_\d+$/, "");
+  return left[0] !== undefined && head(left[0]) === head(right[0]) ? 0.5 + value / 2 : value;
 };
 
 /** Code with its comments as spaces (strings as written). */
@@ -320,9 +322,20 @@ const lexed = (code: string): Array<{ text: string; start: number; end: number }
  * run of tokens that changed is found once in the original and replaced (names as the original has
  * them). Null when a change can't be placed so.
  */
-const editedInPlace = (original: string, before: string, now: string, names: Map<string, string>, takes: string[] = []): string | null => {
+const editedInPlace = (original: string, before: string, now: string, names: Map<string, string>, takes: string[] = [], inline: Map<string, string> = new Map()): string | null =>
+  (inline.size > 0 ? tokensEdited(original, before, now, names, takes, inline) : null) ?? tokensEdited(original, before, now, names, takes, new Map());
+
+const tokensEdited = (original: string, before: string, now: string, names: Map<string, string>, takes: string[], inline: Map<string, string>): string | null => {
   const own = lexed(original);
   const ownTokens = new Set(own.map((token) => token.text));
+  // A channel the generator names that the original writes inline: its code.
+  const expanded = (tokens: Array<{ text: string }>, depth = 0): Array<{ text: string }> =>
+    tokens.flatMap((token, n) => {
+      // Not where it is set.
+      const setHere = tokens[n + 1]?.text === "=" && tokens[n + 2]?.text !== "=";
+      const code = depth < 4 && !setHere && !ownTokens.has(token.text) ? inline.get(token.text) : undefined;
+      return code === undefined ? [token] : expanded(lexed(code), depth + 1);
+    });
   // `params.x` where the code as written has a take `x` it is passed.
   const asWritten = (token: string) => {
     const name = names.get(token);
@@ -330,8 +343,8 @@ const editedInPlace = (original: string, before: string, now: string, names: Map
     const param = token.startsWith("params.") ? token.slice("params.".length) : "";
     return param && !ownTokens.has(token) && takes.includes(param) ? param : token;
   };
-  const left = lexed(before).map((token) => asWritten(token.text));
-  const right = lexed(now).map((token) => asWritten(token.text));
+  const left = expanded(lexed(before)).map((token) => asWritten(token.text));
+  const right = expanded(lexed(now)).map((token) => asWritten(token.text));
   const pairs = [...commonPairs(left, right), [left.length, right.length] as [number, number]];
   /** Each change: the tokens `left[start, end)` become `to`. */
   const hunks: Array<{ start: number; end: number; to: string[] }> = [];
@@ -377,13 +390,21 @@ const editedInPlace = (original: string, before: string, now: string, names: Map
     }
   }
   let result = original;
-  for (const change of edits.sort((x, y) => y.start - x.start)) result = result.slice(0, change.start) + change.text + result.slice(change.end);
+  for (const change of edits.sort((x, y) => y.start - x.start)) {
+    // Code taken out from between two spaces leaves one.
+    const end = change.text === "" && result[change.start - 1] === " " && result[change.end] === " " ? change.end + 1 : change.end;
+    result = result.slice(0, change.start) + change.text + result.slice(end);
+  }
   return result;
 };
 
 /** Tokens written back as code: a space between two that would run together, and after a comma. */
 const joinedTokens = (tokens: string[]): string =>
   tokens.reduce((text, token) => {
+    // A closure as Groovy code writes it: `.map { it -> x }`.
+    if (token === "{" || token === "->") return text && !/[\s(]$/.test(text) ? `${text} ${token}` : text + token;
+    if (token === "}") return /[\s{]$/.test(text) ? `${text.replace(/\s+$/, "")}${text.endsWith("{") ? "" : " "}}` : `${text} }`;
+    if (/(?:\{|->)$/.test(text)) return `${text} ${token}`;
     if (text && /[\w'"]$/.test(text) && /^[\w'"]/.test(token)) return `${text} ${token}`;
     return text.endsWith(",") ? `${text} ${token}` : text + token;
   }, "");
@@ -420,8 +441,78 @@ export const patchWorkflow = (original: string, before: string, now: string, dro
   // What the code reads after the edit: its names, the variables it sets left out where it sets them.
   const readNow = new Set(identifiers(maskSource(withoutComments(now)).replace(/(^|\n)([ \t]*)[A-Za-z_]\w*([ \t]*=(?!=))/g, "$1$2$3")));
   const dead = new Set([...maskSource(withoutComments(was ? before.slice(was.at) : "")).matchAll(/(?:^|\n)[ \t]*([A-Za-z_]\w*)[ \t]*=(?!=)/g)].map((match) => match[1]).filter((name) => !readNow.has(name)));
-  const patched = patchStatements(original, own, was.statements, is.statements, { takeNames, originalTakes, droppedEmits, dead });
-  return patched === null ? null : withoutGone(patched, before, now);
+  const outputRenames = new Map<string, string>();
+  const emitText = workflowSections(blockBody(original)).emit;
+  const patched = patchStatements(original, own, was.statements, is.statements, { takeNames, originalTakes, droppedEmits, dead, emitText, outputRenames });
+  const emitsRenamed = patched === null ? null : withEmitOutputsRenamed(patched, outputRenames);
+  const kept = emitsRenamed === null ? null : withoutGone(emitsRenamed, before, now);
+  return kept === null ? null : withEmits(kept, before, now, takeNames);
+};
+
+const OUTPUT_REFERENCE = /(?<![\w.])([A-Z][A-Z0-9_]*)\s*\.\s*out(?:\s*\.\s*([A-Za-z_]\w*))?(?![\w$])/g;
+const outputKey = (step: string, output: string | undefined) => (output === undefined ? `${step}.out` : `${step}.out.${output}`);
+
+/** Code with the outputs of `renames` (`A.out.x` → `G.out.y`) replaced, outside strings and comments. */
+const withOutputsReplaced = (text: string, renames: Map<string, string>): string => {
+  if (renames.size === 0) return text;
+  let out = "";
+  let last = 0;
+  for (const match of maskSource(blankComments(text)).matchAll(OUTPUT_REFERENCE)) {
+    const to = renames.get(outputKey(match[1], match[2]));
+    if (to === undefined) continue;
+    out += text.slice(last, match.index) + to;
+    last = (match.index ?? 0) + match[0].length;
+  }
+  return out + text.slice(last);
+};
+
+/** The workflow with the outputs read from elsewhere now replaced in its emit section. */
+const withEmitOutputsRenamed = (code: string, renames: Map<string, string>): string => {
+  if (renames.size === 0) return code;
+  const emitAt = maskSource(code).search(/\n[ \t]*emit\s*:/);
+  return emitAt === -1 ? code : code.slice(0, emitAt) + withOutputsReplaced(code.slice(emitAt), renames);
+};
+
+/** A workflow's emits written `name = expression` on a line each, by name. */
+const emitsOf = (text: string): Map<string, string> =>
+  new Map(
+    withoutComments(workflowSections(blockBody(text)).emit)
+      .split("\n")
+      .map((line) => line.trim().match(/^([A-Za-z_]\w*)\s*=\s*(.+)$/))
+      .filter((match): match is RegExpMatchArray => match !== null)
+      .map((match) => [match[1], match[2].trim()]),
+  );
+
+/**
+ * The code with each emit the edit changed (`quant = QUANT.out` now `quant = GROUP.out.quant`) changed
+ * as written. An emit the original doesn't write on a line of its own (emits folded into one), or whose
+ * new expression reads a variable the code doesn't have, stays as written.
+ */
+const withEmits = (code: string, before: string, now: string, takeNames: Array<[string, string]>): string => {
+  const was = emitsOf(before);
+  const is = emitsOf(now);
+  const changed = [...is].filter(([name, expression]) => was.has(name) && normalized(was.get(name) as string) !== normalized(expression));
+  if (changed.length === 0) return code;
+  const emitAt = maskSource(code).search(/\n[ \t]*emit\s*:/);
+  if (emitAt === -1) return code;
+  const takes = new Map(takeNames);
+  const mainText = maskSource(withoutComments(code.slice(0, emitAt)));
+  let emits = code.slice(emitAt);
+  for (const [name, expression] of changed) {
+    // The generated takes by the original's names.
+    const written = expression.replace(/(?<![\w.$])([a-z_]\w*)(?![\w$(])/g, (word) => takes.get(word) ?? word);
+    const reads = [...maskSource(written).matchAll(/(?<![\w.$])([a-z_]\w*)(?![\w$(:])/g)].map((match) => match[1]);
+    if (reads.some((variable) => !new RegExp(`(?<![\\w.$])${variable}\\s*=(?!=)`).test(mainText) && !takeNames.some(([, original]) => original === variable))) continue;
+    const line = new RegExp(`^([ \\t]*${name}[ \\t]*=[ \\t]*)(.+)$`, "m");
+    const found = emits.match(line);
+    if (!found) continue;
+    // A comment after it stays; an expression already so stays as it is.
+    const rest = found[2];
+    const comment = blankComments(rest).length === rest.length ? rest.slice(blankComments(rest).trimEnd().length) : "";
+    if (normalized(rest) === normalized(written)) continue;
+    emits = emits.replace(line, (_all, head: string) => `${head}${written}${comment}`);
+  }
+  return code.slice(0, emitAt) + emits;
 };
 
 /** Where the matching bracket of the one at `open` is. */
@@ -571,15 +662,28 @@ interface Context {
   names?: Map<string, string>;
   /** Variables set before the edit that nothing reads after it: setting them is dead code, which the original keeps. */
   dead?: Set<string>;
+  /** Channels the generator names that the original writes inline where they are used, by their code. */
+  inline?: Map<string, string>;
+  /** The original's emit section: it reads outputs too. */
+  emitText?: string;
+  /** Outputs of steps no longer called, read from elsewhere now (as the original writes them): for the emits. */
+  outputRenames?: Map<string, string>;
 }
 
 /** The variable a statement sets (`x = …`), if it sets one. */
 const assignedName = (statement: Statement): string | undefined => withoutComments(statement.text).trim().match(/^([A-Za-z_]\w*)\s*=(?!=)/)?.[1];
 
+/** The variable a statement sets by channel code only (not by calling a step: a removed step's call goes). */
+const deadName = (statement: Statement, dead: Set<string> | undefined): string | undefined => {
+  const name = assignedName(statement);
+  if (name === undefined || !dead?.has(name)) return undefined;
+  return /(?<![\w.])[A-Z][A-Z0-9_]*\s*\(/.test(maskSource(withoutComments(statement.text))) ? undefined : name;
+};
+
 /** Whether a block only sets variables nothing reads any more. */
 const onlyDead = (body: string, dead: Set<string> | undefined): boolean => {
   const statements = splitWorkflowStatements(body);
-  return statements.length > 0 && statements.every((statement) => dead?.has(assignedName(statement) ?? "") === true);
+  return statements.length > 0 && statements.every((statement) => deadName(statement, dead) !== undefined);
 };
 
 /**
@@ -635,13 +739,25 @@ const patchStatements = (
     const from = generatedTokens[i];
     const to = originalTokens[j];
     // Between the names both have, names that differ one for one.
-    const pairs = commonPairs(from, to);
+    const pairs = [...commonPairs(from, to), [from.length, to.length] as [number, number]];
     let lastFrom = 0;
     let lastTo = 0;
-    for (const [a, b] of [...pairs, [from.length, to.length] as [number, number]]) {
-      if (a - lastFrom === b - lastTo) for (let k = 0; k < a - lastFrom; k += 1) vote(from[lastFrom + k], to[lastTo + k]);
+    const segments: Array<[number, number, number, number]> = [];
+    for (const [a, b] of pairs) {
+      segments.push([lastFrom, a, lastTo, b]);
       lastFrom = a + 1;
       lastTo = b + 1;
+    }
+    // What a statement sets stands for what the other sets only where the two are alike in all but names
+    // (`ch_x = A.out.y.map {…}` is not `x = A.out.y`).
+    const target = assignedName(was.statements[i]);
+    const alikeButNames = segments.every(([a0, a1, b0, b1]) => a1 - a0 === b1 - b0);
+    for (const [a0, a1, b0, b1] of segments) {
+      if (a1 - a0 !== b1 - b0) continue;
+      for (let k = 0; k < a1 - a0; k += 1) {
+        if (!alikeButNames && a0 + k === 0 && from[0] === target) continue;
+        vote(from[a0 + k], to[b0 + k]);
+      }
     }
   }
   for (const [take, name] of takeNames) vote(take, name);
@@ -649,6 +765,22 @@ const patchStatements = (
   for (const [from, counts] of votes) {
     const [best] = [...counts].sort((a, b) => b[1] - a[1]);
     if (best) names.set(from, best[0]);
+  }
+
+  // Channels the generator names (`ch_x = …`) that the original has no name for: written inline where used.
+  const inline = new Map(context.inline);
+  const setCount = new Map<string, number>();
+  for (const statement of was.statements) {
+    const name = assignedName(statement);
+    if (name !== undefined) setCount.set(name, (setCount.get(name) ?? 0) + 1);
+  }
+  for (const statement of was.statements) {
+    const assignment = withoutComments(statement.text).trim().match(/^([A-Za-z_]\w*)\s*=(?!=)\s*([\s\S]+)$/);
+    // Set once, here (a channel set again, in an `if`, say, is not one code).
+    if (!assignment || setCount.get(assignment[1]) !== 1 || context.inline?.has(assignment[1]) || originalTokens.some((tokens) => tokens.includes(assignment[1]))) continue;
+    // Channel code only: a step's call is not written twice.
+    if (/(?<![\w.])[A-Z][A-Z0-9_]*\s*\(/.test(maskSource(assignment[2]))) continue;
+    inline.set(assignment[1], assignment[2].trim());
   }
 
   // A statement changed one for one (a setting, a name): changed where it is written, as written.
@@ -746,6 +878,54 @@ const patchStatements = (
     aliasNames.add(name);
     return true;
   };
+  /**
+   * Outputs of steps no longer called that are read from elsewhere now (steps grouped: `SORT.out.bam`
+   * is `GROUP.out.bam`), by the reference as the original writes it.
+   */
+  const outputRenames = new Map<string, string>();
+  /** The outputs of steps no longer called that a statement now reads from elsewhere, where its code is otherwise the same. */
+  const renamesIn = (i: number, k: number): Map<string, string> | null => {
+    const references = (text: string) => [...maskSource(withoutComments(text)).matchAll(OUTPUT_REFERENCE)];
+    const shape = (text: string) => normalized(maskSource(withoutComments(text)).replace(OUTPUT_REFERENCE, "\0"));
+    const wasText = was.statements[i].text;
+    const isText = is.statements[k].text;
+    if (shape(wasText) !== shape(isText)) return null;
+    const from = references(wasText);
+    const to = references(isText);
+    if (from.length !== to.length) return null;
+    const renames = new Map<string, string>();
+    for (let n = 0; n < from.length; n += 1) {
+      const before = outputKey(from[n][1], from[n][2]);
+      const after = outputKey(to[n][1], to[n][2]);
+      if (before === after) continue;
+      if (!gone.has(from[n][1])) return null;
+      const asWritten = outputKey(names.get(from[n][1]) ?? from[n][1], from[n][2]);
+      if (renames.has(asWritten) && renames.get(asWritten) !== after) return null;
+      renames.set(asWritten, after);
+    }
+    return renames.size > 0 ? renames : null;
+  };
+  /** Noted for the emits, which read outputs too. */
+  const noteRenames = (renames: Map<string, string>) => {
+    for (const [reference, to] of renames) if (!context.outputRenames?.has(reference)) context.outputRenames?.set(reference, to);
+  };
+  /** A statement the original writes otherwise, changed only by such outputs: they change where the original reads them. */
+  const outputsRenamed = (i: number, k: number): boolean => {
+    const renames = renamesIn(i, k);
+    if (!renames) return false;
+    // Each one read in the original (its main code or its emits).
+    const readInOriginal = new Set(
+      [...own.statements.map((statement) => statement.text), context.emitText ?? ""].flatMap((text) =>
+        [...maskSource(withoutComments(text)).matchAll(OUTPUT_REFERENCE)].map((match) => outputKey(match[1], match[2])),
+      ),
+    );
+    if (![...renames.keys()].every((reference) => readInOriginal.has(reference))) return false;
+    for (const [reference, to] of renames) outputRenames.set(reference, to);
+    noteRenames(renames);
+    return true;
+  };
+  /** A statement as written with the outputs read from elsewhere now. */
+  const withOutputsRenamed = (text: string): string => withOutputsReplaced(text, outputRenames);
   const pairedBefore = new Set<number>();
   const pairedNow = new Set<number>();
   let lastBefore = 0;
@@ -755,13 +935,13 @@ const patchStatements = (
     const at = matched.get(i);
     if (at === undefined) {
       // A channel the generator names that the original writes inline where it is used.
-      return inlinedAlias(i, k) || onlyDropped(i, k);
+      return inlinedAlias(i, k) || onlyDropped(i, k) || outputsRenamed(i, k);
     }
     if (changedInPlace.has(at)) return false;
     const ownText = own.statements[at].text;
     const wasText = was.statements[i].text;
     const isText = is.statements[k].text;
-    const text = branchesPatched(ownText, wasText, isText, { ...context, names }) ?? editedInPlace(ownText, wasText, isText, names, originalTakes);
+    const text = branchesPatched(ownText, wasText, isText, { ...context, names, inline }) ?? editedInPlace(ownText, wasText, isText, names, originalTakes, inline);
     if (text === null) return false;
     changedInPlace.set(at, text);
     return true;
@@ -784,6 +964,8 @@ const patchStatements = (
       }
     }
     for (const [i, k] of pairs) {
+      const renames = renamesIn(i, k);
+      if (renames) noteRenames(renames);
       if (!pair(i, k)) continue;
       pairedBefore.add(i);
       pairedNow.add(k);
@@ -797,7 +979,7 @@ const patchStatements = (
   for (let i = 0; i < was.statements.length; i += 1) {
     if (keptBefore.has(i) || pairedBefore.has(i)) continue;
     // Setting what nothing reads any more: the original keeps it.
-    if (context.dead?.has(assignedName(was.statements[i]) ?? "")) continue;
+    if (deadName(was.statements[i], context.dead) !== undefined) continue;
     const j = matched.get(i);
     if (j === undefined) return null;
     removed.add(j);
@@ -810,9 +992,21 @@ const patchStatements = (
       const mix = withoutComments(statement.text).trim().match(/^([A-Za-z_]\w*)\s*=\s*\1\s*\.\s*mix\s*\(([\s\S]*)\)$/);
       if (!mix) return;
       const steps = [...mix[2].matchAll(/(?<![\w.])([A-Z][A-Z0-9_]*)\s*\.\s*out\b/g)].map((match) => match[1]);
+      // Not where those outputs are read from elsewhere now.
+      if (withOutputsRenamed(statement.text) !== statement.text) return;
       if (steps.length > 0 && steps.every((step) => goneAsWritten.has(step))) removed.add(j);
     });
   }
+  // A statement the generator only moved: the original's, as written, moves (not the generated code).
+  const asWritten = new Set<Statement>();
+  const movedAsWritten = (j: number): Statement | null => {
+    const i = left.findIndex((text, at) => text === right[j] && !keptBefore.has(at) && !pairedBefore.has(at));
+    const at = i === -1 ? undefined : matched.get(i);
+    if (at === undefined || !removed.has(at)) return null;
+    const statement = own.statements[at];
+    asWritten.add(statement);
+    return statement;
+  };
   // What comes in: after the original statement of the last generated one kept before it.
   const inserted = new Map<number, Statement[]>();
   let anchor = -1;
@@ -831,16 +1025,27 @@ const patchStatements = (
       const calling = own.statements.findIndex((statement) => new RegExp(`(?<![\\w.])${step}\\s*\\(`).test(maskSource(withoutComments(statement.text))));
       if (calling > anchor) anchor = calling;
     }
-    inserted.set(anchor, [...(inserted.get(anchor) ?? []), is.statements[j]]);
+    inserted.set(anchor, [...(inserted.get(anchor) ?? []), movedAsWritten(j) ?? is.statements[j]]);
   }
   for (const [use, statements] of aliases) inserted.set(use - 1, [...(inserted.get(use - 1) ?? []), ...statements]);
+  // The outputs read from elsewhere now, in the statements as written.
+  own.statements.forEach((statement, j) => {
+    if (removed.has(j)) return;
+    const text = changedInPlace.get(j) ?? statement.text;
+    const renamedText = withOutputsRenamed(text);
+    if (renamedText !== text) changedInPlace.set(j, renamedText);
+  });
   if (removed.size === 0 && inserted.size === 0 && changedInPlace.size === 0) return original;
-  // Statements that come in right where a like one goes out take its place.
+  // Statements that come in right where a like one goes out take its place (past statements of the
+  // original that the generated code doesn't have).
+  const anchors = new Set(matched.values());
   for (const [at, statements] of [...inserted]) {
-    if (!removed.has(at + 1) || inserted.has(at + 1)) continue;
-    if (similarity(identifiers(statements[0].text), originalTokens[at + 1]) < 0.5) continue;
+    let to = at + 1;
+    while (to < own.statements.length && !removed.has(to) && !anchors.has(to) && !changedInPlace.has(to)) to += 1;
+    if (!removed.has(to) || inserted.has(to)) continue;
+    if (similarity(identifiers(statements[0].text), originalTokens[to]) < 0.5) continue;
     inserted.delete(at);
-    inserted.set(at + 1, statements);
+    inserted.set(to, statements);
   }
 
   // An `if` block as written is not traded for N-WAVE's: what changed in it couldn't be placed.
@@ -851,7 +1056,8 @@ const patchStatements = (
   const indent = " ".repeat(first?.column ?? 4);
   // The names of channels the edit brought in stay.
   for (const name of aliasNames) names.delete(name);
-  const insertion = (statements: Statement[]) => statements.map((statement) => renamed(indented(statement, indent), names)).join("\n");
+  const insertion = (statements: Statement[]) =>
+    statements.map((statement) => (asWritten.has(statement) ? `${indent}${statement.text}` : renamed(indented(statement, indent), names))).join("\n");
   const ownMain = original.slice(own.at);
   /** Where a statement (with the comments right before it) starts and ends in the original's text. */
   const span = (statement: Statement): { start: number; end: number } => {

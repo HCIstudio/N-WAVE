@@ -74,6 +74,15 @@ rewritten in N-WAVE's layout:
   as it was.
 - A renamed group keeps its file and is included under the new name
   (`include { ALIGN_STAR as ALIGN_STAR_2 } from …`).
+- Steps grouped become a workflow in a file of their own
+  (`subworkflows/local/<group>/main.nf`); where they were, their workflow is called, and what
+  read their outputs reads the group's (`GROUP.out.bam`), also in the emits.
+- A group ungrouped is written out in the workflow that called it: its code as written in place
+  of its call, what the call passed in place of its takes, and what read its outputs reading
+  what it emitted. Its own names that the calling workflow has too get the group's name added
+  (`ch_versions_align_star`), and its includes come along.
+- A reconnected input changes that argument, also where the code writes the channel inline
+  (`CREATE(intervals.map { … })` becomes `CREATE(intervals)`).
 - Only a workflow whose takes or emits change, or whose edit can't be placed in its code, is
   written in N-WAVE's layout, with the workflows that call it.
 - The project's `nextflow.config` is kept as written; N-WAVE's changes (run profiles, node
