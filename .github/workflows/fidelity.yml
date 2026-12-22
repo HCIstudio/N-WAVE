@@ -66,12 +66,14 @@ jobs:
           "$JAVA_HOME_21_X64/bin/java" -version
 
       - name: Fidelity checks
-        run: >-
-          pnpm exec vite-node scripts/fidelity/run.ts --
-          --nextflow
-          ${{ github.event_name == 'workflow_dispatch' && inputs.stub && '--stub' || '' }}
-          ${{ github.event_name != 'workflow_dispatch' && '--small' || format('--shard {0}/8', matrix.shard) }}
-          --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
+        env:
+          EVENT: ${{ github.event_name }}
+          STUB: ${{ github.event_name == 'workflow_dispatch' && inputs.stub }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then selection=(--shard "$SHARD/8"); else selection=(--small); fi
+          if [ "$STUB" = true ]; then selection+=(--stub); fi
+          pnpm exec vite-node scripts/fidelity/run.ts -- --nextflow "${selection[@]}" --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
 
       # The same pipelines imported in the browser (the demo build): no console errors, no
       # problems but nf-core components to install, and the views show the same steps.
