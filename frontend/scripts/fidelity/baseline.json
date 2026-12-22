@@ -54,7 +54,7 @@
     "dagConnections": 9
   },
   "fetchngs-2.0.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 8,
@@ -68,7 +68,7 @@
     "dagConnections": 13
   },
   "ampliseq-3.0.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 20,
@@ -80,7 +80,7 @@
     "preview": false
   },
   "ampliseq-3.2.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 20,
@@ -92,7 +92,7 @@
     "preview": false
   },
   "atacseq-2.1.2": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 11,
@@ -106,7 +106,7 @@
     "dagConnections": 128
   },
   "bacass-2.7.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 8,
@@ -120,7 +120,7 @@
     "dagConnections": 13
   },
   "chipseq-2.1.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 12,
@@ -158,7 +158,7 @@
     "preview": false
   },
   "mag-5.5.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 27,
@@ -170,7 +170,7 @@
     "preview": false
   },
   "methylseq-5.0.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 10,
@@ -196,7 +196,7 @@
     "dagConnections": 32
   },
   "rnaseq-3.27.0": {
-    "importNotes": 2,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 10,
@@ -210,7 +210,7 @@
     "dagConnections": 54
   },
   "rnaseq-3.28.0": {
-    "importNotes": 2,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 10,
@@ -224,7 +224,7 @@
     "dagConnections": 60
   },
   "sarek-3.10.0": {
-    "importNotes": 7,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 70,
@@ -238,7 +238,7 @@
     "dagConnections": 120
   },
   "sarek-3.12.0": {
-    "importNotes": 7,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 73,
@@ -252,7 +252,7 @@
     "dagConnections": 133
   },
   "scrnaseq-4.2.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 14,
@@ -264,7 +264,7 @@
     "preview": false
   },
   "smrnaseq-3.0.0": {
-    "importNotes": 1,
+    "importNotes": 0,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 15,

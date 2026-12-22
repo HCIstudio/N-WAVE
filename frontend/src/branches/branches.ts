@@ -88,6 +88,37 @@ export const edgeWhen = (edge: Pick<Edge, "data">, nodes: AnyNode[]): BranchMemb
   return branch && branchArms(branch).includes(when.arm) ? { id: when.id, arm: when.arm } : null;
 };
 
+/**
+ * The later `if` blocks a connection that holds in one arm passes through, each with the arm in
+ * which it keeps its value (`else`: the block doesn't set the channel again), in order:
+ * `if (a) { ch = A.out }` then `if (b) { ch = B.out }` reads A's only when b doesn't hold.
+ */
+export const edgeWhenAfter = (edge: Pick<Edge, "data">, nodes: AnyNode[]): BranchMembership[] => {
+  const after = (edge.data as { whenAfter?: unknown } | undefined)?.whenAfter;
+  if (!Array.isArray(after) || !edgeWhen(edge, nodes)) return [];
+  return after.flatMap((entry: Partial<BranchMembership>) => {
+    const when = edgeWhen({ data: { when: entry } }, nodes);
+    return when ? [when] : [];
+  });
+};
+
+/**
+ * The arms a connection holds in, innermost first: the one it holds in and the branches around
+ * it, then each later block's arm and the branches around that one (each branch once).
+ */
+export const edgeWhenChain = (edge: Pick<Edge, "data">, nodes: AnyNode[]): BranchMembership[] => {
+  const when = edgeWhen(edge, nodes);
+  if (!when) return [];
+  const chain: BranchMembership[] = [];
+  for (const membership of [when, ...edgeWhenAfter(edge, nodes)]) {
+    const branch = byId(nodes, membership.id);
+    for (const entry of [membership, ...(branch ? branchChain(branch, nodes) : [])]) {
+      if (!chain.some((known) => known.id === entry.id)) chain.push(entry);
+    }
+  }
+  return chain;
+};
+
 /** The branches a node is in, innermost first (a branch in an arm of another nests). */
 export const branchChain = (node: AnyNode, nodes: AnyNode[]): BranchMembership[] => {
   const chain: BranchMembership[] = [];

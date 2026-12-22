@@ -108,6 +108,8 @@ interface Source {
   port: string;
   /** Read only in this arm of a branch (a channel from outside it that the arm passes on). */
   when?: { id: string; arm: string };
+  /** Kept through later if blocks, in this arm of each (`else`: the block doesn't set it again). */
+  whenAfter?: Array<{ id: string; arm: string }>;
   /** The channel the script read it through (a branch's arms set it): its name on the way back. */
   via?: string;
   /** One of the channels an argument mixes into one (`a.mix(b)`): those with this key are one connection. */
@@ -1039,6 +1041,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         ? {
               ...(order > 0 ? { order } : {}),
               ...(from.when ? { when: from.when } : {}),
+              ...(from.when && from.whenAfter?.length ? { whenAfter: from.whenAfter } : {}),
               ...(from.via ? { via: from.via } : {}),
               ...(from.mixed ? { mixed: from.mixed } : {}),
           }
@@ -1181,6 +1184,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   const emptiedNames = new Set<string>();
   /** Channels an arm sets through operators (`x = a.mix(b).collect()`): their sources aren't all of them. */
   const reshaped = new Set<string>();
+  /** The code an arm set each of those by, last (`labels = a.mix(b).collect()`). */
+  const reshapedCode = new Map<string, string>();
 
   /** Arguments that mix channels into one, counted for their keys. */
   let mixCount = 0;
@@ -1580,7 +1585,14 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
             const itself = sources?.every((source) => source.via === variable || source.port === variable);
             // Channel code (`ch_reads.fastqdl` from a branch, `ch.map { … }.collect()`): connected through
             // a node with that code, as a file input is.
-            const split = vals.length === 1 && !sources && !/^[A-Za-z_]\w*$/.test(variable) && !/^\s*["']/.test(variable) && readsWorkflowChannel(variable) ? argumentOperator(stepName, vals[0].name, variable) : null;
+            // A variable an arm set by channel code (`labels = a.mix(b).collect()`) where this arm reads it: that code.
+            const armCode = vals.length === 1 && reshaped.has(variable) && reshapedCode.has(variable) && currentSources(variable).every((source) => !source.when) ? reshapedCode.get(variable) : undefined;
+            const split =
+              vals.length === 1 && armCode !== undefined
+                ? argumentOperator(stepName, vals[0].name, armCode)
+                : vals.length === 1 && !sources && !/^[A-Za-z_]\w*$/.test(variable) && !/^\s*["']/.test(variable) && readsWorkflowChannel(variable)
+                  ? argumentOperator(stepName, vals[0].name, variable)
+                  : null;
             if (split) {
               valueSources.set(`${node.id}|${vals[0].name}`, split);
               connectedValues.add(`${node.id}|${vals[0].name}`);
@@ -1914,7 +1926,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   };
   const sameSources = (left: Source[], right: Source[]) =>
     left.length === right.length &&
-    left.every((source, index) => source.nodeId === right[index].nodeId && source.port === right[index].port && source.when?.id === right[index].when?.id && source.when?.arm === right[index].when?.arm);
+    left.every((source, index) => source.nodeId === right[index].nodeId && source.port === right[index].port && source.when?.id === right[index].when?.id && source.when?.arm === right[index].when?.arm && JSON.stringify(source.whenAfter ?? []) === JSON.stringify(right[index].whenAfter ?? []));
   const currentSources = (name: string): Source[] =>
     branchSources.get(name) ?? (sources.has(name) ? [sources.get(name) as Source] : []);
 
@@ -2000,7 +2012,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       const text = statement.text.trim();
       if (!membership && recognizeInputDry(text)) return;
       const chain = branchChain(text);
-      if (chain && branchable(chain)) {
+      if (chain) {
         flushBlock();
         const mark = nodes.length;
         const made = tryBranch(statement, chain, membership, [...listReads.slice(index + 1), ...readsAfter]);
@@ -2046,7 +2058,10 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         if (named && from) {
           flushBlock();
           branchSources.set(named[1], from.map((source) => ({ ...source, via: named[1], mixed: undefined })));
-          if (!/^[A-Za-z_][\w.]*$/.test(named[2].trim())) reshaped.add(named[1]);
+          if (!/^[A-Za-z_][\w.]*$/.test(named[2].trim())) {
+            reshaped.add(named[1]);
+            reshapedCode.set(named[1], named[2].trim());
+          } else reshapedCode.delete(named[1]);
           sources.delete(named[1]);
           return;
         }
@@ -2073,48 +2088,6 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     });
     flushBlock();
     currentMark = markBefore;
-  };
-
-  /**
-   * Whether a branch's channels can be followed. A connection holds in one
-   * arm only, so a channel whose value before already depends on another
-   * branch's arm can only be added to (`ch = ch.mix(…)`, its connections
-   * stay as they are) or set by every arm (they all go); else the block
-   * stays code.
-   */
-  const branchable = (chain: ConditionalChain): boolean => {
-    const { writes } = branchUse(chain);
-    const arms = [...chain.bodies, chain.elseBody ?? ""];
-    const approximated = [...writes].filter((name) => {
-      if (!currentSources(name).some((source) => source.when)) return false;
-      const uses = arms.map((body) => armUse(body, name));
-      return !(uses.every((use) => use === "add" || use === "none") || (chain.elseBody !== null && uses.every((use) => use === "set")));
-    });
-    // `if (a) { ch = A.out } … if (b) { ch = B.out }`: each value connected,
-    // as when only one of the conditions holds (they usually exclude each other).
-    for (const name of approximated) approximatedChannels.add(name);
-    return true;
-  };
-  const approximatedChannels = new Set<string>();
-  /** How an arm changes a channel: adds to it only, sets it for sure, or something else. */
-  const armUse = (body: string, name: string): "add" | "set" | "none" | "other" => {
-    let use: "add" | "set" | "none" | "other" = "none";
-    for (const entry of splitWorkflowStatements(body)) {
-      const trimmed = entry.text.trim();
-      const nested = readConditionalChain(trimmed);
-      if (nested) {
-        const inner = [...nested.bodies, nested.elseBody ?? ""].map((arm) => armUse(arm, name));
-        if (inner.every((each) => each === "none")) continue;
-        const all = inner.every((each) => each === "add" || each === "none") ? "add" : nested.elseBody !== null && inner.every((each) => each === "set") ? "set" : "other";
-        use = all === "add" ? (use === "set" ? "set" : use === "other" ? "other" : "add") : all === "set" ? "set" : "other";
-        continue;
-      }
-      if (!definedNames(trimmed).includes(name)) continue;
-      if (addsTo(trimmed)?.name === name) {
-        if (use === "none") use = "add";
-      } else use = "set";
-    }
-    return use;
   };
 
   /**
@@ -2206,7 +2179,9 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     for (const [name, list] of beforeMulti) branchSources.set(name, list);
     // After the branch: each channel an arm changed, from the arm that ran.
     const inside = new Set(nodes.slice(firstNode).map((made) => made.id));
-    const only = (source: Source, arm: string): Source => (inside.has(source.nodeId) || source.when ? source : { ...source, when: { id: node.id, arm } });
+    // A value that holds in an arm of an earlier if block: in this block's arm too.
+    const only = (source: Source, arm: string): Source =>
+      inside.has(source.nodeId) ? source : source.when ? { ...source, whenAfter: [...(source.whenAfter ?? []), { id: node.id, arm }] } : { ...source, when: { id: node.id, arm } };
     for (const [name, byArm] of changed) {
       const was = beforeMulti.get(name) ?? (before.has(name) ? [before.get(name) as Source] : []);
       const isAdd = (list: Source[]) => list.length >= was.length && sameSources(list.slice(0, was.length), was);
@@ -2419,12 +2394,6 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   if (layout.size === 0 || nodes.some((node) => !layout.has(keyOf(node)))) {
     autoLayoutBranches(nodes, edges, new Set(nodes.filter((node) => layout.has(keyOf(node))).map((node) => node.id)));
   }
-  if (approximatedChannels.size > 0) {
-    const names = [...approximatedChannels];
-    warnings.push(
-      `${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""} ${names.length === 1 ? "is" : "are"} set in if blocks one after another: each block's value is connected, as if only one of their conditions holds at a time. Check the connections where the conditions can hold together.`,
-    );
-  }
 
   // A value that is a channel of the workflow: connected (a value input takes a channel too) when
   // an if/else sets it from several places, or when it can't be written as code here; else kept
@@ -2440,6 +2409,12 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     node.data = { ...node.data, nfcoreExpressions: kept };
     if (kept.length === 0) delete node.data.nfcoreExpressions;
     notWritable.set(key, { node, name, code: String((node.data.nfcoreValues as Record<string, unknown> | undefined)?.[name] ?? "") });
+  }
+  // A variable one node makes, read in another workflow (a take passed down): that node's channel.
+  for (const [key, { code }] of notWritable) {
+    if (valueSources.has(key) || setInArms.has(key) || !/^[A-Za-z_]\w*$/.test(code.trim())) continue;
+    const makers = nodes.filter((node) => (node.data.outputs ?? []).some((output) => output.name === code.trim()));
+    if (makers.length === 1) valueSources.set(key, [{ nodeId: makers[0].id, port: code.trim() }]);
   }
   for (const [key, all] of valueSources) {
     const [nodeId, name] = [key.slice(0, key.lastIndexOf("|")), key.slice(key.lastIndexOf("|") + 1)];
@@ -2541,7 +2516,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     channels[name] = list.map((source) => ({
       nodeId: source.nodeId,
       port: source.port,
-      data: { ...(source.when ? { when: source.when } : {}), via: source.via ?? name },
+      data: { ...(source.when ? { when: source.when } : {}), ...(source.when && source.whenAfter?.length ? { whenAfter: source.whenAfter } : {}), via: source.via ?? name },
     }));
   }
   // Groups N-WAVE wrote: in the script, or in a file of the project.
