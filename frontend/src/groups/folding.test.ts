@@ -63,6 +63,13 @@ describe("folding a group", () => {
     ]);
   });
 
+  it("names an emit as the imported code does", () => {
+    const { nodes, edges } = demo();
+    const named = nodes.map((node) => (node.id === "demo-map-uppercase" ? { ...node, data: { ...node.data, emitNames: { BARRY: { out: "uppercased" } } } } : node));
+    const [fold] = foldedView(withFolded(named, true), edges).folds;
+    expect(fold.data.emits).toEqual([{ id: "emit:demo-map-uppercase|out", label: "uppercased" }]);
+  });
+
   it("combines the connections across it: one per input or output", () => {
     // The File Input feeds two of the group's steps: one input.
     const { nodes, edges } = demo(["demo-filter-barry", "demo-map-uppercase", "demo-filter-bee"]);

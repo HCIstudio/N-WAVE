@@ -13,6 +13,8 @@
 import { lowerSnake } from "../../generators/core/naming";
 import {
   blockBody,
+  bracedStepCalls,
+  stepVariables,
   closingBracket,
   GROUP_MARK,
   withGroupMarks,
@@ -443,7 +445,8 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     // called on a line of its own first, and the expression reads its output.
     main = pickedCallsApart(main, (name) => scope.get(name)?.kind === "workflow" && !trail.includes(name));
     const masked = maskSource(main);
-    const pattern = /(^|\n)([ \t]*)(?:([A-Za-z_]\w*)[ \t]*=[ \t]*)?([A-Za-z_]\w*)[ \t]*\(/g;
+    // `x = NAME(…)`, or its emits apart: `(a, b) = NAME(…)`.
+    const pattern = /(^|\n)([ \t]*)(?:([A-Za-z_]\w*|\([ \t]*[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)+[ \t]*\))[ \t]*=[ \t]*)?([A-Za-z_]\w*)[ \t]*\(/g;
     const pieces: string[] = [];
     let last = 0;
     for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
@@ -465,13 +468,14 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
       const rest = line[0] + (setLine?.[0] ?? "");
       const args = splitArgs(readOutputs(main.slice(open + 1, close), emitted));
       const written = writeOut(match[4], resolved, args, depth + 1, [...trail, match[4]], group);
-      if (!written || (target && written.emits.length !== 1)) continue;
+      const targets = target?.startsWith("(") ? target.slice(1, -1).split(",").map((name) => name.trim()) : target ? [target] : [];
+      if (!written || (targets.length > 0 && written.emits.length !== targets.length)) continue;
       let start = (match.index ?? 0) + match[1].length;
       // The comments right above the call describe it: its group says that now.
       const above = masked.slice(last, start).match(/(?:^|\n)(?:[ \t]*\/\/[^\n]*\n)+$/);
       if (above) start -= above[0].length - (above[0].startsWith("\n") ? 1 : 0);
       pieces.push(readOutputs(main.slice(last, start), emitted));
-      pieces.push(match[2] + written.code + (target ? `\n${markedLine(`${match[2]}${target} = ${written.emits[0].expression}`, group, match[2])}` : ""));
+      pieces.push(match[2] + written.code + targets.map((name, index) => `\n${markedLine(`${match[2]}${name} = ${written.emits[index].expression}`, group, match[2])}`).join(""));
       emitted.set(match[4], written.emits);
       last = close + 1 + rest.length;
       pattern.lastIndex = last;
@@ -490,7 +494,11 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     trail: string[],
     callerGroup: string | null,
   ): { code: string; emits: Array<{ name: string; expression: string }> } | null => {
-    const sections = workflowSections(blockBody(resolved.item.text));
+    const read = workflowSections(blockBody(resolved.item.text));
+    const scopeOfCalls = resolved.file ? scopeOf(resolved.file, files[resolved.file]) : scriptScope;
+    // `STEP { x }` is `STEP(x)`: renamed and written out as calls are.
+    const isStepOfFile = (step: string) => scopeOfCalls.get(step) !== undefined;
+    const sections = { ...read, main: stepVariables(bracedStepCalls(read.main, isStepOfFile), isStepOfFile) };
     if (sections.publish.trim() || sections.onComplete.trim() || sections.onError.trim()) return null;
     const takes = takeNames(sections.take);
     if (args.length !== takes.length) return null;

@@ -121,7 +121,13 @@ const foldNode = (
 ): Node<GroupFoldData> => {
   const ids = new Set(members.map((member) => member.id));
   const takes: FoldPort[] = [];
-  const emits: Array<FoldPort & { port: string; step: string }> = [];
+  const emits: Array<FoldPort & { port: string; step: string; written?: string }> = [];
+  /** The name the imported code gives an output where it leaves this group (`emitNames`). */
+  const writtenName = (node: AnyNode | undefined, handle: string | null | undefined): string | undefined => {
+    const names = (node?.data as { emitNames?: Record<string, Record<string, unknown>> } | undefined)?.emitNames?.[group];
+    const name = names?.[handle ?? ""];
+    return typeof name === "string" && name ? name : undefined;
+  };
   for (const edge of edges) {
     // Not drawn (through hidden channel code): the connections drawn instead count.
     if (edge.hidden) continue;
@@ -137,13 +143,13 @@ const foldNode = (
       const id = `emit:${portKey(edge.source, edge.sourceHandle)}`;
       if (emits.some((emit) => emit.id === id)) continue;
       const step = labelOf(byId.get(edge.source), edge.source);
-      emits.push({ id, label: "", port: portText(edge.sourceHandle), step });
+      emits.push({ id, label: "", port: portText(edge.sourceHandle), step, written: writtenName(byId.get(edge.source), edge.sourceHandle) });
     }
   }
-  // Named after the port, or its step's too where two steps' ports share a name.
+  // Named as the code names it; else after the port, or its step's too where two steps' ports share a name.
   for (const emit of emits) {
     const shared = emits.some((other) => other !== emit && other.port === emit.port);
-    emit.label = !emit.port ? emit.step : shared ? `${emit.step} · ${emit.port}` : emit.port;
+    emit.label = emit.written ?? (!emit.port ? emit.step : shared ? `${emit.step} · ${emit.port}` : emit.port);
   }
   const height = foldHeight(Math.max(takes.length, emits.length));
   return {

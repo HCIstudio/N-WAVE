@@ -90,6 +90,19 @@ ${setGsize}
     expect(written).toMatch(/MACS3_CALLPEAK\([^,]+, (ch_gsize\w*)\)/);
   });
 
+  it("is connected when it is one output of a channel split in code (`ch.small`, from a branch)", () => {
+    const script = macs(["    GSIZE()", "    ch_sizes = GSIZE.out.branch { size ->", "        small: size.size() < 4", "        big: true", "    }"].join("\n")).replace(
+      "MACS3_CALLPEAK(ch_bams, ch_gsize)",
+      "MACS3_CALLPEAK(ch_bams, ch_sizes.small)",
+    );
+    const result = importNextflowScript(script, { catalog: catalog as never });
+    registerDynamicNodeDefinitions(result.definitions);
+    const step = result.nodes.find((node) => node.data.label === "MACS3_CALLPEAK");
+    expect(result.edges.some((edge) => edge.target === step?.id && edge.targetHandle === "macs3_gsize")).toBe(true);
+    expect(step?.data.nfcoreExpressions ?? []).not.toContain("macs3_gsize");
+    expect(generateNextflowScript(result.nodes, result.edges, "wf", "results")).toContain("ch_sizes.small");
+  });
+
   it("stays a setting, with a note, when the channel was changed on its way (`.collect()`)", () => {
     const { step, edges, warnings } = imported(
       ["    ch_gsize = channel.value(params.gsize)", "    if (!params.gsize) {", "        GSIZE()", "        ch_gsize = GSIZE.out.mix(ch_bams).collect()", "    }"].join("\n"),

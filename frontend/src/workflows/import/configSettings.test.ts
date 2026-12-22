@@ -30,13 +30,14 @@ workflow QC {
     "p/conf/modules.config": modules,
   });
 
-const fastqcOf = (modules: string) => {
+const fastqcOf = (modules: string, configAsWritten = false) => {
   const read = project(modules);
   const imported = importNextflowScript(read.source, {
     catalog: catalog as unknown as NfCoreCatalogForImport,
     files: read.files,
     path: read.path,
     config: read.config,
+    configAsWritten,
   });
   const node = imported.nodes.find((entry) => String(entry.data.label ?? "").includes("FASTQC") || entry.id.includes("fastqc"));
   return { data: (node?.data ?? {}) as Record<string, unknown>, warnings: imported.warnings };
@@ -80,7 +81,25 @@ describe("the step settings of a project's config", () => {
     expect(data.nfcoreExtArgs).toBeUndefined();
     expect(data.memory).toBeUndefined();
     expect(data.nfcorePublish).toBe(false);
+    expect(data.projectConfigSettings).toBeUndefined();
     expect(warnings.some((warning) => warning.startsWith("2 step settings of the project's config"))).toBe(true);
+  });
+
+  it("the node can't hold are shown on it as written when the project keeps its config, without a note", () => {
+    const { data, warnings } = fastqcOf(
+      `process {
+    withName: 'FASTQC' {
+        ext.args = { params.extra ? '--extra' : '' }
+        memory = { 6.GB * task.attempt }
+        cpus = 2
+    }
+}
+`,
+      true,
+    );
+    expect(data.projectConfigSettings).toEqual(["ext.args = { params.extra ? '--extra' : '' }", "memory = { 6.GB * task.attempt }"]);
+    expect(data.cpus).toBe(2);
+    expect(warnings.some((warning) => warning.includes("step settings of the project's config"))).toBe(false);
   });
 
   it("leave out arguments that read a parameter the workflow doesn't set", () => {

@@ -43,7 +43,9 @@ node takes what it can hold and write back as it was:
 
 An expression (`{ [ '--a', params.b ? '--c' : '' ].join(' ') }`, `{ 6.GB * task.attempt }`)
 or arguments that read a parameter the workflow doesn't set are left out, and the import notes
-count them.
+count them. When the project's config goes into runs and the export as written, such a setting
+still applies there: the nf-core node's panel shows it, read-only, under **Settings from the
+project's config**.
 
 These parts of the config go into every run and into the export as they are:
 
@@ -90,9 +92,9 @@ version it runs.
 | --- | --- |
 | A process the script defines or includes from the project | A step that keeps its code: open it to read or edit it, its inputs and outputs are ports |
 | A named workflow (subworkflow) the script defines or includes from the project | Its steps, each a node of its own (see [Pipelines made of subworkflows](#pipelines-made-of-subworkflows)) |
-| An nf-core module or subworkflow (`modules/nf-core/…`) | The nf-core node, with its settings from `nextflow.config` (`ext.args`, …). A value the call gives as code (`params.skip_qc \|\| !params.fasta`, a variable) is kept as that code: its setting is a Groovy expression. A value that is a channel set in an if/else (a genome size a step works out, or the parameter's value) gets an input on the node, connected to where it is set in each arm. A variable set in several places in another way, or in another workflow, can't be read there: the setting keeps its text and the import notes say which to check. An nf-core subworkflow that takes values only (no channels) runs on its own |
+| An nf-core module or subworkflow (`modules/nf-core/…`) | The nf-core node, with its settings from `nextflow.config` (`ext.args`, …). A value the call gives as code (`params.skip_qc \|\| !params.fasta`, a variable) is kept as that code: its setting is a Groovy expression. A value given as channel code (a branch's output, `ch.map { … }.collect()`) gets an input on the node, connected to a node with that code. A value that is a channel set in an if/else (a genome size a step works out, or the parameter's value) gets an input on the node, connected to where it is set in each arm. A variable set in several places in another way, or in another workflow, can't be read there: the setting keeps its text and the import notes say which to check. An nf-core subworkflow that takes values only (no channels) runs on its own |
 | A step from your node library, unchanged | That custom node |
-| `STEP(ch_reads)`, `STEP.out.reads` | Connections between steps |
+| `STEP(ch_reads)`, `STEP.out.reads` | Connections between steps. So are `STEP { ch_reads }` and `(a, b) = WORKFLOW(…)` |
 | `if` / `else if` / `else` and `switch` whose arms call steps | A **Branch** node with each arm's steps, connected as the code reads (see [Branches and loops](#branches-and-loops)) |
 | `for` and `while` loops | Code nodes, with a warning (see [Branches and loops](#branches-and-loops)) |
 | Other channel code (`channel.fromPath(…)`, `.map { … }`, `.branch { … }`, `.view()`) | Channel operator nodes, one per block of code, with the script's variable names |
@@ -112,6 +114,12 @@ channel in between, or an assignment does more than add, the lines stay as they 
 Nothing is dropped: when N-WAVE has no node for something, it keeps the code. A call to a
 process N-WAVE can't read (its file wasn't part of the import) stays as channel code, and the
 workflow check lists it under **Import notes**.
+
+A DSL1 pipeline (processes that read and write channels by name with `from` and `into`, and no
+`workflow` block) imports with its processes connected by those names. The channels its code
+makes outside processes aren't drawn, and the workflow check doesn't ask for its inputs to be
+connected. Nextflow 22.12 and later don't run DSL1, so N-WAVE can't run or export it as it is:
+port it to DSL2 to run it.
 
 ## Pipelines made of subworkflows
 
