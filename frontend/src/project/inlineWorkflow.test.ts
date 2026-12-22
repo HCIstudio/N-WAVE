@@ -82,6 +82,34 @@ describe("inlinedCall", () => {
     );
   });
 
+  it("renames names in a string's interpolations, and keeps a take read otherwise in a string", () => {
+    const report = [
+      "workflow REPORT {",
+      "    take:",
+      "    outdir",
+      "    label",
+      "",
+      "    main:",
+      '    WRITE("${outdir}/report", "$label done", \'$outdir as text\')',
+      "",
+      "    emit:",
+      "    files = WRITE.out",
+      "}",
+    ].join("\n");
+    const caller = ["workflow {", "    outdir = 'x'", "    REPORT(ngs_outdir, params.label)", "}"].join("\n");
+    expect(inlinedCall(caller, report, "REPORT")).toBe(
+      ["workflow {", "    outdir = 'x'", "    WRITE(\"${ngs_outdir}/report\", \"$params.label done\", '$outdir as text')", "}"].join("\n"),
+    );
+  });
+
+  it("reads a chained .set { x } of the call's one emit as x = …, and leaves other chains", () => {
+    const check = ["workflow CHECK {", "    take:", "    sheet", "", "    main:", "    PARSE(sheet)", "", "    emit:", "    rows = PARSE.out.csv", "}"].join("\n");
+    const chained = ["workflow {", "    CHECK ( params.input )", "        .set { ch_rows }", "    USE(ch_rows)", "}"].join("\n");
+    expect(inlinedCall(chained, check, "CHECK")).toBe(["workflow {", "    PARSE(params.input)", "    ch_rows = PARSE.out.csv", "    USE(ch_rows)", "}"].join("\n"));
+    const mapped = ["workflow {", "    CHECK ( params.input )", "        .rows.map { it }", "        .set { ch_rows }", "}"].join("\n");
+    expect(inlinedCall(mapped, check, "CHECK")).toBeNull();
+  });
+
   it("leaves a call it can't write out safely", () => {
     const twice = ["workflow MAIN {", "    ALIGN(a, b, c)", "    ALIGN(d, e, f)", "}"].join("\n");
     expect(inlinedCall(twice, callee, "ALIGN")).toBeNull();

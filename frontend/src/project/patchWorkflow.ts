@@ -401,6 +401,10 @@ const tokensEdited = (original: string, before: string, now: string, names: Map<
 /** Tokens written back as code: a space between two that would run together, and after a comma. */
 const joinedTokens = (tokens: string[]): string =>
   tokens.reduce((text, token) => {
+    // A closure as Groovy code writes it: `.map { it -> x }`.
+    if (token === "{" || token === "->") return text && !/[\s(]$/.test(text) ? `${text} ${token}` : text + token;
+    if (token === "}") return /[\s{]$/.test(text) ? `${text.replace(/\s+$/, "")}${text.endsWith("{") ? "" : " "}}` : `${text} }`;
+    if (/(?:\{|->)$/.test(text)) return `${text} ${token}`;
     if (text && /[\w'"]$/.test(text) && /^[\w'"]/.test(token)) return `${text} ${token}`;
     return text.endsWith(",") ? `${text} ${token}` : text + token;
   }, "");
@@ -993,6 +997,16 @@ const patchStatements = (
       if (steps.length > 0 && steps.every((step) => goneAsWritten.has(step))) removed.add(j);
     });
   }
+  // A statement the generator only moved: the original's, as written, moves (not the generated code).
+  const asWritten = new Set<Statement>();
+  const movedAsWritten = (j: number): Statement | null => {
+    const i = left.findIndex((text, at) => text === right[j] && !keptBefore.has(at) && !pairedBefore.has(at));
+    const at = i === -1 ? undefined : matched.get(i);
+    if (at === undefined || !removed.has(at)) return null;
+    const statement = own.statements[at];
+    asWritten.add(statement);
+    return statement;
+  };
   // What comes in: after the original statement of the last generated one kept before it.
   const inserted = new Map<number, Statement[]>();
   let anchor = -1;
@@ -1011,7 +1025,7 @@ const patchStatements = (
       const calling = own.statements.findIndex((statement) => new RegExp(`(?<![\\w.])${step}\\s*\\(`).test(maskSource(withoutComments(statement.text))));
       if (calling > anchor) anchor = calling;
     }
-    inserted.set(anchor, [...(inserted.get(anchor) ?? []), is.statements[j]]);
+    inserted.set(anchor, [...(inserted.get(anchor) ?? []), movedAsWritten(j) ?? is.statements[j]]);
   }
   for (const [use, statements] of aliases) inserted.set(use - 1, [...(inserted.get(use - 1) ?? []), ...statements]);
   // The outputs read from elsewhere now, in the statements as written.
@@ -1042,7 +1056,8 @@ const patchStatements = (
   const indent = " ".repeat(first?.column ?? 4);
   // The names of channels the edit brought in stay.
   for (const name of aliasNames) names.delete(name);
-  const insertion = (statements: Statement[]) => statements.map((statement) => renamed(indented(statement, indent), names)).join("\n");
+  const insertion = (statements: Statement[]) =>
+    statements.map((statement) => (asWritten.has(statement) ? `${indent}${statement.text}` : renamed(indented(statement, indent), names))).join("\n");
   const ownMain = original.slice(own.at);
   /** Where a statement (with the comments right before it) starts and ends in the original's text. */
   const span = (statement: Statement): { start: number; end: number } => {

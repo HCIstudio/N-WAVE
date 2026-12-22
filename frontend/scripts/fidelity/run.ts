@@ -6,6 +6,7 @@
 //   npx vite-node scripts/fidelity/run.ts -- [options] [pipeline ids…]
 //
 //   --small             only the small set (as CI runs on every pull request)
+//   --shard <i>/<n>     only every n-th pipeline, from the i-th (CI runs all of them in n jobs)
 //   --nextflow          also run `nextflow lint` and `nextflow run -preview -profile test`
 //                       (needs Java; the Nextflow launcher is downloaded when not on PATH)
 //   --stub              also run the original and the export with `-stub -profile test`
@@ -50,7 +51,7 @@ const option = (name: string): string | undefined => {
   const index = args.indexOf(name);
   return index === -1 ? undefined : args[index + 1];
 };
-const optionValues = new Set(["--cache", "--out"].flatMap((name) => (option(name) ? [option(name)] : [])));
+const optionValues = new Set(["--cache", "--out", "--shard"].flatMap((name) => (option(name) ? [option(name)] : [])));
 const wanted = args.filter((arg) => !arg.startsWith("--") && !optionValues.has(arg));
 const runStub = flag("--stub");
 /** Export as N-WAVE did before it kept a project's own code (to compare). */
@@ -58,7 +59,11 @@ const preserve = !flag("--generated");
 const runNextflow = flag("--nextflow") || runStub;
 const cacheDir = resolve(option("--cache") ?? join(tmpdir(), "nwave-fidelity"));
 const outDir = resolve(option("--out") ?? join(cacheDir, "out"));
-const selected = PIPELINES.filter((pipeline) => (wanted.length > 0 ? wanted.includes(pipeline.id) : !flag("--small") || pipeline.small));
+const shard = /^(\d+)\/(\d+)$/.exec(option("--shard") ?? "");
+if (option("--shard") !== undefined && (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2]))) throw new Error("--shard takes <i>/<n>, like 2/8");
+const selected = PIPELINES.filter((pipeline) => (wanted.length > 0 ? wanted.includes(pipeline.id) : !flag("--small") || pipeline.small)).filter(
+  (_, index) => !shard || index % Number(shard[2]) === Number(shard[1]) - 1,
+);
 
 // ---------------------------------------------------------------- files
 

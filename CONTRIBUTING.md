@@ -82,12 +82,14 @@ export (with the pipeline's `docker` profile where Docker runs). In `frontend/`:
 pnpm exec vite-node scripts/fidelity/run.ts -- --small            # hello, rnaseq-nf, blast-example, fetchngs
 pnpm exec vite-node scripts/fidelity/run.ts -- --nextflow         # every pipeline, with lint and preview
 pnpm exec vite-node scripts/fidelity/run.ts -- sarek-3.12.0       # one pipeline
+pnpm exec vite-node scripts/fidelity/run.ts -- --shard 2/8        # every 8th pipeline, from the 2nd
 ```
 
 It writes a table per pipeline and fails when a number is worse than
 `frontend/scripts/fidelity/baseline.json`. When your change makes one better, run it with
 `--update-baseline --nextflow` and commit the baseline. CI runs the small set on every pull
-request; run the **Fidelity** workflow by hand for all pipelines.
+request; run the **Fidelity** workflow by hand for all pipelines (in 8 jobs at once, one
+shard each).
 
 The same workflow imports the downloaded pipelines in the browser (`e2e/importPipelines.spec.ts`,
 against the demo build): no console errors, no problems in the workflow check but nf-core

@@ -38,10 +38,42 @@ const REFERENCE = /^[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*$/;
 const lowerSnake = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The code with each name of `renames` replaced, outside strings and comments; not after a `.`. */
+/**
+ * Code with strings and comments blanked, but the code in a double-quoted string's interpolations
+ * (`"${outdir}/x"`, `"$outdir"`) kept: it reads names too.
+ */
+const codeOnly = (code: string): string => {
+  const masked = maskSource(code).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (comment) => " ".repeat(comment.length));
+  const out = masked.split("");
+  // Strings by their quotes (their contents are blank in the masked code).
+  let index = 0;
+  while (index < masked.length) {
+    const triple = ['"""', "'''"].find((mark) => masked.startsWith(mark, index));
+    const quote = triple ?? (masked[index] === '"' || masked[index] === "'" ? masked[index] : "");
+    if (!quote) {
+      index += 1;
+      continue;
+    }
+    const from = index + quote.length;
+    const close = masked.indexOf(quote, from);
+    if (close === -1) break;
+    if (quote.startsWith('"')) {
+      const text = code.slice(from, close);
+      for (const match of text.matchAll(/\$\{([^}]*)\}|\$([A-Za-z_]\w*)/g)) {
+        const inner = match[1] ?? match[2];
+        const at = from + (match.index ?? 0) + (match[1] !== undefined ? 2 : 1);
+        for (let k = 0; k < inner.length; k += 1) out[at + k] = inner[k];
+      }
+    }
+    index = close + quote.length;
+  }
+  return out.join("");
+};
+
+/** The code with each name of `renames` replaced, outside strings (but in their interpolations) and comments; not after a `.`. */
 const renamedNames = (code: string, renames: Map<string, string>): string => {
   if (renames.size === 0) return code;
-  const masked = maskSource(code).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (comment) => " ".repeat(comment.length));
+  const masked = codeOnly(code);
   let out = "";
   let last = 0;
   for (const match of masked.matchAll(/(?<![\w.$])[A-Za-z_]\w*(?![\w$])/g)) {
@@ -103,11 +135,18 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
   const head = masked.slice(lineStart, at).match(/^([ \t]*)(?:\(\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*\)\s*=|([A-Za-z_]\w*)\s*=)?\s*$/);
   if (!head) return null;
   const indent = head[1];
-  const assigned = head[2] ? head[2].split(",").map((part) => part.trim()) : head[3] ? [head[3]] : [];
+  let assigned = head[2] ? head[2].split(",").map((part) => part.trim()) : head[3] ? [head[3]] : [];
   const call = callAt(caller, masked, at);
   if (!call || call.args.length !== takes.length) return null;
-  const lineEnd = caller.indexOf("\n", call.close) === -1 ? caller.length : caller.indexOf("\n", call.close);
-  if (masked.slice(call.close + 1, lineEnd).trim() !== "") return null;
+  // Its one emit set by a chained `.set { x }` (on this line or the next) is `x = NAME(…)`; another chain stays as written.
+  let end = call.close + 1;
+  const chained = /^\s*\.\s*set\s*\{\s*([A-Za-z_]\w*)\s*\}/.exec(masked.slice(end));
+  if (chained && assigned.length === 0 && emits.length === 1) {
+    assigned = [chained[1]];
+    end += chained[0].length;
+  } else if (/^\s*\./.test(masked.slice(end))) return null;
+  const lineEnd = caller.indexOf("\n", end) === -1 ? caller.length : caller.indexOf("\n", end);
+  if (masked.slice(end, lineEnd).trim() !== "") return null;
   // Elsewhere only its outputs, by name.
   if (assigned.length > 0 && assigned.length !== emits.length) return null;
   const emitted = new Set(emits.map((emit) => emit.name));
@@ -138,13 +177,21 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
     return candidate;
   };
   const locals = setNames(main);
+  // Where a name can't be replaced safely: as a closure's parameter, as a named argument.
+  const closures = closureNames(main);
+  const unclear = (local: string): boolean => {
+    // (In a string only its interpolations read it: `"${name}"`, `"$name"`; those are renamed too.)
+    const code = withoutComments(main);
+    if (closures.has(local)) return true;
+    return new RegExp(`(?<![\\w.$?])${escaped(local)}\\s*:(?!:)`).test(maskSource(code));
+  };
   const renames = new Map<string, string>();
   for (const local of locals) if (callerNames.has(local) && !takes.includes(local)) renames.set(local, fresh(local));
   const prelude: string[] = [];
   takes.forEach((take, index) => {
     const arg = call.args[index];
     if (arg === take && !locals.has(take)) return;
-    if (REFERENCE.test(arg) && !locals.has(take)) {
+    if (REFERENCE.test(arg) && !locals.has(take) && !unclear(take)) {
       renames.set(take, arg.replace(/\s+/g, ""));
       return;
     }
@@ -152,16 +199,7 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
     if (as !== take) renames.set(take, as);
     prelude.push(`${as} = ${arg}`);
   });
-  // Names renamed where that is unclear: in a string, as a closure's parameter, as a named argument.
-  const renamedHere = [...renames.keys()];
-  const closures = closureNames(main);
-  for (const local of renamedHere) {
-    const word = new RegExp(`(?<![\\w.$])${escaped(local)}(?![\\w$])`, "g");
-    const code = withoutComments(main);
-    if ((code.match(word) ?? []).length !== (maskSource(code).match(word) ?? []).length) return null;
-    if (closures.has(local)) return null;
-    if (new RegExp(`(?<![\\w.$?])${escaped(local)}\\s*:(?!:)`).test(maskSource(withoutComments(main)))) return null;
-  }
+  if ([...renames.keys()].some(unclear)) return null;
 
   // Its code, indented where the call was.
   const lines = main.replace(/^\s*\n/, "").replace(/\s+$/, "").split("\n");

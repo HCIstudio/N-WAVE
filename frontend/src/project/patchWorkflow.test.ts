@@ -240,6 +240,16 @@ describe("patchWorkflow", () => {
     );
   });
 
+  it("moves a statement the generated code only moved as written", () => {
+    const own = ["workflow W {", "    main:", "    PRIDE(ids.pride, categories, skip)", "    SRA(ids.sra)", "    REPORT(SRA.out.tsv)", "}"].join("\n");
+    const was = ["workflow W {", "    main:", "    PRIDE(ids.pride)", "    SRA(ids.sra)", "    REPORT(SRA.out.tsv)", "}"].join("\n");
+    const now = ["workflow W {", "    main:", "    SRA(ids.sra)", "    REPORT(SRA.out.tsv)", "    PRIDE(ids.pride)", "    MORE(SRA.out.tsv)", "}"].join("\n");
+    const patched = patchWorkflow(own, was, now) as string;
+    expect(patched).toContain("    PRIDE(ids.pride, categories, skip)");
+    expect(patched).not.toContain("PRIDE(ids.pride)\n");
+    expect(patched).toContain("    MORE(SRA.out.tsv)");
+  });
+
   it("reconnects an input the original writes as inline channel code", () => {
     const own = [
       "workflow INTERVALS {",

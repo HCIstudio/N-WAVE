@@ -474,7 +474,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const item = definitionsNow.get(name);
     if (!item) return null;
     for (const at of definedIn.values()) {
-      const renamed = item.text.replace(new RegExp(`^(process|def\\s+(?:[A-Za-z_][\\w<>,]*\\s+)?)${name}\\b`), `$1${at.name}`);
+      const renamed = item.text.replace(new RegExp(`^(process\\s+|def\\s+(?:[A-Za-z_][\\w<>,]*\\s+)?)${name}\\b`), `$1${at.name}`);
       if (at.name !== name && normalized(renamed) === normalized(at.item.text)) return { file: at.file, name: at.name };
     }
     return null;
@@ -482,6 +482,17 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   // An edited process or function goes in place of the original; a new one into a file of its own
   // (a process) or the main script (a function).
   const added = new Map<string, string>();
+  const addDefinition = (name: string, item: TopLevelItem): string => {
+    if (item.kind === "process") {
+      const file = `modules/local/${lowerSnake(name)}/main.nf`;
+      files[file] = `${item.text}\n`;
+      added.set(name, file);
+      return file;
+    }
+    files[main] = withDefinition(files[main], item.text);
+    added.set(name, main);
+    return main;
+  };
   for (const [name, item] of definitionsNow) {
     if (!changedDefinition(name)) continue;
     const at = definedIn.get(name);
@@ -490,15 +501,23 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       continue;
     }
     if (copyOf(name)) continue;
-    if (item.kind === "process") {
-      const file = `modules/local/${lowerSnake(name)}/main.nf`;
-      files[file] = `${item.text}\n`;
-      added.set(name, file);
-    } else {
-      files[main] = withDefinition(files[main], item.text);
-      added.set(name, main);
-    }
+    addDefinition(name, item);
   }
+  /** Where the project's files include a name from: one module, whichever file includes it. */
+  const includedIn = (called: string): { name: string; target: { file: string } | { path: string } } | null => {
+    const found = new Map<string, { name: string; target: { file: string } | { path: string } }>();
+    for (const [path, text] of Object.entries(ownFiles)) {
+      for (const item of topLevelItems(text)) {
+        if (item.kind !== "include") continue;
+        for (const include of readIncludeItem(item.text)) {
+          if (include.alias !== called) continue;
+          const target = include.path.startsWith(".") ? { file: normalizePath(`${directoryOf(path)}/${include.path}`) } : { path: include.path };
+          found.set(`${include.name} ${"file" in target ? target.file : target.path}`, { name: include.name, target });
+        }
+      }
+    }
+    return found.size === 1 ? [...found.values()][0] : null;
+  };
   /** Where a name the code calls is defined: a file of the project, or an include as the script has it. */
   const locate = (called: string): { name: string; target: { file: string } | { path: string } } | null => {
     const workflow = placed.get(called);
@@ -511,6 +530,12 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (copy) return { name: copy.name, target: { file: copy.file } };
     const include = includesNow.get(called);
     if (include) return { name: include.name, target: include.path.startsWith(".") ? { file: normalizePath(include.path) } : { path: include.path } };
+    // One the project's files include (a module of nf-core): from where they include it, when that is one place.
+    const written = includedIn(called);
+    if (written) return written;
+    // One the generated script defines (a helper of its own) that the project's code didn't need until now.
+    const definition = definitionsNow.get(called);
+    if (definition) return { name: called, target: { file: addDefinition(called, definition) } };
     return null;
   };
   const resolveTarget = (target: { file: string } | { path: string }): { file: string } | { path: string } => {
