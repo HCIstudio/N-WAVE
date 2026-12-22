@@ -325,16 +325,23 @@ const outdirOption = (dir: string, out: string): string[] => {
 
 /** How long a preview may take: one that hasn't ended by then waits on something that never comes. */
 const PREVIEW_TIMEOUT = 8 * 60_000;
+/** A stub run's tasks touch files only: one that runs longer waits on something it never gets. */
+const STUB_TIMEOUT = 30 * 60_000;
 
 /**
  * Why a preview didn't end, from its log: the operators Nextflow names as still waiting (a preview
  * runs no task, so an operator that waits on a task's output waits for ever).
  */
-const previewHang = (log: string): string => {
+const previewHang = (log: string, timeout = PREVIEW_TIMEOUT): string => {
   const text = existsSync(log) ? readFileSync(log, "utf8") : "";
   const active = text.match(/The following nodes are still active:\n((?:\s+\[[^\n]*\n)+)/)?.[1];
   const nodes = active ? [...active.matchAll(/\[(\w+)\]\s*([^\n]*)/g)].map((match) => `${match[1]} ${match[2].trim()}`) : [];
-  return `doesn't end within ${PREVIEW_TIMEOUT / 60_000} minutes${nodes.length > 0 ? `, still waiting: ${nodes.slice(0, 6).join(", ")}${nodes.length > 6 ? ", …" : ""}` : ""}`;
+  // Tasks submitted that never completed (a stub run): what ran when it was stopped.
+  const submitted = [...text.matchAll(/Submitted process > (\S+(?: \([^)]*\))?)/g)].map((match) => match[1]);
+  const completed = new Set([...text.matchAll(/Task completed > TaskHandler\[[^\]]*?name: ([^;]+);/g)].map((match) => match[1].trim()));
+  const running = submitted.filter((task) => !completed.has(task));
+  const waiting = [...running.map((task) => `task ${task}`), ...nodes];
+  return `doesn't end within ${timeout / 60_000} minutes${waiting.length > 0 ? `, still waiting: ${waiting.slice(0, 6).join(", ")}${waiting.length > 6 ? ", …" : ""}` : ""}`;
 };
 
 const preview = (dir: string, version: string, out: string, dag?: string): NextflowOutcome => {
@@ -382,8 +389,9 @@ const stubProfiles = (dir: string): string[] => {
 
 const stub = (dir: string, version: string, out: string): NextflowOutcome => {
   const trace = join(out, "trace.txt");
-  const { ok, output } = nextflow(dir, version, ["-log", join(out, "nextflow.log"), "run", "main.nf", "-stub", ...stubProfiles(dir), ...outdirOption(dir, out), "-work-dir", join(out, "work"), "-with-trace", trace], 60 * 60_000);
-  if (!ok) return { ok: false, error: errorLine(output) };
+  const started = Date.now();
+  const { ok, output } = nextflow(dir, version, ["-log", join(out, "nextflow.log"), "run", "main.nf", "-stub", ...stubProfiles(dir), ...outdirOption(dir, out), "-work-dir", join(out, "work"), "-with-trace", trace], STUB_TIMEOUT);
+  if (!ok) return { ok: false, error: Date.now() - started >= STUB_TIMEOUT ? previewHang(join(out, "nextflow.log"), STUB_TIMEOUT) : errorLine(output) };
   const tasks: Record<string, number> = {};
   const rows = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").slice(1).filter(Boolean) : [];
   const header = existsSync(trace) ? readFileSync(trace, "utf8").split("\n")[0].split("\t") : [];
