@@ -10,13 +10,18 @@ name: Fidelity
 #
 # Pull requests run the small set; run the workflow by hand for every
 # pipeline (in 8 jobs at once), optionally with stub runs of the original and
-# the export.
+# the export, and with runs of the small pipelines and rnaseq with their test
+# profile, comparing the files they publish.
 on:
   pull_request:
   workflow_dispatch:
     inputs:
       stub:
         description: "Also run the original and the export with -stub and compare their tasks"
+        type: boolean
+        default: false
+      run:
+        description: "Also run the small pipelines and rnaseq with their test profile and compare the files they publish"
         type: boolean
         default: false
 
@@ -27,7 +32,7 @@ jobs:
   fidelity:
     name: Fidelity (${{ github.event_name == 'workflow_dispatch' && format('all pipelines, {0} of 8', matrix.shard) || 'small set' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -69,10 +74,12 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           STUB: ${{ github.event_name == 'workflow_dispatch' && inputs.stub }}
+          RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.run }}
           SHARD: ${{ matrix.shard }}
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then selection=(--shard "$SHARD/8"); else selection=(--small); fi
           if [ "$STUB" = true ]; then selection+=(--stub); fi
+          if [ "$RUN" = true ]; then selection+=(--run); fi
           pnpm exec vite-node scripts/fidelity/run.ts -- --nextflow "${selection[@]}" --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
 
       # The same pipelines imported in the browser (the demo build): no console errors, no

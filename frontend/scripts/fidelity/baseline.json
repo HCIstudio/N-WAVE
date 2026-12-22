@@ -1,4 +1,24 @@
 {
+  "patterns-values": {
+    "importNotes": 0,
+    "checkErrors": 0,
+    "checkWarnings": 0,
+    "kept": 3,
+    "sameFile": 3,
+    "sameInterface": 3,
+    "medianSimilarity": 1,
+    "secondExportIdentical": true,
+    "lint": true,
+    "preview": true,
+    "editsAsWritten": 7,
+    "editsRunning": 7,
+    "editsStub": 7,
+    "sameConfig": true,
+    "sameTasks": true,
+    "sameFiles": true,
+    "dagProcesses": 7,
+    "dagConnections": 5
+  },
   "hello-master": {
     "importNotes": 0,
     "checkErrors": 0,

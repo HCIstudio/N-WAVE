@@ -70,16 +70,22 @@ When you change the generator or add a node type, add a combination that uses it
 Imports and round trips are checked on real pipelines (nf-core releases and nextflow-io's
 examples, listed in `frontend/scripts/fidelity/pipelines.ts`): each one is imported as the
 import dialog does, exported as **Export project** does, and the export is compared with the
-original code. Each pipeline is also edited as on the canvas (steps moved, a setting, resources,
-a step removed or added, channel code, a reconnected input, a group renamed, steps grouped, a
-group ungrouped) and exported again: only the workflows the edit touches may change. `--nextflow` adds `nextflow lint` and `nextflow run -preview` (needs Java;
-the launcher is downloaded when `nextflow` isn't on PATH), and compares the canvas with
-Nextflow's own graph of the original (the preview's `-with-dag`): how many of its processes and
-of the connections between them the canvas has. `--stub` adds stub runs of the original and the
-export (with the pipeline's `docker` profile where Docker runs). In `frontend/`:
+original code. Each pipeline is also edited as on the canvas (steps moved, a setting,
+resources, a step removed or added, channel code, a reconnected input, a group renamed, steps
+grouped, a group ungrouped) and exported again: only the workflows the edit touches may change.
+`--nextflow` adds `nextflow lint` and `nextflow run -preview` (needs Java; the launcher is
+downloaded when `nextflow` isn't on PATH), and compares the canvas with Nextflow's own graph of
+the original (the preview's `-with-dag`): how many of its processes and of the connections
+between them the canvas has, and `nextflow config` of the original and the export with the test
+profile (the same config, and nothing a run of the unedited project adds). `--stub` adds stub
+runs of the original, the export and each edit's export (with the pipeline's `docker` profile
+where Docker runs), and `--run` runs the original and the export of the small pipelines and
+rnaseq with their test profile and compares the files they publish. Besides the downloaded
+pipelines, the checks import the pattern projects in `frontend/scripts/fidelity/patterns/`
+(code patterns pipelines have, small enough to run). In `frontend/`:
 
 ```bash
-pnpm exec vite-node scripts/fidelity/run.ts -- --small            # hello, rnaseq-nf, blast-example, fetchngs
+pnpm exec vite-node scripts/fidelity/run.ts -- --small            # the patterns, hello, rnaseq-nf, blast-example, fetchngs
 pnpm exec vite-node scripts/fidelity/run.ts -- --nextflow         # every pipeline, with lint and preview
 pnpm exec vite-node scripts/fidelity/run.ts -- sarek-3.12.0       # one pipeline
 pnpm exec vite-node scripts/fidelity/run.ts -- --shard 2/8        # every 8th pipeline, from the 2nd
