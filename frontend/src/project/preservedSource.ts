@@ -273,9 +273,11 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   const now = splitGenerated(generate(nodes, edges));
   const config = { imported: before.config, current: now.config };
   // The script as written without what N-WAVE writes into it (when it came from an N-WAVE export):
-  // its config block, layout line and notes are the canvas's now.
+  // its layout line and notes are the canvas's now, its config block what the canvas changed (a
+  // run adds it to the project's own config, which N-WAVE's settings for its steps would override).
   // After the code, so a `#!` line stays first.
-  const nwaveParts = [now.config ? `/* N-WAVE_NEXTFLOW_CONFIG\n${now.config.replace(/\*\//g, "*\\/")}\n*/` : "", ...now.tail].filter(Boolean);
+  const changedSettings = changedConfig(before.config, now.config);
+  const nwaveParts = [changedSettings ? `/* N-WAVE_NEXTFLOW_CONFIG\n${changedSettings.replace(/\*\//g, "*\\/")}\n*/` : "", ...now.tail].filter(Boolean);
   const scriptFrom = (text: string) => `${withoutNwaveParts(text)}\n${nwaveParts.length > 0 ? `\n${nwaveParts.join("\n\n")}\n` : ""}`;
   const ownFiles = Object.fromEntries(Object.entries(imported.files).filter(([path]) => path.endsWith(".nf")));
   const others = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([path]) => path !== main));
@@ -411,7 +413,10 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const caller = callers.get(name)?.[0];
     const callerOrigin = caller === undefined ? undefined : originOf(caller);
     const call = origin?.call;
-    const clash = [...workflowsNow.keys()].some((other) => other !== name && originKey(other) === originKey(name) && originOf(callers.get(other)?.[0] ?? "\0")?.file === callerOrigin?.file);
+    // Another copy the caller's file calls by the same name (an alias of its own, like `QC as QC_RAW`, is apart).
+    const clash = [...workflowsNow.keys()].some(
+      (other) => other !== name && originKey(other) === originKey(name) && originOf(other)?.call === call && originOf(callers.get(other)?.[0] ?? "\0")?.file === callerOrigin?.file,
+    );
     if (!origin || !call || !callerOrigin || clash || (callers.get(name)?.length ?? 0) !== 1) {
       patched.delete(name);
       why[name] = "it is shared, and its copy can't be included apart";
@@ -668,9 +673,17 @@ const withDefinition = (text: string, code: string): string => {
 
 // ---------------------------------------------------------------- config
 
+/** A process selector's block (`withName: 'FASTQC' {`): its selector, as written. */
+const SELECTOR_BLOCK = /^\s*(with(?:Name|Label)\s*:\s*[^{]*?)\s*\{/;
+
 /** The statements of a config's block (`process { … }`, `params { … }`) or of the whole text, by their text. */
 const configStatements = (text: string): Array<{ head: string; text: string }> =>
-  statementsOf(text).map((statement) => ({ head: statement.head.split(/[\s{=]/)[0], text: statement.text }));
+  statementsOf(text).map((statement) => {
+    const selector = SELECTOR_BLOCK.exec(maskSource(statement.text));
+    // The selector's own text (its quotes are masked), its spaces made alike.
+    const head = selector ? statement.text.slice(selector.index, selector.index + selector[0].lastIndexOf("{")).trim().replace(/\s+/g, " ") : statement.head.split(/[\s{=]/)[0];
+    return { head, text: statement.text };
+  });
 
 /**
  * What the canvas changed in N-WAVE's config, as config to add after the project's own:
@@ -683,7 +696,7 @@ export const changedConfig = (imported: string, current: string): string => {
   const blockBody = (text: string) => text.slice(text.indexOf("{") + 1, text.lastIndexOf("}"));
   for (const statement of now) {
     if (before.some((other) => normalized(other.text) === normalized(statement.text))) continue;
-    const isBlock = /^[A-Za-z_][\w.]*\s*\{/.test(maskSource(statement.text));
+    const isBlock = /^[A-Za-z_][\w.]*\s*\{/.test(maskSource(statement.text)) || SELECTOR_BLOCK.test(maskSource(statement.text));
     const same = isBlock ? before.find((other) => other.head === statement.head && /\{/.test(other.text)) : undefined;
     if (!same) {
       parts.push(statement.text);

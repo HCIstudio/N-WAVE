@@ -94,13 +94,17 @@ describe("preserveSource", () => {
     expect(project?.patched).toEqual([]);
   });
 
-  it("writes N-WAVE's config block and layout into the main script, outside its code", () => {
-    const withLayout = `/* N-WAVE_NEXTFLOW_CONFIG\nprocess.cpus = 2\n*/\n\n${GENERATED}\n// N-WAVE layout: x 1,2`;
-    const project = preserve(imported(withLayout), withLayout);
-    expect(project?.script.startsWith(MAIN.trimEnd())).toBe(true);
-    expect(project?.script).toContain("/* N-WAVE_NEXTFLOW_CONFIG\nprocess.cpus = 2\n*/");
-    expect(project?.script).toContain("// N-WAVE layout: x 1,2");
-    expect(project?.config.current).toBe("process.cpus = 2");
+  it("writes N-WAVE's layout into the main script, outside its code, and in its config block only what the canvas changed", () => {
+    const withConfig = (config: string) => `/* N-WAVE_NEXTFLOW_CONFIG\n${config}\n*/\n\n${GENERATED}\n// N-WAVE layout: x 1,2`;
+    const settings = "process {\n    withName: 'RUNINFO' {\n        publishDir = [path: 'runinfo']\n    }\n}";
+    const unchanged = preserve(imported(withConfig(settings)), withConfig(settings));
+    expect(unchanged?.script.startsWith(MAIN.trimEnd())).toBe(true);
+    expect(unchanged?.script).toContain("// N-WAVE layout: x 1,2");
+    // N-WAVE's own settings for the project's steps stay out: a run adds the block to the project's config.
+    expect(unchanged?.script).not.toContain("N-WAVE_NEXTFLOW_CONFIG");
+    expect(unchanged?.config.current).toBe(settings);
+    const edited = preserve(imported(withConfig(settings)), withConfig(settings.replace("    }\n}", "        cpus = 2\n    }\n}")));
+    expect(edited?.script).toContain("/* N-WAVE_NEXTFLOW_CONFIG\nprocess {\n    withName: 'RUNINFO' {\n        cpus = 2\n    }\n}\n*/");
   });
 
   it("makes an edit inside a subworkflow in its file, and nowhere else", () => {
@@ -280,6 +284,13 @@ describe("config as written", () => {
     const now = "process {\n    cpus = 4\n    memory = '2 GB'\n}\nparams.depth = 3\nparams.extra = true";
     expect(changedConfig(before, now)).toBe("process {\n    cpus = 4\n}\nparams.extra = true");
     expect(changedConfig(before, before)).toBe("");
+  });
+
+  it("lists only what changed in a process selector's block, not N-WAVE's own settings for it", () => {
+    const publish = "        publishDir = [\n          path: { \"${params.outdir}/fastqdl\" },\n          mode: 'copy'\n        ]";
+    const before = `process {\n    withName: 'FASTQDL' {\n${publish}\n    }\n    withName: 'MULTIQC' {\n        cpus = 2\n    }\n}`;
+    const now = `process {\n    withName: 'FASTQDL' {\n${publish}\n        cpus = 3\n    }\n    withName: 'MULTIQC' {\n        cpus = 2\n    }\n}`;
+    expect(changedConfig(before, now)).toBe("process {\n    withName: 'FASTQDL' {\n        cpus = 3\n    }\n}");
   });
 
   it("keeps the project's nextflow.config and adds N-WAVE's changes after it", () => {
