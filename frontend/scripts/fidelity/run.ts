@@ -323,9 +323,26 @@ const outdirOption = (dir: string, out: string): string[] => {
   return declares ? ["--outdir", out] : [];
 };
 
+/** How long a preview may take: one that hasn't ended by then waits on something that never comes. */
+const PREVIEW_TIMEOUT = 8 * 60_000;
+
+/**
+ * Why a preview didn't end, from its log: the operators Nextflow names as still waiting (a preview
+ * runs no task, so an operator that waits on a task's output waits for ever).
+ */
+const previewHang = (log: string): string => {
+  const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+  const active = text.match(/The following nodes are still active:\n((?:\s+\[[^\n]*\n)+)/)?.[1];
+  const nodes = active ? [...active.matchAll(/\[(\w+)\]\s*([^\n]*)/g)].map((match) => `${match[1]} ${match[2].trim()}`) : [];
+  return `doesn't end within ${PREVIEW_TIMEOUT / 60_000} minutes${nodes.length > 0 ? `, still waiting: ${nodes.slice(0, 6).join(", ")}${nodes.length > 6 ? ", …" : ""}` : ""}`;
+};
+
 const preview = (dir: string, version: string, out: string, dag?: string): NextflowOutcome => {
-  const { ok, output } = nextflow(dir, version, ["-log", join(out, "nextflow.log"), "run", "main.nf", "-preview", ...testProfile(dir), ...outdirOption(dir, out), "-work-dir", join(out, "work"), ...(dag ? ["-with-dag", dag] : [])]);
-  return ok ? { ok: true } : { ok: false, error: errorLine(output) };
+  const log = join(out, "nextflow.log");
+  const started = Date.now();
+  const { ok, output } = nextflow(dir, version, ["-log", log, "run", "main.nf", "-preview", ...testProfile(dir), ...outdirOption(dir, out), "-work-dir", join(out, "work"), ...(dag ? ["-with-dag", dag] : [])], PREVIEW_TIMEOUT);
+  if (ok) return { ok: true };
+  return { ok: false, error: Date.now() - started >= PREVIEW_TIMEOUT ? previewHang(log) : errorLine(output) };
 };
 
 /**
@@ -951,6 +968,8 @@ const main = async () => {
     process.stdout.write(`Baseline written: ${BASELINE}\n`);
     return;
   }
+  // Each pipeline's baseline entry, for a baseline made from a CI job's log (its artifacts may not be at hand).
+  process.stdout.write(`\n${results.map((result) => `BASELINE ${JSON.stringify({ id: result.id, ...baselineOf(result) })}`).join("\n")}\n`);
   const compared = results.map((result) => {
     const now = baselineOf(result);
     const before = baseline[result.id];
