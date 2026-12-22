@@ -587,8 +587,15 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       if ((item.kind === "process" || item.kind === "function" || item.kind === "workflow") && item.name && item.name !== origin.name && called.has(item.name) && !known.has(item.name)) {
         lines.push(includeLine(at.file, item.name, item.name, { file: origin.file }));
       }
+      // Includes in a block of the file (`if (params.platform == 'illumina') { include { A as B } … }`): the block, as written.
+      if (item.kind !== "include" && !item.name && includedAliases(item.text).some((alias) => called.has(alias) && !known.has(alias))) {
+        lines.push(withIncludePathsFrom(item.text, origin.file, at.file));
+      }
     }
     files[at.file] = withIncludes(files[at.file], lines);
+    // The script code of the group's file that sets what its code reads (`def variant_caller = …`), before the caller's workflows.
+    const setUp = scriptCodeFor(groupFile, blockBody(groupItem.text)).filter((code) => !files[at.file].includes(code));
+    if (setUp.length > 0) files[at.file] = withDefinition(files[at.file], setUp.join("\n"));
   }
   for (const name of rewritten) {
     const at = placed.get(name) as { file: string; name: string };
@@ -653,6 +660,48 @@ const includesOf = (text: string, from: string, to: string): string[] =>
           : `include { ${include.name === include.alias ? include.name : `${include.name} as ${include.alias}`} } from '${include.path}'`,
       ),
     );
+
+const INCLUDE_IN_CODE = /(include\s*\{([^}]*)\}\s*from\s*)(['"])([^'"]*)\3/g;
+
+/** The names code includes (`include { A as B; C }` gives B and C), wherever in it. */
+const includedAliases = (code: string): string[] =>
+  [...withoutComments(code).matchAll(INCLUDE_IN_CODE)].flatMap((match) =>
+    match[2]
+      .split(";")
+      .map((part) => part.trim().split(/\s+as\s+/).at(-1)?.trim() ?? "")
+      .filter(Boolean),
+  );
+
+/** Code with the relative paths of its includes written from another file. */
+const withIncludePathsFrom = (code: string, from: string, to: string): string =>
+  code.replace(INCLUDE_IN_CODE, (whole, head: string, _names: string, quote: string, path: string) =>
+    path.startsWith(".") ? `${head}${quote}${relativePath(directoryOf(to), normalizePath(`${directoryOf(from)}/${path}`))}${quote}` : whole,
+  );
+
+/** The names code reads (its identifiers, not in strings or after a dot). */
+const namesRead = (code: string): Set<string> => new Set([...maskSource(withoutComments(code), { keepInterpolations: true }).matchAll(/(?<![\w.$])[A-Za-z_]\w*/g)].map((match) => match[0]));
+
+/**
+ * A file's script code (statements outside its processes, workflows and functions) that sets a name
+ * `code` reads, and what that code reads in turn, in the file's order.
+ */
+const scriptCodeFor = (file: string, code: string): string[] => {
+  const statements = topLevelItems(file).filter((item) => item.kind === "other" && includedAliases(item.text).length === 0);
+  const needed = namesRead(code);
+  const taken = new Set<number>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    statements.forEach((item, index) => {
+      if (taken.has(index)) return;
+      const sets = [...maskSource(withoutComments(item.text)).matchAll(/(?<![\w.$])(?:def\s+)?([A-Za-z_]\w*)\s*=(?![=~])/g)].map((match) => match[1]);
+      if (!sets.some((name) => needed.has(name))) return;
+      taken.add(index);
+      for (const name of namesRead(item.text)) needed.add(name);
+      grew = true;
+    });
+  }
+  return statements.filter((_, index) => taken.has(index)).map((item) => item.text);
+};
 
 /** A file's text with the include of `alias` pointing to `target` (the name it has there is `alias`). */
 const redirectedInclude = (text: string, file: string, alias: string, target: string): string => {

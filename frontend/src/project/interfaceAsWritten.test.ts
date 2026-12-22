@@ -7,6 +7,7 @@ import { generateNextflowScript } from "../generators/core/generateNextflowScrip
 import { registerDynamicNodeDefinitions } from "../registry/nodeDefinitions";
 import { importNextflowScript } from "../workflows/import/importScript";
 import { readProject } from "../workflows/import/readProject";
+import { withoutGroup } from "../groups/groups";
 import { preservedExport, importedSourceFor } from "./preservedSource";
 import { workflowInterface } from "./projectComponents";
 
@@ -179,5 +180,51 @@ describe("subworkflows keep their takes and emits as written (#403)", () => {
     const again = importFiles(files);
     const second = preservedExport(again.source, again.nodes, again.edges, generate);
     expect(interfacesOf({ ...second?.preserved.files, "main.nf": second?.script ?? "" })).toEqual(original);
+  });
+});
+
+describe("a subworkflow ungrouped into its caller (#410)", () => {
+  // Its file includes a step in an if block and sets a value in script code its workflow reads.
+  const files: Record<string, string> = {
+    ...FILES,
+    "main.nf": `include { PREP } from './subworkflows/local/prep'
+
+params.input = 'reads/*.fastq'
+params.fast = false
+
+workflow {
+    ch_reads = channel.fromPath(params.input)
+    PREP(ch_reads)
+}
+`,
+    "subworkflows/local/prep/main.nf": `if (params.fast) {
+    include { COUNT as SUMMARY } from '../../../modules/local/count'
+} else {
+    include { TRIM as SUMMARY } from '../../../modules/local/trim'
+}
+
+def mode = params.mode ?: 'strict'
+
+workflow PREP {
+    take:
+    reads
+
+    main:
+    SUMMARY(reads, mode)
+
+    emit:
+    summary = SUMMARY.out
+}
+`,
+  };
+
+  it("takes the include block and the script code its code needs into the caller", () => {
+    const { nodes, edges, source } = importFiles(files);
+    const exported = preservedExport(source, withoutGroup(nodes, "PREP"), edges, generate);
+    const main = exported?.script ?? "";
+    expect(main).toContain("if (params.fast) {\n    include { COUNT as SUMMARY } from './modules/local/count'\n} else {\n    include { TRIM as SUMMARY } from './modules/local/trim'\n}");
+    expect(main).toContain("def mode = params.mode ?: 'strict'");
+    expect(main).toMatch(/SUMMARY\(ch_reads, mode\)/);
+    expect(main).not.toContain("include { PREP }");
   });
 });
