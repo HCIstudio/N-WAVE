@@ -41,7 +41,7 @@
     "schema": "n-wave-bioflow/1",
     "tool": {
      "name": "BioFlow-Insight",
-     "version": "2.1.1",
+     "version": "3.0.1",
      "engine": "nls"
     },
     "dsl": "DSL2",
@@ -147,7 +147,7 @@
     "schema": "n-wave-bioflow/1",
     "tool": {
      "name": "BioFlow-Insight",
-     "version": "2.1.1",
+     "version": "3.0.1",
      "engine": "nls"
     },
     "dsl": "DSL2",
@@ -350,7 +350,7 @@
     "schema": "n-wave-bioflow/1",
     "tool": {
      "name": "BioFlow-Insight",
-     "version": "2.1.1",
+     "version": "3.0.1",
      "engine": "nls"
     },
     "dsl": "DSL2",

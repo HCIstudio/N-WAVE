@@ -30,7 +30,7 @@ RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements.txt
 # the package with a different jar fails here until UPDATING.md's checks are
 # done and language-server.sha256 is updated.
 COPY language-server.sha256 ./
-RUN jar="$(python -c 'import importlib.resources as r; print(r.files("src.language_server_source_code") / "language-server-all.jar")')" \
+RUN jar="$(python -c 'import importlib.resources as r; print(r.files("src.nextflow.language_server_source_code") / "language-server-all.jar")')" \
     && echo "$(cat language-server.sha256)  $jar" | sha256sum -c -
 
 COPY analyse.py ./

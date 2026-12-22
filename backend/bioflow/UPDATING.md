@@ -28,12 +28,12 @@ diff -ru old new | less
    `get_most_influential_conditions`, the abstractions, and the ids of its
    graphs: memory addresses that `analyse.py` looks up among the live objects
    instead of with the package's `get_object`).
-2. **The language server.** `src/language_server_source_code/language-server-all.jar`
+2. **The language server.** `src/nextflow/language_server_source_code/language-server-all.jar` (`src/language_server_source_code/` before 3.0)
    is a build of Nextflow's language server. Compare its hash with
    `language-server.sha256` (the image build fails when it differs). When it
    changed: find out which version or fork it is built from and what changed
    there, then update `language-server.sha256`.
-3. **The license.** The package's `LICENSE` file (MIT in 2.1.1), its PyPI
+3. **The license.** The package's `LICENSE` file (MIT in 2.1.1 and 3.0.1), its PyPI
    metadata and its README must still allow N-WAVE's use (Apache-2.0, see
    NOTICE). When they disagree, ask the authors before merging.
 4. **New access.** Search the diff for running commands, files outside the
@@ -41,7 +41,7 @@ diff -ru old new | less
    `os.system`, `subprocess`, `os.chdir`, `open(` with paths it builds,
    `shutil`, `urllib`, `requests`, `socket`, `git`, and in the Java part
    anything that downloads (the language server's plugin registry).
-   2.1.1 runs `git checkout` only when given a commit (`commit_2_set`), which
+   2.1.1 and 3.0.1 run `git checkout` only when given a commit (`commit_2_set`), which
    `analyse.py` never does; it changes the working directory and writes a
    results folder, which `analyse.py` puts in a temporary folder.
 5. **Dependency pins.** Regenerate `requirements.txt`
