@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { executionSettingsSchema } from "./schemas";
+import { executeRequestSchema, executionSettingsSchema } from "./schemas";
 
 describe("execution settings", () => {
   it("takes Nextflow's error strategies, and nothing else (it goes into the run's config)", () => {
@@ -13,5 +13,20 @@ describe("execution settings", () => {
     const settings = executionSettingsSchema.parse({});
     expect(settings.errorStrategy).toBe("terminate");
     expect(settings.cleanupOnFailure).toBe(false);
+  });
+});
+
+describe("a run of an imported project", () => {
+  it("takes its own scripts by path inside the project, and runs its script as written", () => {
+    const body = executeRequestSchema.parse({
+      nextflowScript: "workflow {}",
+      projectScripts: { "subworkflows/local/fetch/main.nf": "workflow FETCH {}" },
+      asWritten: true,
+    });
+    expect(body.projectScripts).toEqual({ "subworkflows/local/fetch/main.nf": "workflow FETCH {}" });
+    expect(body.asWritten).toBe(true);
+    for (const path of ["../escape.nf", "/etc/x.nf", "a//b.nf", "a\\b.nf"]) {
+      expect(executeRequestSchema.safeParse({ nextflowScript: "workflow {}", projectScripts: { [path]: "x" } }).success).toBe(false);
+    }
   });
 });

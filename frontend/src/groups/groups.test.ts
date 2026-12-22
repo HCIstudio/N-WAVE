@@ -69,6 +69,9 @@ describe("groups", () => {
     expect([...groupsOf(grouped).keys()]).toEqual(["BRANCH"]);
     expect(groupsOf(renamedGroup(grouped, "BRANCH", "OTHER")).get("OTHER")?.map((node) => node.id)).toEqual(BRANCH);
     expect(groupsOf(withoutGroup(grouped, "BRANCH")).size).toBe(0);
+    // The names its emits have as written go with it (an if block's node holds them, in no group).
+    const named = grouped.map((node, index) => (index === 0 ? { ...node, data: { ...node.data, emitNames: { BRANCH: { ch_a: "reads" }, OUTER: { ch_b: "x" } } } } : node));
+    expect(renamedGroup(named, "BRANCH", "OTHER")[0].data.emitNames).toEqual({ OTHER: { ch_a: "reads" }, OUTER: { ch_b: "x" } });
     expect(contractedEdges(grouped, demo().edges).map((edge) => `${edge.source}->${edge.target}`)).toContain("group:BRANCH->demo-merge");
   });
 });

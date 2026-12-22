@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Edge, Node } from "@xyflow/react";
 import api, { isDemoMode } from "../../api";
 import { getRunTrace, listRunResults, listRuns, readRunLogFrom } from "../../api/runs";
+import { readImportedSourceOf } from "../../api/projectFiles";
 import type { ToastType } from "../../components/common";
 import type { RunPanelTab } from "../../components/common/workflow/ExecutionStatusPanel";
 import type { LogHighlight } from "../../components/common/workflow/RunHistory";
@@ -396,6 +397,8 @@ export const useWorkflowRun = ({
       if (problem) throw new Error(problem);
       // A Pipeline node runs a whole nf-core pipeline instead of a script.
       const launch = buildPipelineLaunch(nodes, edges);
+      // An imported project runs its own code as written, with what was edited in it.
+      const importedSource = !launch && workflowId && sourceFormat === "nextflow" ? await readImportedSourceOf(workflowId) : null;
       const body = buildRunRequest({
         nodes,
         edges,
@@ -406,6 +409,7 @@ export const useWorkflowRun = ({
         rawSource,
         sourceFormat,
         resume: options.resume,
+        importedSource,
       });
 
       setLastRunId(null);

@@ -49,7 +49,7 @@ const dataDir = path.join(tempDir, ".nwave");
 process.env.NWAVE_DATA_DIR = dataDir;
 
 const { createApp } = await import("../app");
-const { copyProjectFilesInto, MAX_PROJECT_FILE_BYTES } = await import("../workflows/projectFiles");
+const { copyProjectFilesInto, MAX_PROJECT_FILE_BYTES, writeProjectScripts } = await import("../workflows/projectFiles");
 
 const app = createApp();
 
@@ -123,6 +123,40 @@ describe("/api/workflows/:id/project-files", () => {
     expect(fs.existsSync(path.join(dataDir, "project-files", "escape.txt"))).toBe(false);
   });
 
+  it("keeps N-WAVE's own files of a project (.nwave/), but never runs them", async () => {
+    const id = await create();
+    await put(id, ".nwave/imported-source.json", "{}").expect(204);
+    await put(id, ".nwave", "x").expect(400);
+    await put(id, "lib/.nwave/x", "x").expect(400);
+    const listed = await request(app).get(`/api/workflows/${id}/project-files`).expect(200);
+    expect(listed.body.files).toEqual([{ path: ".nwave/imported-source.json", bytes: 2 }]);
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "nwave-run-"));
+    try {
+      expect(copyProjectFilesInto(id, runDir)).toBe(0);
+      expect(fs.existsSync(path.join(runDir, ".nwave"))).toBe(false);
+    } finally {
+      fs.rmSync(runDir, { recursive: true, force: true });
+    }
+  });
+
+  it("writes an imported project's own scripts next to a run's script, only inside its folder", () => {
+    const runDir = fs.mkdtempSync(path.join(os.tmpdir(), "nwave-run-"));
+    try {
+      const written = writeProjectScripts(runDir, {
+        "subworkflows/local/fetch/main.nf": "workflow FETCH {}",
+        "workflows/main.nf": "workflow MAIN {}",
+        "../escape.nf": "x",
+        ".nwave/imported-source.json": "{}",
+      });
+      expect(written).toBe(2);
+      expect(fs.readFileSync(path.join(runDir, "subworkflows/local/fetch/main.nf"), "utf8")).toBe("workflow FETCH {}");
+      expect(fs.existsSync(path.join(runDir, "..", "escape.nf"))).toBe(false);
+      expect(fs.existsSync(path.join(runDir, ".nwave"))).toBe(false);
+    } finally {
+      fs.rmSync(runDir, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a file larger than a project may keep", async () => {
     const id = await create();
     await put(id, "assets/big.bin", Buffer.alloc(MAX_PROJECT_FILE_BYTES + 1)).expect(413);
@@ -160,6 +194,9 @@ describe("/api/workflows/:id/project-files", () => {
       expect(fs.readFileSync(path.join(runDir, "README.md"), "utf8")).toBe("N-WAVE's");
       expect(fs.statSync(path.join(runDir, "bin/run.sh")).mode & 0o111).not.toBe(0);
       expect(copyProjectFilesInto("not/an/id", runDir)).toBe(0);
+      // A project run as written has its own config too.
+      expect(copyProjectFilesInto(id, runDir, { withConfig: true })).toBe(1);
+      expect(fs.readFileSync(path.join(runDir, "nextflow.config"), "utf8")).toBe("plugins { id 'nf-schema' }");
     } finally {
       fs.rmSync(runDir, { recursive: true, force: true });
     }

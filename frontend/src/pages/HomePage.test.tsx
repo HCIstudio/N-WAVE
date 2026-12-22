@@ -556,13 +556,18 @@ describe("HomePage", () => {
       const hello = draft.nodes.find((node) => node.data.label === "HELLO");
       expect(hello?.data.customNodeDefinition?.source).toContain('"echo hi"');
       // The project's other files are kept with the new workflow, its config as it is too.
-      await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+      // And what the import keeps to write the project back as written (N-WAVE's own, under .nwave/).
+      await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
       const stored = Object.fromEntries(
         (put.mock.calls as Array<[string, Uint8Array, unknown]>).map(([url, body, config]) => {
           expect(config).toEqual({ headers: { "Content-Type": "application/octet-stream" } });
           return [url, new TextDecoder().decode(body)];
         }),
       );
+      const record = JSON.parse(stored["/workflows/imported-3/project-files/.nwave/imported-source.json"]);
+      expect(record).toMatchObject({ version: 1, main: "main.nf" });
+      expect(Object.keys(record.files)).toContain("modules/local/hello/main.nf");
+      delete stored["/workflows/imported-3/project-files/.nwave/imported-source.json"];
       expect(stored).toEqual({
         "/workflows/imported-3/project-files/README.md": "# Hello",
         "/workflows/imported-3/project-files/nextflow.config": "docker.enabled = true",

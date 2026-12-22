@@ -6,6 +6,7 @@ import { withProjectConfig } from "../../project/projectConfig";
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { generateNextflowScript } from "../../generators";
+import { type ImportedSource, preserveSource } from "../../project/preservedSource";
 import type { PipelineLaunch } from "../../registry/pipelines/launch";
 import type { ExecutionSettings } from "../../types/execution";
 import { getWorkflowInputFiles, isFileContentMissing } from "../../utils/inputFiles";
@@ -115,6 +116,11 @@ interface RunRequestOptions {
   sourceFormat: "visual" | "nextflow";
   /** Resume the workflow's last run (reuse its unchanged steps). */
   resume?: boolean;
+  /**
+   * What the import kept to write the project back (project/preservedSource.ts): the run uses
+   * the project's own scripts as written, with what was edited on the canvas in them.
+   */
+  importedSource?: ImportedSource | null;
 }
 
 /** The body of POST /execute/execute. Throws when there is nothing to run. */
@@ -128,6 +134,7 @@ export const buildRunRequest = ({
   rawSource,
   sourceFormat,
   resume = false,
+  importedSource = null,
 }: RunRequestOptions) => {
   // An empty field means the default; "" would name every run's folder the same.
   const namingPattern =
@@ -145,19 +152,20 @@ export const buildRunRequest = ({
     if (file.encoding === "base64") fileEncoding[file.name] = "base64";
   }
 
+  const generate = (canvasNodes: Node<NodeData>[], canvasEdges: Edge[]) =>
+    generateNextflowScript(canvasNodes, canvasEdges, workflowName || "workflow", settings.output.directory || "results", namingPattern);
+  // An imported project: its own code as written, with the edits in it.
+  const preserved = !launch && importedSource && sourceFormat === "nextflow" ? preserveSource(importedSource, nodes, edges, generate) : null;
   const nextflowScript = launch
     ? ""
-    : rawSource && usesImportedSource({ sourceFormat, rawSource, nodes })
-      ? rawSource
-      : generateNextflowScript(
-          nodes,
-          edges,
-          workflowName || "workflow",
-          settings.output.directory || "results",
-          namingPattern,
-        );
+    : preserved
+      ? preserved.script
+      : rawSource && usesImportedSource({ sourceFormat, rawSource, nodes })
+        ? rawSource
+        : generate(nodes, edges);
   // What the imported project's config gives every run: plugins, environment, resources by label.
-  const runScript = launch ? nextflowScript : withProjectConfig(nextflowScript, settings.project?.config);
+  // A project run as written has its own nextflow.config, all of it.
+  const runScript = launch || preserved ? nextflowScript : withProjectConfig(nextflowScript, settings.project?.config);
   const runProfile = findRunProfile(settings);
   if (!launch && nextflowScript.trim() === "") {
     throw new Error(
@@ -176,6 +184,13 @@ export const buildRunRequest = ({
           },
         }
       : { nextflowScript: runScript }),
+    ...(preserved
+      ? {
+          asWritten: true,
+          ...(importedSource?.files["nextflow.config"] !== undefined ? { projectConfig: true } : {}),
+          ...(Object.keys(preserved.files).length > 0 ? { projectScripts: preserved.files } : {}),
+        }
+      : {}),
     workflowName: workflowName || "workflow",
     useDocker: settings.container?.enabled,
     containerImage: settings.container?.defaultImage,

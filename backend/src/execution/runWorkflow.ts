@@ -3,7 +3,7 @@
 // recording how it ended.
 
 import { isDeletingRunDir } from "../runs/deleteRun";
-import { copyProjectFilesInto } from "../workflows/projectFiles";
+import { copyProjectFilesInto, writeProjectScripts } from "../workflows/projectFiles";
 import fs from "node:fs";
 import path from "node:path";
 import type { Response } from "express";
@@ -71,6 +71,10 @@ export interface WorkflowRunRequest {
   runProfile?: RunProfile;
   /** nf-core component folders whose catalog version the nodes need, not the project's own copy. */
   catalogComponents?: string[];
+  /** An imported project's own scripts besides the main one, by path: written next to the script. */
+  projectScripts?: Record<string, string>;
+  /** Run with the project's own nextflow.config (N-WAVE's config comes after it, so it wins). */
+  projectConfig?: boolean;
 }
 
 /** Headers for the streamed run output. */
@@ -258,6 +262,7 @@ export const runNextflowWorkflow = async (
             useDocker: settings.useDocker,
             resourceConfig,
             profile: request.runProfile,
+            otherScripts: Object.values(request.projectScripts ?? {}),
           },
           {
             signal: setupAbort.signal,
@@ -265,12 +270,18 @@ export const runNextflowWorkflow = async (
           }
         );
     writeInputFiles(dirs.inputs, request.fileContent, request.fileEncoding);
+    // An imported project's own scripts (its subworkflows and modules as written), where its includes find them.
+    if (!pipeline && request.projectScripts) {
+      const written = writeProjectScripts(dirs.workflow, request.projectScripts);
+      if (written > 0) send(`N-WAVE: added ${written} script${written === 1 ? "" : "s"} of the imported project\n`);
+    }
     // An imported project's other files (lib/, bin/, assets/, …) next to the
     // script, where its code finds them (projectDir).
     if (!pipeline && request.workflowId) {
       const copied = copyProjectFilesInto(request.workflowId, dirs.workflow, {
         ownComponents: true,
         catalogComponents: request.catalogComponents ?? [],
+        withConfig: request.projectConfig === true,
       });
       if (copied > 0) send(`N-WAVE: added ${copied} file${copied === 1 ? "" : "s"} of the imported project (lib/, bin/, assets/, …)\n`);
     }

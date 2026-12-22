@@ -60,6 +60,25 @@ The script reads like Nextflow written by hand:
   `subworkflows/local/` and included from `main.nf`. Steps that use N-WAVE's helper functions
   (Filter lines, Change text) stay in `main.nf`, where those functions are.
 
+## An imported project, as written
+
+Imported code with an entry `workflow { }` (a script, a folder, a zip or GitHub) is exported
+(and [run](https://github.com/HCIstudio/N-WAVE/wiki/Running-Workflows)) as its own code, not
+rewritten in N-WAVE's layout:
+
+- Workflows not edited on the canvas are written as they were: the same files, comments,
+  names and order.
+- An edit is made in the workflow's own code, in its place: a changed setting changes that
+  argument, a removed step takes its call out (with what read only its outputs, such as its
+  versions), and code changed in a node changes that statement. The rest of the file stays
+  as it was.
+- A renamed group keeps its file and is included under the new name
+  (`include { ALIGN_STAR as ALIGN_STAR_2 } from …`).
+- Only a workflow whose takes or emits change, or whose edit can't be placed in its code, is
+  written in N-WAVE's layout, with the workflows that call it.
+- The project's `nextflow.config` is kept as written; N-WAVE's changes (run profiles, node
+  resources, reports) come after it.
+
 ## A workflow with an nf-core Pipeline node
 
 The project holds the launch instead of a script: `run.sh`, `params.json`, the inputs, a README

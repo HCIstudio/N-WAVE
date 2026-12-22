@@ -133,6 +133,19 @@ export const pipelineRunSchema = z.object({
 });
 export type PipelineRunRequest = z.infer<typeof pipelineRunSchema>;
 
+/** A file of a project, by path from its folder (`modules/local/x/main.nf`). */
+const projectFilePath = z
+  .string()
+  .max(1_024)
+  .refine(
+    (value) =>
+      value !== "" &&
+      !value.includes("\\") &&
+      !value.startsWith("/") &&
+      !value.split("/").some((part) => part === ".." || part === ""),
+    { message: "must be a path inside the project" }
+  );
+
 export const executeRequestSchema = z
   .object({
     nextflowScript: z.string().max(MAX_SCRIPT_LENGTH).optional(),
@@ -163,25 +176,26 @@ export const executeRequestSchema = z
       .optional(),
     /** Files of fileContent sent as base64: binary files such as .fastq.gz. */
     fileEncoding: z.record(inputFileName, z.literal("base64")).optional(),
+    /**
+     * An imported project's own scripts besides the main one, by path from its folder: as written,
+     * with the edited workflows in them. Written next to the script.
+     */
+    projectScripts: z
+      .record(projectFilePath, z.string().max(MAX_SCRIPT_LENGTH))
+      .refine((files) => Object.keys(files).length <= MAX_INPUT_FILES, {
+        message: `at most ${MAX_INPUT_FILES} files are allowed`,
+      })
+      .optional(),
+    /** The script is the project's own code as written: run it as it is, without N-WAVE's fixes for older scripts. */
+    asWritten: z.boolean().optional(),
+    /** Run with the project's own nextflow.config as written (its expressions too); N-WAVE's config comes after it. */
+    projectConfig: z.boolean().optional(),
     executionSettings: executionSettingsSchema.optional(),
   })
   .refine((body) => Boolean(body.nextflowScript || body.pipeline), {
     message: "nextflowScript or pipeline is required",
   });
 export type ExecuteRequestBody = z.infer<typeof executeRequestSchema>;
-
-/** A file of a project, by path from its folder (`modules/local/x/main.nf`). */
-const projectFilePath = z
-  .string()
-  .max(1_024)
-  .refine(
-    (value) =>
-      value !== "" &&
-      !value.includes("\\") &&
-      !value.startsWith("/") &&
-      !value.split("/").some((part) => part === ".." || part === ""),
-    { message: "must be a path inside the project" }
-  );
 
 export const bioflowAnalysisSchema = z.object({
   nextflowScript: z.string().min(1).max(MAX_SCRIPT_LENGTH),

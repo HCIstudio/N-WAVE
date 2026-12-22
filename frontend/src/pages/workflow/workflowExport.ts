@@ -12,6 +12,7 @@ import {
 } from "../../registry/pipelines/launch";
 import type { ExecutionSettings } from "../../types/execution";
 import { usesImportedSource } from "./runRequest";
+import { preservedExport } from "../../project/preservedSource";
 import { logActivity } from "../../activity/activityLog";
 import { serializeDawModel, toDawModel } from "../../metamodel/toDawModel";
 import type { BioflowResult } from "../../analysis/bioflow";
@@ -117,15 +118,17 @@ export const nextflowConfigFor = async (source: WorkflowSource): Promise<string>
     const config = files["nextflow.config"];
     return typeof config === "string" ? config : new TextDecoder().decode(config);
   }
-  const script = usesImportedSource(source)
-    ? (source.rawSource ?? "")
-    : generateNextflowScript(
-        source.nodes,
-        source.edges,
-        name,
-        "results",
-        source.settings?.output?.namingPattern ?? "{workflow_name}_{timestamp}",
-      );
+  const generate = (nodes: Node<NodeData>[], edges: Edge[]) =>
+    generateNextflowScript(nodes, edges, name, "results", source.settings?.output?.namingPattern ?? "{workflow_name}_{timestamp}");
+  // An imported project's export has its own config as written, with N-WAVE's changes after it.
+  const { nwaveConfigAdditions } = await import("../../export/exportProject");
+  const { readImportedSourceOf } = await import("../../api/projectFiles");
+  const importedSource = source.workflowId && source.sourceFormat === "nextflow" ? await readImportedSourceOf(source.workflowId) : null;
+  const kept = importedSource
+    ? preservedExport(importedSource, source.nodes, source.edges, generate, nwaveConfigAdditions(profiles, source.settings?.errorHandling?.strategy))
+    : null;
+  if (kept?.preserved.config !== undefined) return kept.preserved.config;
+  const script = usesImportedSource(source) ? (source.rawSource ?? "") : generate(source.nodes, source.edges);
   return buildNextflowConfig(
     extractNextflowConfig(withProjectConfig(script, source.settings?.project?.config)).config,
     profiles,
@@ -153,22 +156,25 @@ export const exportProject = async (source: WorkflowSource): Promise<string> => 
     logActivity("workflow.exported", { kind: "project" });
     return fileName;
   }
-  const script = usesImportedSource(source)
-    ? (source.rawSource ?? "")
-    : generateNextflowScript(
-        source.nodes,
-        source.edges,
-        name,
-        "results",
-        source.settings?.output?.namingPattern ?? "{workflow_name}_{timestamp}",
-      );
+  const generate = (nodes: Node<NodeData>[], edges: Edge[]) =>
+    generateNextflowScript(nodes, edges, name, "results", source.settings?.output?.namingPattern ?? "{workflow_name}_{timestamp}");
   const { exportWorkflowProject } = await import("../../export/exportWorkflow");
-  const { readProjectFiles } = await import("../../api/projectFiles");
+  const { nwaveConfigAdditions } = await import("../../export/exportProject");
+  const { readImportedSourceOf, readProjectFiles } = await import("../../api/projectFiles");
   const projectFiles = source.workflowId ? await readProjectFiles(source.workflowId) : {};
+  // An imported project: its own files as written, with what was edited on the canvas in them.
+  const importedSource = source.workflowId && source.sourceFormat === "nextflow" ? await readImportedSourceOf(source.workflowId) : null;
+  const kept = importedSource
+    ? preservedExport(importedSource, source.nodes, source.edges, generate, nwaveConfigAdditions(profiles, source.settings?.errorHandling?.strategy))
+    : null;
+  const script = kept
+    ? kept.script
+    : withProjectConfig(usesImportedSource(source) ? (source.rawSource ?? "") : generate(source.nodes, source.edges), source.settings?.project?.config);
   const { fileName, blob } = await exportWorkflowProject({
     projectFiles,
     workflowName: name,
-    script: withProjectConfig(script, source.settings?.project?.config),
+    script,
+    ...(kept ? { preserved: kept.preserved } : {}),
     nodes: source.nodes,
     nextflowVersion: nextflowVersion ? laterNextflowVersion(nextflowVersion, source.settings?.project?.nextflowVersion) : source.settings?.project?.nextflowVersion,
     profiles,

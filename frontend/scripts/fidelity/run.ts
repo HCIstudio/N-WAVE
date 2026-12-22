@@ -10,6 +10,7 @@
 //                       (needs Java; the Nextflow launcher is downloaded when not on PATH)
 //   --stub              also run the original and the export with `-stub -profile test`
 //                       and compare their tasks (implies --nextflow)
+//   --generated         export every workflow from the canvas, not the project's code as written
 //   --update-baseline   write today's numbers into baseline.json instead of comparing
 //   --cache <dir>       where pipelines are cloned (default: $TMPDIR/nwave-fidelity)
 //   --out <dir>         where the exports, results.json and results.md go
@@ -32,6 +33,8 @@ import { getWorkflowInputFiles } from "../../src/utils/inputFiles";
 import { importNextflowScript, type NfCoreCatalogForImport } from "../../src/workflows/import/importScript";
 import { readProject } from "../../src/workflows/import/readProject";
 import { projectSettings } from "../../src/workflows/importNextflowWorkflow";
+import { renamedGroup } from "../../src/groups/groups";
+import { canKeepAsWritten, type ImportedSource, importedSourceFor, preserveSource, preservedExport, withoutNwaveParts } from "../../src/project/preservedSource";
 import { compareWorkflows, differingFiles, median, type ProjectTexts, type WorkflowComparison } from "./compare";
 import { type FidelityPipeline, PIPELINES } from "./pipelines";
 
@@ -49,6 +52,8 @@ const option = (name: string): string | undefined => {
 const optionValues = new Set(["--cache", "--out"].flatMap((name) => (option(name) ? [option(name)] : [])));
 const wanted = args.filter((arg) => !arg.startsWith("--") && !optionValues.has(arg));
 const runStub = flag("--stub");
+/** Export as N-WAVE did before it kept a project's own code (to compare). */
+const preserve = !flag("--generated");
 const runNextflow = flag("--nextflow") || runStub;
 const cacheDir = resolve(option("--cache") ?? join(tmpdir(), "nwave-fidelity"));
 const outDir = resolve(option("--out") ?? join(cacheDir, "out"));
@@ -166,6 +171,8 @@ interface Imported {
   edges: Edge[];
   warnings: string[];
   settings: ReturnType<typeof projectSettings>;
+  /** What the import keeps to write the project back as written. */
+  source: ImportedSource;
 }
 
 /** Import a project's files as the import dialog does (subworkflows grouped). */
@@ -178,10 +185,25 @@ const importProject = (entries: Record<string, ProjectFileContent>): { imported:
     config: project.config,
     inputs: project.inputs,
     groupSubworkflows: true,
+    // As the app imports it: a project kept as written keeps its config too.
+    configAsWritten: preserve && project.config !== undefined && canKeepAsWritten(project.path, project.files[project.path] ?? project.source),
   });
   registerDynamicNodeDefinitions(result.definitions);
   return {
-    imported: { nodes: result.nodes, edges: result.edges, warnings: result.warnings, settings: projectSettings(project.config || undefined) },
+    imported: {
+      nodes: result.nodes,
+      edges: result.edges,
+      warnings: result.warnings,
+      settings: projectSettings(project.config || undefined),
+      source: importedSourceFor({
+        rawSource: project.source,
+        files: project.files,
+        path: project.path,
+        groupOrigins: result.groupOrigins,
+        nodes: result.nodes,
+        edges: result.edges,
+      }),
+    },
     support: project.support,
     main: project.path,
   };
@@ -190,11 +212,14 @@ const importProject = (entries: Record<string, ProjectFileContent>): { imported:
 /** Export an imported canvas as "Export project" does. */
 const exportProject = async (name: string, imported: Imported, support: Record<string, Uint8Array>) => {
   const settings = imported.settings;
-  const script = withProjectConfig(generateNextflowScript(imported.nodes, imported.edges, name, "results", "{workflow_name}"), settings.project?.config);
-  const { moduleFiles, subworkflowFiles } = await nfCoreFiles(script, support);
+  const generate = (nodes: Node<NodeData>[], edges: Edge[]) => generateNextflowScript(nodes, edges, name, "results", "{workflow_name}");
+  const kept = preserve ? preservedExport(imported.source, imported.nodes, imported.edges, generate) : null;
+  const script = kept?.script ?? withProjectConfig(generate(imported.nodes, imported.edges), settings.project?.config);
+  const { moduleFiles, subworkflowFiles } = await nfCoreFiles([script, ...Object.values(kept?.preserved.files ?? {})].join("\n"), support);
   return buildProjectFiles({
     workflowName: name,
     script,
+    ...(kept ? { preserved: kept.preserved } : {}),
     inputFiles: getWorkflowInputFiles(imported.nodes),
     moduleFiles,
     subworkflowFiles,
@@ -321,9 +346,135 @@ export interface PipelineResult {
   notes?: string[];
   problems?: string[];
   details?: WorkflowComparison[];
+  /** Each edit's export compared with the original (#410). */
+  edits?: Record<string, EditResult & { rewrittenNames?: string[]; patchedNames?: string[]; changed?: string[]; why?: Record<string, string> }>;
 }
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
+
+// ---------------------------------------------------------------- edits (#410)
+
+/** An edit of an imported canvas, and what its export should keep. */
+interface Edit {
+  id: string;
+  /** The edited canvas, or null when the pipeline has nothing to edit this way. */
+  apply: (nodes: Node<NodeData>[], edges: Edge[], script: string) => { nodes: Node<NodeData>[]; edges: Edge[] } | null;
+}
+
+const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
+/** The process in the most nested group that has an output: where an edit inside a subworkflow goes. */
+const innermostStep = (nodes: Node<NodeData>[]): Node<NodeData> | undefined =>
+  nodes
+    .filter((node) => node.type === "process" && typeof node.data.group === "string" && (node.data.outputs ?? []).length > 0)
+    .sort((a, b) => ((b.data.groupParents as string[] | undefined)?.length ?? 0) - ((a.data.groupParents as string[] | undefined)?.length ?? 0))[0];
+
+const EDITS: Edit[] = [
+  // Moving steps changes no code: the export is the project as written.
+  { id: "moved", apply: (nodes, edges) => ({ nodes: nodes.map((node) => ({ ...node, position: { x: node.position.x + 40, y: node.position.y + 40 } })), edges }) },
+  // A step's resources: only the config changes.
+  {
+    id: "cpus",
+    apply: (nodes, edges) => {
+      const step = innermostStep(nodes);
+      if (!step) return null;
+      return { nodes: nodes.map((node) => (node.id === step.id ? { ...node, data: { ...node.data, cpus: 3 } } : node)), edges };
+    },
+  },
+  // A step's setting (a value it is given): its call changes.
+  {
+    id: "setting",
+    apply: (nodes, edges, script) => {
+      // A value the code shows (one N-WAVE leaves out of its code changes nothing to keep).
+      const shown = (value: unknown) => typeof value === "string" && value.trim().length > 2 && script.includes(value.trim());
+      const step = nodes.find((node) => typeof node.data.group === "string" && Object.values((node.data.customNodeValues as Record<string, unknown> | undefined) ?? {}).some(shown));
+      if (!step) return null;
+      const values = { ...(step.data.customNodeValues as Record<string, unknown>) };
+      const key = Object.keys(values).find((name) => shown(values[name])) as string;
+      // As the step's settings panel would: a box ticked the other way, a number one more, else text.
+      const type = ((step.data.customNodeValueInputs as Array<{ name: string; settingType?: string }> | undefined) ?? []).find((input) => input.name === key)?.settingType;
+      const value = String(values[key]).trim();
+      values[key] = type === "boolean" ? String(value !== "true") : type === "integer" && /^-?\d+$/.test(value) ? String(Number(value) + 1) : "'fidelity'";
+      return { nodes: nodes.map((node) => (node.id === step.id ? { ...node, data: { ...node.data, customNodeValues: values } } : node)), edges };
+    },
+  },
+  // A step removed whose outputs nothing else reads but the versions: its call (and its versions) go.
+  {
+    id: "remove",
+    apply: (nodes, edges) => {
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      const leaf = nodes.find(
+        (node) =>
+          node.type === "process" &&
+          typeof node.data.group === "string" &&
+          edges.filter((edge) => edge.source === node.id).every((edge) => /version/i.test(`${edge.sourceHandle ?? ""} ${byId.get(edge.target)?.data.label ?? ""}`)),
+      );
+      if (!leaf) return null;
+      return { nodes: nodes.filter((node) => node.id !== leaf.id), edges: edges.filter((edge) => edge.source !== leaf.id && edge.target !== leaf.id) };
+    },
+  },
+  // Channel code edited: that statement changes.
+  {
+    id: "code",
+    apply: (nodes, edges) => {
+      const node = nodes.find((candidate) => candidate.type === "channelOperator" && typeof candidate.data.group === "string" && typeof candidate.data.channelOperatorCode === "string" && /^output\.\w+ = input\.[^\n]+$/.test(candidate.data.channelOperatorCode as string));
+      if (!node) return null;
+      const code = `${node.data.channelOperatorCode as string}.unique()`;
+      return { nodes: nodes.map((candidate) => (candidate.id === node.id ? { ...candidate, data: { ...candidate.data, channelOperatorCode: code } } : candidate)), edges };
+    },
+  },
+  // A group renamed (as the canvas renames it): its workflow by the new name, called by it.
+  {
+    id: "rename",
+    apply: (nodes, edges) => {
+      const group = innermostStep(nodes)?.data.group as string | undefined;
+      return group ? { nodes: renamedGroup(nodes, group, `${group}_RENAMED`), edges } : null;
+    },
+  },
+  // A step added inside a subworkflow: that subworkflow changes.
+  {
+    id: "view",
+    apply: (nodes, edges) => {
+      const step = innermostStep(nodes);
+      const output = step?.data.outputs?.[0]?.name;
+      if (!step || !output) return null;
+      const id = "fidelity_view";
+      // Channel code (a display node can't be in a group).
+      const view: Node<NodeData> = {
+        id,
+        type: "channelOperator",
+        position: { x: step.position.x + 200, y: step.position.y },
+        data: {
+          label: "ch_fidelity_view",
+          channelOperatorTemplate: "custom",
+          channelOperatorCode: "output.ch_fidelity_view = input.in.view()",
+          inputs: [{ name: "in" }],
+          outputs: [{ name: "ch_fidelity_view" }],
+          channelNames: { ch_fidelity_view: "ch_fidelity_view" },
+          channelLocalsAsWritten: true,
+          group: step.data.group,
+          groupColor: step.data.groupColor,
+          ...(step.data.groupParents ? { groupParents: step.data.groupParents } : {}),
+          ...(step.data.branch ? { branch: step.data.branch } : {}),
+        } as NodeData,
+      };
+      return { nodes: [...nodes, view], edges: [...edges, { id: `e-${step.id}-${id}`, source: step.id, sourceHandle: output, target: id, targetHandle: "in" }] };
+    },
+  },
+];
+
+interface EditResult {
+  /** Workflows written from the canvas. */
+  rewritten: number;
+  /** Workflows the edit was made in as written. */
+  patched: number;
+  /** The project's own scripts (and config) that differ from the original. */
+  changedFiles: number;
+  lint?: boolean;
+  preview?: boolean;
+  lintError?: string;
+  previewError?: string;
+}
 
 const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult> => {
   const source = checkout(pipeline);
@@ -341,7 +492,9 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
   // The export imported again and exported again: the same files.
   const second = importProject(exported);
   const again = await exportProject(pipeline.id, second.imported, second.support);
-  const differs = differingFiles(exported, again);
+  // N-WAVE's layout line and config block are the canvas's, not code.
+  const codeOf = (path: string, text: string) => (path.endsWith(".nf") ? withoutNwaveParts(text) : text);
+  const differs = differingFiles(exported, again, codeOf);
   const result: PipelineResult = {
     id: pipeline.id,
     importNotes: first.imported.warnings.length,
@@ -360,8 +513,40 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
   };
   const exportDir = join(outDir, pipeline.id, "export");
   writeTree(exportDir, exported);
+  // The second export's files that differ, to compare.
+  if (differs.length > 0) writeTree(join(outDir, pipeline.id, "second-export"), Object.fromEntries(differs.filter((path) => path in again).map((path) => [path, again[path]])));
+  const version = laterNextflowVersion(first.imported.settings.nextflow.version, first.imported.settings.project?.nextflowVersion);
+  // Edits: what the export changes besides them.
+  if (preserve) {
+    result.edits = {};
+    const generate = (nodes: Node<NodeData>[], edges: Edge[]) => generateNextflowScript(nodes, edges, pipeline.id, "results", "{workflow_name}");
+    for (const edit of EDITS) {
+      const script = generate(first.imported.nodes, first.imported.edges);
+      const edited = edit.apply(copyOf(first.imported.nodes), copyOf(first.imported.edges), script);
+      if (!edited) continue;
+      const project = preserveSource(first.imported.source, edited.nodes, edited.edges, generate);
+      const files = await exportProject(pipeline.id, { ...first.imported, nodes: edited.nodes, edges: edited.edges }, first.support);
+      const own = (path: string) => (path.endsWith(".nf") || path.endsWith(".config")) && !/^(modules|subworkflows)\/nf-core\//.test(path);
+      const changed = differingFiles(
+        Object.fromEntries(Object.entries(entries).filter(([path]) => own(path))),
+        Object.fromEntries(Object.entries(files).filter(([path]) => own(path))),
+        codeOf,
+      );
+      const dir = join(outDir, pipeline.id, `edit-${edit.id}`);
+      writeTree(dir, files);
+      result.edits[edit.id] = {
+        rewritten: project?.rewritten.length ?? -1,
+        patched: project?.patched.length ?? 0,
+        changedFiles: changed.length,
+        rewrittenNames: project?.rewritten.slice(0, 20),
+        patchedNames: project?.patched.slice(0, 20),
+        why: Object.fromEntries(Object.entries(project?.why ?? {}).filter(([, reason]) => !reason.startsWith("a workflow it calls")).slice(0, 10)),
+        changed: changed.slice(0, 20),
+        ...(runNextflow ? nextflowOfEdit(dir, version, join(outDir, pipeline.id, `preview-edit-${edit.id}`)) : {}),
+      };
+    }
+  }
   if (runNextflow) {
-    const version = laterNextflowVersion(first.imported.settings.nextflow.version, first.imported.settings.project?.nextflowVersion);
     result.nextflowVersion = version;
     result.lint = lint(exportDir, version);
     result.originalLint = lint(source, version);
@@ -378,18 +563,36 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
   return result;
 };
 
+/** Lint and preview of an edit's export, with Nextflow's error where one fails. */
+const nextflowOfEdit = (dir: string, version: string, out: string) => {
+  const linted = lint(dir, version);
+  const previewed = preview(dir, version, out);
+  return {
+    lint: linted.ok,
+    preview: previewed.ok,
+    ...(linted.ok ? {} : { lintError: linted.error }),
+    ...(previewed.ok ? {} : { previewError: previewed.error }),
+  };
+};
+
 const yes = (value: boolean | undefined) => (value === undefined ? "–" : value ? "yes" : "no");
 const outcome = (value: NextflowOutcome | undefined) => (value === undefined ? "–" : value.ok ? "ok" : "fails");
 
+/** `moved 0/0/0, view 0/1/1 ✗`: per edit, the workflows rewritten, patched and the files changed (✗: lint or preview fails). */
+const editsCell = (result: PipelineResult): string =>
+  Object.entries(result.edits ?? {})
+    .map(([id, edit]) => `${id} ${edit.rewritten}/${edit.patched}/${edit.changedFiles}${edit.lint === false || edit.preview === false ? " ✗" : ""}`)
+    .join(", ") || "–";
+
 const table = (results: PipelineResult[]): string => {
   const head = [
-    "| Pipeline | Notes | Check errors | Check warnings | Workflows kept | Same file | Same takes and emits | Median similarity | Second export identical | Lint (original) | Preview (original) | Stub, same tasks |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Pipeline | Notes | Check errors | Check warnings | Workflows kept | Same file | Same takes and emits | Median similarity | Second export identical | Lint (original) | Preview (original) | Stub, same tasks | Edits: rewritten/patched/files changed |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   const rows = results.map((result) =>
     result.error
-      ? `| ${result.id} | error: ${result.error.replace(/\|/g, "\\|").slice(0, 120)} | | | | | | | | | | |`
-      : `| ${result.id} | ${result.importNotes} | ${result.checkErrors} | ${result.checkWarnings} | ${result.kept} of ${result.workflows} | ${result.sameFile} | ${result.sameInterface} | ${result.medianSimilarity} | ${yes(result.secondExportIdentical)} | ${outcome(result.lint)} (${outcome(result.originalLint)}) | ${outcome(result.preview)} (${outcome(result.originalPreview)}) | ${result.stub ? `${outcome(result.stub)}, ${yes(result.sameTasks)}` : "–"} |`,
+      ? `| ${result.id} | error: ${result.error.replace(/\|/g, "\\|").slice(0, 120)} | | | | | | | | | | | |`
+      : `| ${result.id} | ${result.importNotes} | ${result.checkErrors} | ${result.checkWarnings} | ${result.kept} of ${result.workflows} | ${result.sameFile} | ${result.sameInterface} | ${result.medianSimilarity} | ${yes(result.secondExportIdentical)} | ${outcome(result.lint)} (${outcome(result.originalLint)}) | ${outcome(result.preview)} (${outcome(result.originalPreview)}) | ${result.stub ? `${outcome(result.stub)}, ${yes(result.sameTasks)}` : "–"} | ${editsCell(result)} |`,
   );
   return [...head, ...rows].join("\n");
 };

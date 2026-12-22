@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  withoutComments,
   closingBracket,
   definedNames,
   maskSource,
@@ -160,5 +161,17 @@ describe("workflow statements", () => {
       ["STEP", "reads"],
       ["OTHER", null],
     ]);
+  });
+});
+
+describe("withoutComments", () => {
+  it("takes out comments, and keeps strings and slashy strings that look like them", () => {
+    const code = [
+      "// a comment",
+      "path \"${prefix}/*.gtf\" // the GTF",
+      "url = 'https://example.org/x' /* a block",
+      "comment */ ch_x = ch_y.map { it.name.replaceAll(/\\/\\*/, '') }",
+    ].join("\n");
+    expect(withoutComments(code)).toBe(["", "path \"${prefix}/*.gtf\" ", "url = 'https://example.org/x' ", " ch_x = ch_y.map { it.name.replaceAll(/\\/\\*/, '') }"].join("\n"));
   });
 });

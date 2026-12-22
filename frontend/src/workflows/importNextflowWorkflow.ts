@@ -15,6 +15,7 @@ import type { ExecutionSettings } from "../types/execution";
 import type { FileContent } from "../utils/fileContent";
 import { DEFAULT_EXECUTION_SETTINGS } from "../pages/workflow/executionSettings";
 import { carriedConfigParts, laterNextflowVersion, requiredNextflowVersion } from "../project/projectConfig";
+import { canKeepAsWritten, type ImportedSource, importedSourceFor } from "../project/preservedSource";
 import { importNextflowScript, type NfCoreCatalogForImport } from "./import/importScript";
 
 interface ImportNextflowWorkflowInput {
@@ -49,6 +50,12 @@ export interface ImportedWorkflowDraft {
   isReadOnly: false;
 }
 
+/** The draft to save, and what the import keeps to write the project back as written (a project file). */
+export interface ImportedWorkflow {
+  draft: ImportedWorkflowDraft;
+  importedSource: ImportedSource;
+}
+
 /** The script's workflow name: its N-WAVE header, else its first named workflow or process. */
 const inferWorkflowName = (rawSource: string): string | null =>
   rawSource.match(/^\s*\/\/\s*(.+)\n\/\/ Written by N-WAVE/)?.[1]?.trim() ??
@@ -78,7 +85,8 @@ export const projectSettings = (config: string | undefined): ExecutionSettings =
   };
 };
 
-export const importNextflowWorkflow = async ({
+/** Import a script or project: the draft to save, and what the import keeps to write the project back. */
+export const importNextflowProject = async ({
   name,
   description,
   rawSource,
@@ -89,7 +97,7 @@ export const importNextflowWorkflow = async ({
   config,
   inputs,
   groupSubworkflows,
-}: ImportNextflowWorkflowInput): Promise<ImportedWorkflowDraft> => {
+}: ImportNextflowWorkflowInput): Promise<ImportedWorkflow> => {
   const normalizedSource = rawSource.trim();
   if (!normalizedSource) {
     throw new Error("Nextflow source is required for import.");
@@ -112,6 +120,7 @@ export const importNextflowWorkflow = async ({
     config,
     inputs,
     groupSubworkflows,
+    configAsWritten: config !== undefined && canKeepAsWritten(path ?? "main.nf", files?.[path ?? "main.nf"] ?? normalizedSource),
   });
   // The nf-core components the canvas uses aren't registered here: the workflow
   // page registers the installed ones and asks to install the rest, the same
@@ -121,7 +130,7 @@ export const importNextflowWorkflow = async ({
     warnings.push("No Nextflow process blocks were found to visualize.");
   }
 
-  return {
+  const draft: ImportedWorkflowDraft = {
     name: name?.trim() || imported.name || inferWorkflowName(normalizedSource) || "Imported Nextflow Workflow",
     description:
       description?.trim() ||
@@ -137,4 +146,18 @@ export const importNextflowWorkflow = async ({
     isBuiltin: false,
     isReadOnly: false,
   };
+  return {
+    draft,
+    importedSource: importedSourceFor({
+      rawSource: files && path && files[path] !== undefined ? files[path] : `${normalizedSource}\n`,
+      files,
+      path,
+      groupOrigins: imported.groupOrigins,
+      nodes: imported.nodes,
+      edges: imported.edges,
+    }),
+  };
 };
+
+export const importNextflowWorkflow = async (input: ImportNextflowWorkflowInput): Promise<ImportedWorkflowDraft> =>
+  (await importNextflowProject(input)).draft;

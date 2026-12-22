@@ -16,14 +16,18 @@ const WORKFLOW_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export const isValidWorkflowId = (id: string): boolean => WORKFLOW_ID.test(id);
 
+/** N-WAVE's own files of a project (what an import keeps to write the project back): not run, not exported. */
+export const INTERNAL_PROJECT_FOLDER = ".nwave";
+
 /**
  * A safe path inside a workflow's folder: relative, `/`-separated, without
- * `.`/`..` or hidden parts. Null if it isn't one.
+ * `.`/`..` or hidden parts (but N-WAVE's own `.nwave/`). Null if it isn't one.
  */
 export const safeProjectPath = (value: string): string | null => {
   const parts = value.split("/");
   if (value.length === 0 || value.length > 512) return null;
-  if (parts.some((part) => part === "" || part.startsWith(".") || part.includes("\\") || part.includes("\0"))) return null;
+  const hidden = (part: string, index: number) => part.startsWith(".") && !(index === 0 && part === INTERNAL_PROJECT_FOLDER && parts.length > 1);
+  if (parts.some((part, index) => part === "" || hidden(part, index) || part.includes("\\") || part.includes("\0"))) return null;
   return parts.join("/");
 };
 
@@ -140,7 +144,12 @@ const componentDirOf = (file: string, dirs: Set<string>): string | null => {
 export const copyProjectFilesInto = (
   workflowId: string,
   targetDir: string,
-  options: { ownComponents?: boolean; catalogComponents?: string[] } = {},
+  options: {
+    ownComponents?: boolean;
+    catalogComponents?: string[];
+    /** The project's own nextflow.config too: the run is the project's code as written (#406). */
+    withConfig?: boolean;
+  } = {},
 ): number => {
   if (!isValidWorkflowId(workflowId)) return 0;
   let copied = 0;
@@ -160,7 +169,7 @@ export const copyProjectFilesInto = (
     // The project's own nextflow.config is kept to be shown: next to the script, Nextflow would
     // read it in every run. Runs use the settings N-WAVE writes; the files it includes are only
     // read through it.
-    if (RUN_SKIPS.has(entry.path)) continue;
+    if ((RUN_SKIPS.has(entry.path) && !options.withConfig) || entry.path.startsWith(`${INTERNAL_PROJECT_FOLDER}/`)) continue;
     const target = path.join(targetDir, ...entry.path.split("/"));
     if (fs.existsSync(target)) continue;
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -170,4 +179,22 @@ export const copyProjectFilesInto = (
     copied += 1;
   }
   return copied;
+};
+
+/**
+ * Writes an imported project's own scripts into a run's folder, by path; a path that isn't safe
+ * is left out. Returns how many were written.
+ */
+export const writeProjectScripts = (targetDir: string, scripts: Record<string, string>): number => {
+  let written = 0;
+  for (const [relative, content] of Object.entries(scripts)) {
+    const safe = safeProjectPath(relative);
+    if (!safe || safe.startsWith(`${INTERNAL_PROJECT_FOLDER}/`)) continue;
+    const target = path.join(targetDir, ...safe.split("/"));
+    if (!path.resolve(target).startsWith(`${path.resolve(targetDir)}${path.sep}`)) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+    written += 1;
+  }
+  return written;
 };
