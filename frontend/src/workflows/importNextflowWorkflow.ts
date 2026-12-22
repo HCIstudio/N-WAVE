@@ -63,7 +63,7 @@ const usesNfCore = (source: string): boolean => /\b(modules|subworkflows)\/nf-co
  * environment, shell, resources by label), and the Nextflow version its
  * manifest asks for at least, which the workflow then runs with.
  */
-const projectSettings = (config: string | undefined): ExecutionSettings => {
+export const projectSettings = (config: string | undefined): ExecutionSettings => {
   const carried = config ? carriedConfigParts(config) : { text: "", leftOut: [] };
   const nextflowVersion = config ? requiredNextflowVersion(config) : null;
   if (!carried.text && !nextflowVersion && carried.leftOut.length === 0) return DEFAULT_EXECUTION_SETTINGS;

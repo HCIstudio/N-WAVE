@@ -8,7 +8,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "scripts/**/*.test.ts"],
     coverage: {
       // Run with `pnpm test:coverage`; CI runs it and fails below these
       // thresholds. Raise the global floor as coverage grows, never lower it.

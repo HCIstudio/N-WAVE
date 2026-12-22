@@ -1,0 +1,83 @@
+name: Fidelity
+
+# Import and round-trip checks on real pipelines (#402): each pipeline is
+# imported as the import dialog does, exported as "Export project" does, and
+# the export is compared with the original code (workflows kept, in the same
+# files, with the same takes and emits, statements as written), then checked
+# with `nextflow lint` and `nextflow run -preview`. A number worse than
+# frontend/scripts/fidelity/baseline.json fails.
+#
+# Pull requests run the small set; run the workflow by hand for every
+# pipeline, optionally with stub runs of the original and the export.
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      stub:
+        description: "Also run the original and the export with -stub and compare their tasks"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  fidelity:
+    name: Fidelity (${{ github.event_name == 'workflow_dispatch' && 'all pipelines' || 'small set' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      FIDELITY_CACHE: /tmp/nwave-fidelity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.14.0
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Pipelines pin Nextflow versions back to 25.04, whose Groovy doesn't
+      # run on the newest Java: use the runner's Java 21 for all of them.
+      - name: Java for Nextflow
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_21_X64/bin/java" -version
+
+      - name: Fidelity checks
+        run: >-
+          pnpm exec vite-node scripts/fidelity/run.ts --
+          --nextflow
+          ${{ github.event_name == 'workflow_dispatch' && inputs.stub && '--stub' || '' }}
+          ${{ github.event_name != 'workflow_dispatch' && '--small' || '' }}
+          --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$FIDELITY_CACHE/out/results.md" ]; then cat "$FIDELITY_CACHE/out/results.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fidelity-results
+          path: |
+            ${{ env.FIDELITY_CACHE }}/out/results.*
+            ${{ env.FIDELITY_CACHE }}/out/*/export
+          if-no-files-found: ignore
