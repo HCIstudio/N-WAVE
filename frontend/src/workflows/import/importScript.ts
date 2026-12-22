@@ -61,6 +61,7 @@ import {
   embeddedConfig,
   maskSource,
   readConditionalChain,
+  includesOfItem,
   readIncludeItem,
   type ConditionalChain,
   splitWorkflowStatements,
@@ -1108,8 +1109,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const parts: string[] = [];
     const items = topLevelItems(files[file] ?? "");
     for (const other of items) {
-      if (other.kind === "include") {
-        for (const include of readIncludeItem(other.text)) {
+      if (includesOfItem(other).length > 0) {
+        for (const include of includesOfItem(other)) {
           if (!calls.has(include.alias)) continue;
           const local = readLocalInclude(file, include.path, include.name);
           if (local?.kind === "process") parts.push(include.alias === include.name ? local.text : local.text.replace(/^process\s+\w+/, `process ${include.alias}`));
@@ -1863,6 +1864,16 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   /** Every name the workflow assigns, at any depth (for what code reads). */
   const assignedAnywhere = new Set([...maskSource(mainText).matchAll(/^\s*([A-Za-z_]\w*)\s*=(?!=)/gm)].map((match) => match[1]));
   for (const name of knownVariables) assignedAnywhere.add(name);
+  /** A loop among a branch's statements, at any depth of branches (one in an operator's closure isn't). */
+  const loopInBranch = (text: string): boolean => {
+    const chain = readConditionalChain(text);
+    return [...(chain?.bodies ?? []), chain?.elseBody ?? ""].some((body) =>
+      splitWorkflowStatements(body).some((entry) => {
+        const trimmed = entry.text.trim();
+        return LOOP.test(trimmed) || (readConditionalChain(trimmed) !== null && loopInBranch(trimmed));
+      }),
+    );
+  };
   const branchChain = (text: string): ConditionalChain | null => {
     const chain = readConditionalChain(text);
     if (!chain) return null;
@@ -1875,7 +1886,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
         if (readConditionalChain(trimmed)) {
           // A nested branch; an if of code alone stays code in the arm.
           if (branchChain(trimmed)) calls += 1;
-          return !/(?:^|[\s;{])(?:for|while)\s*\(/.test(maskSource(trimmed));
+          return !loopInBranch(trimmed);
         }
         const call = callOf(trimmed);
         if (call && stepNames(call.name)) {

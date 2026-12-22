@@ -722,6 +722,8 @@ const patchStatements = (
     // A step's call is like a step's call, a channel named like a channel named.
     const call = (tokens: string[]) => /^[A-Z][A-Z0-9_]*$/.test(tokens[0] ?? "");
     if (!left || !right) return similarity(generatedTokens[i], originalTokens[j]) * (call(generatedTokens[i]) === call(originalTokens[j]) ? 1 : 0.7);
+    // The same conditions, word for word: the same block, wherever the generator writes it.
+    if (left.join(" ") === right.join(" ")) return 1 + similarity(generatedTokens[i], originalTokens[j]);
     return 0.6 * alikeNames(left, right) + 0.4 * similarity(generatedTokens[i], originalTokens[j]);
   });
 

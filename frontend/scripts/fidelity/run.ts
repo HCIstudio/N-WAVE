@@ -832,6 +832,9 @@ const failuresOf = (results: PipelineResult[]): string[] =>
     if (result.sameTasks === false) lines.push(`${result.id}: other tasks than the original's stub run: ${JSON.stringify(result.stub?.tasks)} (original: ${JSON.stringify(result.originalStub?.tasks)})`);
     if (result.sameFiles === false) lines.push(`${result.id}: other files than the original published: ${result.filesDiffer?.join(", ")}`);
     if (result.sameConfig === false) lines.push(`${result.id}: other config than the original's: ${result.configDifference}`);
+    if (result.dag && (result.dag.missingProcesses.length > 0 || result.dag.missingConnections.length > 0)) {
+      lines.push(`${result.id}: not on the canvas, of Nextflow's graph: ${[...result.dag.missingProcesses, ...result.dag.missingConnections].slice(0, 12).join(", ")}`);
+    }
     if (result.runConfig) lines.push(`${result.id}: a run adds config: ${result.runConfig.replace(/\s+/g, " ").slice(0, 200)}`);
     for (const [id, edit] of Object.entries(result.edits ?? {})) {
       if (edit.lint === false) lines.push(`${result.id}: edit ${id}: lint: ${edit.lintError ?? "fails"}`);

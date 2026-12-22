@@ -8,7 +8,7 @@ import { registerDynamicNodeDefinitions } from "../registry/nodeDefinitions";
 import { importNextflowScript } from "../workflows/import/importScript";
 import { readProject } from "../workflows/import/readProject";
 import { withoutGroup } from "../groups/groups";
-import { preservedExport, importedSourceFor } from "./preservedSource";
+import { importedSourceFor, preservedExport, preserveSource } from "./preservedSource";
 import { workflowInterface } from "./projectComponents";
 
 const FILES: Record<string, string> = {
@@ -226,5 +226,189 @@ workflow PREP {
     expect(main).toContain("def mode = params.mode ?: 'strict'");
     expect(main).toMatch(/SUMMARY\(ch_reads, mode\)/);
     expect(main).not.toContain("include { PREP }");
+  });
+});
+
+describe("a pipeline that picks a subworkflow in an if block and calls shared ones from two arms", () => {
+  // As nf-core/viralrecon does: the subworkflow its platform needs, included in an if block; steps
+  // and nested subworkflows called again in another arm; a loop in an operator's closure.
+  const files: Record<string, string> = {
+    "main.nf": `include { PIPE } from './workflows/pipe'
+
+params.input = 'reads/*.fastq'
+params.platform = 'short'
+
+workflow {
+    PIPE(channel.fromPath(params.input))
+}
+`,
+    "workflows/pipe.nf": `if (params.platform == 'short') {
+    include { PREP_SHORT as PREP } from '../subworkflows/local/prep_short'
+} else {
+    include { PREP_LONG as PREP } from '../subworkflows/local/prep_long'
+}
+include { ALPHA } from '../subworkflows/local/alpha'
+include { BETA  } from '../subworkflows/local/beta'
+include { TRIM  } from '../modules/local/trim'
+
+workflow PIPE {
+    take:
+    reads
+
+    main:
+    PREP(reads)
+    if (params.platform == 'short') {
+        ch_sized = PREP.out.reads
+            .map { file ->
+                def size = 0
+                for (line in file.readLines()) { size += 1 }
+                [ file, size ]
+            }
+        TRIM(PREP.out.reads, 'short')
+        ALPHA(TRIM.out.reads)
+    } else {
+        TRIM(PREP.out.reads, 'long')
+        BETA(TRIM.out.reads)
+    }
+}
+`,
+    "subworkflows/local/prep_short/main.nf": `include { COUNT } from '../../../modules/local/count'
+
+workflow PREP_SHORT {
+    take:
+    reads
+
+    main:
+    COUNT(reads)
+
+    emit:
+    reads = reads
+}
+`,
+    "subworkflows/local/prep_long/main.nf": `workflow PREP_LONG {
+    take:
+    reads
+
+    main:
+    ch_reads = reads
+
+    emit:
+    reads = ch_reads
+}
+`,
+    "subworkflows/local/alpha/main.nf": `include { REPORT } from '../report'
+
+workflow ALPHA {
+    take:
+    reads
+
+    main:
+    REPORT(reads)
+}
+`,
+    "subworkflows/local/beta/main.nf": `include { REPORT } from '../report'
+
+workflow BETA {
+    take:
+    reads
+
+    main:
+    REPORT(reads)
+}
+`,
+    "subworkflows/local/report/main.nf": `include { SUMMARY } from '../summary'
+
+workflow REPORT {
+    take:
+    reads
+
+    main:
+    SUMMARY(reads)
+}
+`,
+    "subworkflows/local/summary/main.nf": `include { COUNT } from '../../../modules/local/count'
+
+workflow SUMMARY {
+    take:
+    reads
+
+    main:
+    COUNT(reads)
+}
+`,
+    "modules/local/trim/main.nf": FILES["modules/local/trim/main.nf"],
+    "modules/local/count/main.nf": FILES["modules/local/count/main.nf"],
+  };
+  /** Channel code reading a step's output, in its group and its if block, as the canvas adds it. */
+  const viewed = (nodes: Node<NodeData>[], edges: Edge[], step: Node<NodeData>, output: string) => {
+    const view = {
+      id: "view",
+      type: "channelOperator",
+      position: { x: step.position.x + 200, y: step.position.y },
+      data: {
+        label: "ch_view",
+        channelOperatorTemplate: "custom",
+        channelOperatorCode: "output.ch_view = input.in.view()",
+        inputs: [{ name: "in" }],
+        outputs: [{ name: "ch_view" }],
+        channelNames: { ch_view: "ch_view" },
+        channelLocalsAsWritten: true,
+        group: step.data.group,
+        groupColor: step.data.groupColor,
+        ...(step.data.groupParents ? { groupParents: step.data.groupParents } : {}),
+        ...(step.data.branch ? { branch: step.data.branch } : {}),
+      } as NodeData,
+    } as Node<NodeData>;
+    return { nodes: [...nodes, view], edges: [...edges, { id: "e-view", source: step.id, sourceHandle: output, target: "view", targetHandle: "in" }] };
+  };
+
+  it("shows the included subworkflow and both arms' steps, the loop in a closure kept in its operator", () => {
+    const { nodes } = importFiles(files);
+    const labels = nodes.map((node) => `${node.type}:${node.data.label}:${node.data.group ?? ""}`);
+    // PREP_SHORT, included in the if block, is PREP's code.
+    expect(labels).toContain("process:COUNT:PREP");
+    // Both arms of the if block, as branches.
+    expect(labels.filter((label) => label === "process:TRIM:PIPE")).toHaveLength(2);
+    expect(labels.filter((label) => /^process:COUNT_\d+:SUMMARY(_\d+)?$/.test(label))).toHaveLength(2);
+    expect(labels).toContain("channelOperator:ch_sized:PIPE");
+  });
+
+  it("writes an edit in the second call of a nested shared subworkflow as copies up to a caller of its own", () => {
+    const { nodes, edges, source } = importFiles(files);
+    const groups = [...new Set(nodes.map((node) => String(node.data.group ?? "")))];
+    const second = groups.find((group) => /^SUMMARY_\d+$/.test(group));
+    const count = nodes.find((node) => node.type === "process" && node.data.group === second);
+    expect(count).toBeDefined();
+    const edited = viewed(nodes, edges, count as Node<NodeData>, "counts");
+    const exported = preserveSource(source, edited.nodes, edited.edges, generate);
+    expect(exported?.rewritten).toEqual([]);
+    const out: Record<string, string> = { ...files, ...exported?.files, "main.nf": exported?.script ?? "" };
+    // The shared files stay as written; the copies get files of their own, not the shared ones'.
+    expect(out["subworkflows/local/report/main.nf"]).toBe(files["subworkflows/local/report/main.nf"]);
+    expect(out["subworkflows/local/summary/main.nf"]).toBe(files["subworkflows/local/summary/main.nf"]);
+    const copies = Object.keys(exported?.files ?? {}).filter((path) => /subworkflows\/local\/(report|summary)_\d+\/main\.nf$/.test(path));
+    expect(copies).toHaveLength(2);
+    const summaryCopy = copies.find((path) => path.includes("summary_")) as string;
+    const reportCopy = copies.find((path) => path.includes("report_")) as string;
+    expect(out[summaryCopy]).toMatch(/workflow SUMMARY \{[\s\S]*ch_view = COUNT\.out\.counts\.view\(\)/);
+    expect(out[reportCopy]).toMatch(new RegExp(`include \\{ SUMMARY \\} from '\\.\\./${summaryCopy.split("/")[2]}`));
+    // The caller of its own (one of ALPHA, BETA) includes the report's copy; the other the shared one.
+    const callers = ["alpha", "beta"].map((name) => out[`subworkflows/local/${name}/main.nf`]);
+    expect(callers.filter((text) => text.includes(`'../${reportCopy.split("/")[2]}`))).toHaveLength(1);
+    expect(callers.filter((text) => text.includes("include { REPORT } from '../report'"))).toHaveLength(1);
+  });
+
+  it("writes an edit after a step called in both arms by the step's name as written", () => {
+    const { nodes, edges, source } = importFiles(files);
+    const copy = nodes.find((node) => node.type === "process" && node.data.label === "TRIM" && (node.data.branch as { arm?: string } | undefined)?.arm === "else");
+    expect(copy).toBeDefined();
+    const edited = viewed(nodes, edges, copy as Node<NodeData>, "reads");
+    const exported = preserveSource(source, edited.nodes, edited.edges, generate);
+    expect(exported?.rewritten).toEqual([]);
+    const pipe = exported?.files["workflows/pipe.nf"] ?? "";
+    expect(pipe).toMatch(/ch_view = TRIM\.out\.reads\.view\(\)/);
+    expect(pipe).not.toMatch(/TRIM_\d/);
+    // The include block as written.
+    expect(pipe).toContain("if (params.platform == 'short') {\n    include { PREP_SHORT as PREP } from '../subworkflows/local/prep_short'");
   });
 });

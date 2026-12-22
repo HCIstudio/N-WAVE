@@ -18,6 +18,7 @@ import { LAYOUT_PREFIX } from "../generators/core/layoutComment";
 import {
   blockBody,
   maskSource,
+  includesOfItem,
   readIncludeItem,
   splitWorkflowStatements,
   type TopLevelItem,
@@ -184,7 +185,7 @@ const replaceItem = (text: string, item: TopLevelItem, code: string): string => 
 const namesIn = (text: string): Set<string> => {
   const names = new Set<string>();
   for (const item of topLevelItems(text)) {
-    if (item.kind === "include") for (const include of readIncludeItem(item.text)) names.add(include.alias);
+    if (includesOfItem(item).length > 0) for (const include of includesOfItem(item)) names.add(include.alias);
     else if ((item.kind === "process" || item.kind === "workflow" || item.kind === "function") && item.name) names.add(item.name);
   }
   return names;
@@ -384,6 +385,13 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
    */
   const patched = new Map<string, string>();
   const why: Record<string, string> = {};
+  // A shared workflow's copies on the canvas (`QC_2`, a second call of QC): called by the name the code calls it.
+  const copyNames = [...workflowsBefore.keys()]
+    .map((copy) => [copy, originOf(copy)?.call] as const)
+    .filter((pair): pair is readonly [string, string] => pair[1] !== undefined && pair[1] !== pair[0] && !renamedFrom.has(pair[0]));
+  /** Code with the copies' names as called (in the edited code, of the copies still on the canvas: a renamed one keeps its new name). */
+  const asCalled = (text: string, edited = false): string =>
+    copyNames.filter(([copy]) => !edited || workflowsNow.has(copy)).reduce((code, [copy, call]) => code.replace(new RegExp(`(?<![\\w.$])${copy}(?![\\w$])`, "g"), call), text);
   for (const [name, is] of workflowsNow) {
     const inlined = ungrouped.get(name);
     const was = inlined?.was ?? workflowsBefore.get(name);
@@ -399,7 +407,16 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       why[name] = "its takes or emits changed";
       continue;
     }
-    const code = patchWorkflow(inlined?.original ?? original.text, was.text, is.text, droppedEmits);
+    // A step the code calls twice (in two arms, say) is a second node on the canvas, `ALIGN_2`: called `ALIGN` as written.
+    const writtenText = inlined?.original ?? original.text;
+    const writtenCalls = calledNames(blockBody(writtenText));
+    const writtenNames = namesIn(writtenText);
+    const asWritten = (text: string): string =>
+      [...calledNames(blockBody(text))]
+        .map((called) => [called, /^(.+)_\d+$/.exec(called)?.[1]] as const)
+        .filter((pair): pair is readonly [string, string] => pair[1] !== undefined && !writtenCalls.has(pair[0]) && !writtenNames.has(pair[0]) && writtenCalls.has(pair[1]))
+        .reduce((code, [copy, call]) => code.replace(new RegExp(`(?<![\\w.$])${copy}(?![\\w$])`, "g"), call), text);
+    const code = patchWorkflow(writtenText, asWritten(asCalled(was.text)), asWritten(asCalled(is.text, true)), droppedEmits);
     if (code !== null) patched.set(name, code);
     else why[name] = "the edit couldn't be placed in its code as written";
   }
@@ -407,22 +424,58 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   // A shared workflow edited in one of its calls: the edited copy goes into a file of its own, and
   // the include of that call points there. Not where the caller's file calls another copy by the same name.
   const copies = new Map<string, { file: string; call: string; caller: string }>();
-  for (const name of [...patched.keys()]) {
-    if (!shared(name)) continue;
-    const origin = originOf(name);
-    const caller = callers.get(name)?.[0];
-    const callerOrigin = caller === undefined ? undefined : originOf(caller);
-    const call = origin?.call;
-    // Another copy the caller's file calls by the same name (an alias of its own, like `QC as QC_RAW`, is apart).
-    const clash = [...workflowsNow.keys()].some(
-      (other) => other !== name && originKey(other) === originKey(name) && originOf(other)?.call === call && originOf(callers.get(other)?.[0] ?? "\0")?.file === callerOrigin?.file,
-    );
-    if (!origin || !call || !callerOrigin || clash || (callers.get(name)?.length ?? 0) !== 1) {
-      patched.delete(name);
-      why[name] = "it is shared, and its copy can't be included apart";
-      continue;
+  /** A file of its own for a copy: not the shared workflow's (the first copy has its name), nor another's. */
+  const copyFile = (name: string): string => {
+    const taken = new Set([...Object.keys(ownFiles), ...[...copies.values()].map((copy) => copy.file)]);
+    const base = `subworkflows/local/${lowerSnake(name)}`;
+    for (let index = 1; ; index += 1) {
+      const file = `${base}${index === 1 ? "" : `_${index}`}/main.nf`;
+      if (!taken.has(file) && ![...taken].some((other) => other.startsWith(`${base}${index === 1 ? "" : `_${index}`}/`))) return file;
     }
-    copies.set(name, { file: `subworkflows/local/${lowerSnake(name)}/main.nf`, call, caller: caller as string });
+  };
+  // Where the caller is itself a copy of a shared workflow its file calls again (a subworkflow in a
+  // shared subworkflow), the caller gets a copy too, as written, up to a caller of its own.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const name of [...patched.keys()]) {
+      if (!shared(name) || copies.has(name)) continue;
+      const origin = originOf(name);
+      const caller = callers.get(name)?.[0];
+      const callerOrigin = caller === undefined ? undefined : originOf(caller);
+      const call = origin?.call;
+      const callerCopied = caller !== undefined && copies.has(caller);
+      // Another copy the caller's file calls by the same name (an alias of its own, like `QC as QC_RAW`, is apart).
+      const clash =
+        !callerCopied &&
+        [...workflowsNow.keys()].some(
+          (other) => other !== name && originKey(other) === originKey(name) && originOf(other)?.call === call && originOf(callers.get(other)?.[0] ?? "\0")?.file === callerOrigin?.file,
+        );
+      const callerItem = originalItem(callerOrigin);
+      if (clash && caller !== undefined && shared(caller) && !patched.has(caller) && callerItem && (callers.get(name)?.length ?? 0) === 1) {
+        patched.set(caller, callerItem.text);
+        grew = true;
+        continue;
+      }
+      if (clash && caller !== undefined && patched.has(caller) && shared(caller) && !why[caller]) continue;
+      if (!origin || !call || !callerOrigin || clash || (callers.get(name)?.length ?? 0) !== 1) {
+        patched.delete(name);
+        why[name] = "it is shared, and its copy can't be included apart";
+        continue;
+      }
+      copies.set(name, { file: copyFile(name), call, caller: caller as string });
+      grew = true;
+    }
+  }
+  // A copy whose caller's copy couldn't be made, or an edit left waiting on one: not apart either.
+  for (let dropped = true; dropped; ) {
+    dropped = false;
+    for (const name of [...patched.keys()]) {
+      if (!shared(name) || (copies.has(name) && !(shared(copies.get(name)?.caller ?? "") && !copies.has(copies.get(name)?.caller ?? "")))) continue;
+      patched.delete(name);
+      copies.delete(name);
+      why[name] = "it is shared, and its copy can't be included apart";
+      dropped = true;
+    }
   }
 
   const kept = new Set([...workflowsNow.keys()].filter((name) => unchanged(name) || patched.has(name)));
@@ -560,8 +613,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (copy && origin) {
       const code = renamedWorkflow(patched.get(name) as string, copy.call);
       files[copy.file] = `${withIncludes(code, includesOf(ownFiles[origin.file], origin.file, copy.file))}\n`;
-      const callerAt = placed.get(copy.caller);
-      if (callerAt && callerAt.file in files) files[callerAt.file] = redirectedInclude(files[callerAt.file], callerAt.file, copy.call, copy.file);
+      needs.set(copy.file, new Set([...(needs.get(copy.file) ?? []), ...calledNames(code)]));
       continue;
     }
     const item = topLevelItems(files[at.file]).find((candidate) => candidate.kind === "workflow" && candidate.name === at.name);
@@ -569,6 +621,12 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (!item) continue;
     files[at.file] = replaceItem(files[at.file], item, code);
     needs.set(at.file, new Set([...(needs.get(at.file) ?? []), ...calledNames(code)]));
+  }
+  // Each copy's caller includes it from its file (the caller's own copy, where it has one).
+  for (const name of changed) {
+    const copy = copies.get(name);
+    const callerAt = copy && placed.get(copy.caller);
+    if (copy && callerAt && callerAt.file in files) files[callerAt.file] = redirectedInclude(files[callerAt.file], callerAt.file, copy.call, copy.file);
   }
   // A group's code in its caller: what it calls, included as the group's file included it.
   for (const [caller, { group }] of ungrouped) {

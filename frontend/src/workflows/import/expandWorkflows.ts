@@ -22,6 +22,7 @@ import {
   closureParameterNames,
   joinOutputReferences,
   maskSource,
+  includesOfItem,
   readIncludeItem,
   splitWorkflowStatements,
   type TopLevelItem,
@@ -291,8 +292,9 @@ export const expandWorkflows = (original: string, { files: projectFiles = {}, pa
     /** The file itself, from the script's folder. */
     const ownPath = relativePath(directoryOf(scriptPath), file);
     for (const item of topLevelItems(text)) {
-      if (item.kind === "include") {
-        for (const include of readIncludeItem(item.text)) {
+      if (includesOfItem(item).length > 0) {
+        for (const include of includesOfItem(item)) {
+          if (scope.has(include.alias)) continue;
           const target = fileFor(file, include.path);
           const workflow = target
             ? topLevelItems(files[target]).find((other) => other.kind === "workflow" && other.name === include.name)
