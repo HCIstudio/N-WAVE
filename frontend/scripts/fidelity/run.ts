@@ -504,7 +504,12 @@ const main = async () => {
       ...(now.preview === undefined ? { preview: undefined } : {}),
       ...(now.sameTasks === undefined ? { sameTasks: undefined } : {}),
     };
-    return { worse: regressions(result.id, now, comparable), better: improvements(result.id, now, comparable) };
+    // Nextflow's words for what no longer holds.
+    const said = (line: string) => {
+      const outcome = line.endsWith("lint no longer holds") ? result.lint : line.endsWith("preview no longer holds") ? result.preview : line.endsWith("sameTasks no longer holds") ? result.stub : undefined;
+      return outcome?.error ? `${line} (${outcome.error})` : line;
+    };
+    return { worse: regressions(result.id, now, comparable).map(said), better: improvements(result.id, now, comparable) };
   });
   const better = compared.flatMap((entry) => entry.better);
   if (better.length > 0) {
