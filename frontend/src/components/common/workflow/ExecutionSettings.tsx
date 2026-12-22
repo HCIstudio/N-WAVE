@@ -428,7 +428,10 @@ const ExecutionSettingsComponent: React.FC<ExecutionSettingsProps> = ({
                 onChange={(e) => updateSection("nextflow", { version: e.target.value })}
                 className={INPUT}
               >
-                <option value="25.04.4">25.04.4 (Latest Stable)</option>
+                <option value="26.10.0">26.10.0</option>
+                <option value="26.04.0">26.04.0</option>
+                <option value="25.10.4">25.10.4</option>
+                <option value="25.04.4">25.04.4 (default)</option>
                 <option value="24.04.4">24.04.4 (LTS)</option>
                 <option value="23.10.1">23.10.1</option>
                 <option value="23.04.4">23.04.4</option>

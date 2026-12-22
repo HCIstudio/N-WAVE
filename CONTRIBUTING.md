@@ -71,8 +71,10 @@ Imports and round trips are checked on real pipelines (nf-core releases and next
 examples, listed in `frontend/scripts/fidelity/pipelines.ts`): each one is imported as the
 import dialog does, exported as **Export project** does, and the export is compared with the
 original code. `--nextflow` adds `nextflow lint` and `nextflow run -preview` (needs Java;
-the launcher is downloaded when `nextflow` isn't on PATH), `--stub` stub runs of the original
-and the export (needs Docker). In `frontend/`:
+the launcher is downloaded when `nextflow` isn't on PATH), and compares the canvas with
+Nextflow's own graph of the original (the preview's `-with-dag`): how many of its processes and
+of the connections between them the canvas has. `--stub` adds stub runs of the original and the
+export (with the pipeline's `docker` profile where Docker runs). In `frontend/`:
 
 ```bash
 pnpm exec vite-node scripts/fidelity/run.ts -- --small            # hello, rnaseq-nf, blast-example, fetchngs

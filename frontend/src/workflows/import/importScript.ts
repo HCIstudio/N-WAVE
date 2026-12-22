@@ -33,6 +33,7 @@ import { groupColorsOf } from "../../groups/groupColors";
 import { inlineGroups, withoutGroupSelectors } from "../../groups/inlineGroups";
 import { expandWorkflows } from "./expandWorkflows";
 import { GROUP_MARK } from "./nextflowSource";
+import { dsl1Aliases, dsl1Connections, dsl1Ports, isDsl1 } from "./dsl1";
 import type { WorkflowParameter } from "../../registry/params";
 import { nodeDefinitions, type NodeDefinition } from "../../registry/nodeDefinitions";
 import {
@@ -64,6 +65,8 @@ import {
   type ConditionalChain,
   splitWorkflowStatements,
   expandPipe,
+  bracedStepCalls,
+  stepVariables,
   hoistStepCalls,
   joinOutputReferences,
   topLevelItems,
@@ -1018,6 +1021,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
 
   /** A value input's argument that is a channel of the workflow, by `nodeId|input`. */
   const valueSources = new Map<string, Source[]>();
+  /** Of those, the ones connected however many places set them (code made for the argument). */
+  const connectedValues = new Set<string>();
   /** A value input's argument that an if/else arm sets in a way that can't be connected. */
   const setInArms = new Set<string>();
   const connect = (from: Source, to: Node<NodeData>, targetHandle: string, order: number) => {
@@ -1027,23 +1032,25 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       sourceHandle: from.port,
       target: to.id,
       targetHandle,
+      // The code makes this connection: the pipeline's authors chose it (connectionHints).
+      data: {
+        fromCode: true,
       ...(order > 0 || from.when || from.via || from.mixed
         ? {
-            data: {
               ...(order > 0 ? { order } : {}),
               ...(from.when ? { when: from.when } : {}),
               ...(from.via ? { via: from.via } : {}),
               ...(from.mixed ? { mixed: from.mixed } : {}),
-            },
           }
         : {}),
+      },
     });
   };
 
   const entrySections = entry ? workflowSections(blockBody(entry.text)) : null;
-  const sections = entrySections && { ...entrySections, main: joinOutputReferences(hoistStepCalls(joinOutputReferences(entrySections.main), (name) => processes.has(name) || includes.has(name) || namedWorkflows.has(name))) };
-  // Pipes through the workflow's steps, as the calls they make (`a | A | B` → `A(a)`, `B(A.out)`).
   const isStepName = (name: string) => processes.has(name) || includes.has(name) || namedWorkflows.has(name);
+  const sections = entrySections && { ...entrySections, main: joinOutputReferences(hoistStepCalls(joinOutputReferences(stepVariables(bracedStepCalls(entrySections.main, isStepName), isStepName)), isStepName)) };
+  // Pipes through the workflow's steps, as the calls they make (`a | A | B` → `A(a)`, `B(A.out)`).
   const statements: Statement[] = gatherCollectors(
     (sections ? splitWorkflowStatements(sections.main) : []).flatMap((statement) => {
       const calls = expandPipe(statement.text, isStepName);
@@ -1399,6 +1406,12 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     return [made];
   };
 
+  /** Whether an argument reads a channel of the workflow (a variable, a step's output): not `channel.value('x')`. */
+  const readsWorkflowChannel = (argument: string): boolean => {
+    const reads = usedNames(argument, new Set([...sources.keys(), ...glue.keys(), ...branchSources.keys()]));
+    return reads.variables.length > 0 || reads.outputs.some((output) => steps.has(output.step));
+  };
+
   /** Whether an argument is a channel (a channel variable, a step's output, channel code). */
   const readsChannel = (argument: string): boolean => {
     if (resolveArgument(argument)) return true;
@@ -1463,7 +1476,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       if (!definitions.some((known) => known.id === definition.id)) definitions.push(definition);
       const data: Partial<NodeData> = JSON.parse(JSON.stringify(definition.defaults ?? {}));
       node = addNode(key, definition.type, data, name);
-      settingsLeft.count += applyNfCoreConfig(node, name, settingsFor, written.callPaths.get(name) ?? [name], (param) => params.has(param));
+      settingsLeft.count += applyNfCoreConfig(node, name, settingsFor, written.callPaths.get(name) ?? [name], (param) => params.has(param), options.configAsWritten === true);
       const copy = projectCopyOf(include.path, files);
       if (copy) projectCopies.set(node.id, { ...copy, name });
     } else {
@@ -1565,7 +1578,13 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
             const variable = argument.trim();
             const sources = vals.length === 1 && /^[A-Za-z_]\w*$/.test(variable) && !glue.has(variable) && !reshaped.has(variable) ? resolveArgument(variable) : null;
             const itself = sources?.every((source) => source.via === variable || source.port === variable);
-            if (sources && sources.length > 0 && itself) valueSources.set(`${node.id}|${vals[0].name}`, sources);
+            // Channel code (`ch_reads.fastqdl` from a branch, `ch.map { … }.collect()`): connected through
+            // a node with that code, as a file input is.
+            const split = vals.length === 1 && !sources && !/^[A-Za-z_]\w*$/.test(variable) && !/^\s*["']/.test(variable) && readsWorkflowChannel(variable) ? argumentOperator(stepName, vals[0].name, variable) : null;
+            if (split) {
+              valueSources.set(`${node.id}|${vals[0].name}`, split);
+              connectedValues.add(`${node.id}|${vals[0].name}`);
+            } else if (sources && sources.length > 0 && itself) valueSources.set(`${node.id}|${vals[0].name}`, sources);
             // Set in an if/else arm: read by its name, it would be one arm's value only.
             else if (branchSources.has(variable) || reshaped.has(variable)) setInArms.add(`${node.id}|${vals[0].name}`);
             return;
@@ -2378,10 +2397,28 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const group = groupOf(node);
     if (group) node.data = { ...node.data, groupColor: groupColors.get(group) ?? 0 };
   }
+  // DSL1: steps pass channels by name (`from`, `into`), connected by those names.
+  const dsl1Scripts = [source, ...Object.entries(options.files ?? {}).filter(([file]) => file.endsWith(".nf")).map(([, text]) => text)];
+  const dsl1 = !entry && isDsl1(dsl1Scripts);
+  if (dsl1) {
+    const portNames = (node: Node<NodeData>, side: "inputs" | "outputs") => ((node.data[side] ?? []) as PortData[]).map((port) => port.name);
+    const dsl1Steps = [...steps].flatMap(([name, node]) => {
+      const text = processes.get(name);
+      if (text === undefined) return [];
+      node.data = { ...node.data, dsl1: true };
+      return [{ id: node.id, ports: dsl1Ports(text, portNames(node, "inputs"), portNames(node, "outputs")) }];
+    });
+    for (const connection of dsl1Connections(dsl1Steps, dsl1Aliases(dsl1Scripts))) {
+      const { channel, ...ends } = connection;
+      edges.push({ id: `e-${ends.source}.${ends.sourceHandle}-${ends.target}.${ends.targetHandle}-${edges.length}`, ...ends, data: { fromCode: true, via: channel } });
+    }
+    warnings.push(
+      "This is a DSL1 pipeline: its processes pass channels by name (from, into) and it has no workflow block. Its steps are connected by those names; the channels its code makes outside processes aren't drawn. Nextflow 22.12 and later don't run DSL1, so N-WAVE can't run or export it as it is: port it to DSL2 to run it.",
+    );
+  } else if (!entry) warnings.push("No workflow block was found, so connections could not be read.");
   if (layout.size === 0 || nodes.some((node) => !layout.has(keyOf(node)))) {
     autoLayoutBranches(nodes, edges, new Set(nodes.filter((node) => layout.has(keyOf(node))).map((node) => node.id)));
   }
-  if (!entry) warnings.push("No workflow block was found, so connections could not be read.");
   if (approximatedChannels.size > 0) {
     const names = [...approximatedChannels];
     warnings.push(
@@ -2408,7 +2445,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     const [nodeId, name] = [key.slice(0, key.lastIndexOf("|")), key.slice(key.lastIndexOf("|") + 1)];
     const node = byId.get(nodeId);
     const sources = all.filter((source) => byId.has(source.nodeId));
-    if (!node || sources.length === 0 || (sources.length === 1 && !notWritable.has(key))) continue;
+    if (!node || sources.length === 0 || (sources.length === 1 && !notWritable.has(key) && !connectedValues.has(key))) continue;
     notWritable.delete(key);
     const inputs = node.data.inputs ?? [];
     const expressions = ((node.data.nfcoreExpressions as string[] | undefined) ?? []).filter((expression) => expression !== name);
@@ -2419,6 +2456,8 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
     };
     if (expressions.length === 0) delete node.data.nfcoreExpressions;
     sources.forEach((source, position) => {
+      // Connected already (channel code made for the argument, as a file input's is).
+      if (edges.some((edge) => edge.source === source.nodeId && edge.sourceHandle === source.port && edge.target === node.id && edge.targetHandle === name)) return;
       connect(source, node, name, position);
     });
   }
@@ -2648,6 +2687,8 @@ const applyNfCoreConfig = (
   blocks: Map<string, string[]>,
   callPath: string[],
   knownParam: (name: string) => boolean,
+  /** The project's config is kept as written: the settings not taken into the node are shown on it. */
+  keptAsWritten = false,
 ): number => {
   const names = [callPath[callPath.length - 1] ?? name, callPath.join(":")];
   const matched = [...blocks].filter(([selector]) => selectorMatches(selector, names)).flatMap(([, lines]) => lines);
@@ -2660,9 +2701,14 @@ const applyNfCoreConfig = (
     const written = raw(key);
     if (written === null) return null;
     const literal = literalSetting(written, allowed);
-    if (literal === null) left += 1;
+    if (literal === null) {
+      left += 1;
+      asWritten.push(`${key} = ${written}`);
+    }
     return literal;
   };
+  /** Settings the node can't hold (closures, `task.attempt`): runs and the export use them as written. */
+  const asWritten: string[] = [];
   const data: Record<string, unknown> = {};
   // `${params.x}` in the arguments is read when the task runs: only of a parameter the workflow sets.
   const args = value("ext.args", (dollar) => {
@@ -2689,6 +2735,7 @@ const applyNfCoreConfig = (
     (line) => line.trim() && !/^\s*(ext\.args|ext\.prefix|cpus|memory|time)\s*=/.test(line) && !/^\s*(publishDir = \[|path:|mode:|saveAs:|\])/.test(line),
   );
   if (extra.length > 0 && blocks.has(`${name}:.*`)) data.nfcoreProcessConfig = extra.join("\n");
+  if (keptAsWritten && asWritten.length > 0) data.projectConfigSettings = asWritten;
   node.data = { ...node.data, ...data };
   return left;
 };

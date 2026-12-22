@@ -162,6 +162,8 @@ const checkNodes = (
     const standalone = (node.type === "channelOperator" || node.type === "process") && (node.data.inputs?.length ?? 0) === 0;
     // Called from kept code, with what that code passes: nothing to connect on the canvas.
     if (!connected && calledInCode(node)) continue;
+    // A DSL1 step reads channels the code makes outside processes, which aren't drawn (import note).
+    if (!connected && node.data.dsl1 === true) continue;
     if (!connected && !placed && !standalone && node.type !== "parameters" && node.type !== "pipeline" && node.type !== "branch") {
       add(node, "unconnected", "warning", `“${label}” isn't connected to anything, so it won't take part in the run.`);
       continue;
@@ -209,7 +211,7 @@ const checkNodes = (
 
     if (node.type === "pipeline") continue;
 
-    const unconnected = requiredInputs(node).filter(
+    const unconnected = (node.data.dsl1 === true ? [] : requiredInputs(node)).filter(
       (port) => !incoming.some((edge) => edge.targetHandle === port),
     );
     if (unconnected.length > 0) {

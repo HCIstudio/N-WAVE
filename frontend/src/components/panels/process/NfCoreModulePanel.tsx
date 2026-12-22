@@ -1,4 +1,5 @@
 import NfCoreCopyNote from "./NfCoreCopyNote";
+import ProjectConfigSettings from "./ProjectConfigSettings";
 import React, { useState, useId } from "react";
 import type { Node } from "@xyflow/react";
 import type { NodeData } from "../../nodes/BaseNode";
@@ -236,6 +237,8 @@ const NfCoreModulePanel: React.FC<NfCoreModulePanelProps> = ({
           )}
         </div>
       )}
+
+      <ProjectConfigSettings data={node.data} />
     </div>
   );
 };

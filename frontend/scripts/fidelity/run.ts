@@ -34,6 +34,7 @@ import { importNextflowScript, type NfCoreCatalogForImport } from "../../src/wor
 import { readProject } from "../../src/workflows/import/readProject";
 import { projectSettings } from "../../src/workflows/importNextflowWorkflow";
 import { renamedGroup } from "../../src/groups/groups";
+import { boxesOf, compareDag, type DagComparison, readCanvas, readDag } from "./dag";
 import { canKeepAsWritten, type ImportedSource, importedSourceFor, preserveSource, preservedExport, withoutNwaveParts } from "../../src/project/preservedSource";
 import { compareWorkflows, differingFiles, median, type ProjectTexts, type WorkflowComparison } from "./compare";
 import { type FidelityPipeline, PIPELINES } from "./pipelines";
@@ -295,15 +296,31 @@ const testProfile = (dir: string): string[] => {
   return configs.some((file) => /\btest\s*\{|includeConfig\s+['"][^'"]*test\.config/.test(readFileSync(file, "utf8"))) ? ["-profile", "test"] : [];
 };
 
-const preview = (dir: string, version: string, out: string): NextflowOutcome => {
-  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-preview", ...testProfile(dir), "--outdir", out]);
+const preview = (dir: string, version: string, out: string, dag?: string): NextflowOutcome => {
+  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-preview", ...testProfile(dir), "--outdir", out, ...(dag ? ["-with-dag", dag] : [])]);
   return ok ? { ok: true } : { ok: false, error: errorLine(output) };
 };
 
 /** Tasks a stub run ran, by process name (its simple name, without the workflow path). */
+/** Docker runs here (a stub still runs its tool for its version, in the tool's container). */
+let dockerRuns: boolean | undefined;
+const hasDocker = (): boolean => {
+  dockerRuns ??= spawnSync("docker", ["info"], { encoding: "utf8", timeout: 30_000 }).status === 0;
+  return dockerRuns;
+};
+
+/** The profiles a stub run uses: the test profile, and the pipeline's docker profile where Docker runs. */
+const stubProfiles = (dir: string): string[] => {
+  const test = testProfile(dir);
+  const config = join(dir, "nextflow.config");
+  const docker = hasDocker() && existsSync(config) && /\bdocker\s*\{/.test(readFileSync(config, "utf8"));
+  const profiles = [...(test.length > 0 ? ["test"] : []), ...(docker ? ["docker"] : [])];
+  return profiles.length > 0 ? ["-profile", profiles.join(",")] : [];
+};
+
 const stub = (dir: string, version: string, out: string): NextflowOutcome => {
   const trace = join(out, "trace.txt");
-  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-stub", ...testProfile(dir), "--outdir", out, "-with-trace", trace]);
+  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-stub", ...stubProfiles(dir), "--outdir", out, "-with-trace", trace], 60 * 60_000);
   if (!ok) return { ok: false, error: errorLine(output) };
   const tasks: Record<string, number> = {};
   const rows = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").slice(1).filter(Boolean) : [];
@@ -342,6 +359,8 @@ export interface PipelineResult {
   originalStub?: NextflowOutcome;
   /** Stub runs: every process ran as many tasks as in the original. */
   sameTasks?: boolean;
+  /** Nextflow's graph of the original (its preview) against the canvas: what the canvas has of it. */
+  dag?: DagComparison;
   error?: string;
   notes?: string[];
   problems?: string[];
@@ -551,7 +570,12 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     result.lint = lint(exportDir, version);
     result.originalLint = lint(source, version);
     result.preview = preview(exportDir, version, join(outDir, pipeline.id, "preview-export"));
-    result.originalPreview = preview(source, version, join(outDir, pipeline.id, "preview-original"));
+    // Nextflow's graph of the original, compared with the canvas (#408).
+    const dagFile = join(outDir, pipeline.id, "dag-original.dot");
+    result.originalPreview = preview(source, version, join(outDir, pipeline.id, "preview-original"), dagFile);
+    const dag = result.originalPreview.ok && existsSync(dagFile) ? readDag(readFileSync(dagFile, "utf8"), boxesOf(first.imported.nodes)) : null;
+    // A preview that runs no process (its test parameters pick none) has nothing to compare.
+    if (dag && dag.processes.length > 0) result.dag = compareDag(dag, readCanvas(first.imported.nodes, first.imported.edges));
     if (runStub) {
       result.stub = stub(exportDir, version, join(outDir, pipeline.id, "stub-export"));
       result.originalStub = stub(source, version, join(outDir, pipeline.id, "stub-original"));
@@ -586,13 +610,13 @@ const editsCell = (result: PipelineResult): string =>
 
 const table = (results: PipelineResult[]): string => {
   const head = [
-    "| Pipeline | Notes | Check errors | Check warnings | Workflows kept | Same file | Same takes and emits | Median similarity | Second export identical | Lint (original) | Preview (original) | Stub, same tasks | Edits: rewritten/patched/files changed |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Pipeline | Notes | Check errors | Check warnings | Workflows kept | Same file | Same takes and emits | Median similarity | Second export identical | Lint (original) | Preview (original) | Nextflow's processes, connections on the canvas | Stub, same tasks | Edits: rewritten/patched/files changed |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   const rows = results.map((result) =>
     result.error
-      ? `| ${result.id} | error: ${result.error.replace(/\|/g, "\\|").slice(0, 120)} | | | | | | | | | | | |`
-      : `| ${result.id} | ${result.importNotes} | ${result.checkErrors} | ${result.checkWarnings} | ${result.kept} of ${result.workflows} | ${result.sameFile} | ${result.sameInterface} | ${result.medianSimilarity} | ${yes(result.secondExportIdentical)} | ${outcome(result.lint)} (${outcome(result.originalLint)}) | ${outcome(result.preview)} (${outcome(result.originalPreview)}) | ${result.stub ? `${outcome(result.stub)}, ${yes(result.sameTasks)}` : "–"} | ${editsCell(result)} |`,
+      ? `| ${result.id} | error: ${result.error.replace(/\|/g, "\\|").slice(0, 120)} | | | | | | | | | | | | |`
+      : `| ${result.id} | ${result.importNotes} | ${result.checkErrors} | ${result.checkWarnings} | ${result.kept} of ${result.workflows} | ${result.sameFile} | ${result.sameInterface} | ${result.medianSimilarity} | ${yes(result.secondExportIdentical)} | ${outcome(result.lint)} (${outcome(result.originalLint)}) | ${outcome(result.preview)} (${outcome(result.originalPreview)}) | ${result.dag ? `${result.dag.processes.join(" of ")}, ${result.dag.connections.join(" of ")}` : "–"} | ${result.stub ? `${outcome(result.stub)}, ${yes(result.sameTasks)}` : "–"} | ${editsCell(result)} |`,
   );
   return [...head, ...rows].join("\n");
 };
@@ -603,7 +627,7 @@ const table = (results: PipelineResult[]): string => {
 type BaselineEntry = Pick<
   PipelineResult,
   "importNotes" | "checkErrors" | "checkWarnings" | "kept" | "sameFile" | "sameInterface" | "medianSimilarity" | "secondExportIdentical"
-> & { lint?: boolean; preview?: boolean; sameTasks?: boolean; error?: boolean };
+> & { lint?: boolean; preview?: boolean; sameTasks?: boolean; dagProcesses?: number; dagConnections?: number; error?: boolean };
 
 const baselineOf = (result: PipelineResult): BaselineEntry => ({
   importNotes: result.importNotes,
@@ -617,6 +641,7 @@ const baselineOf = (result: PipelineResult): BaselineEntry => ({
   ...(result.lint ? { lint: result.lint.ok } : {}),
   ...(result.preview ? { preview: result.preview.ok } : {}),
   ...(result.sameTasks !== undefined ? { sameTasks: result.sameTasks } : {}),
+  ...(result.dag ? { dagProcesses: result.dag.processes[0], dagConnections: result.dag.connections[0] } : {}),
   ...(result.error ? { error: true } : {}),
 });
 
@@ -624,7 +649,7 @@ const baselineOf = (result: PipelineResult): BaselineEntry => ({
 export const improvements = (id: string, now: BaselineEntry, before: BaselineEntry | undefined): string[] => {
   if (!before || now.error) return [];
   const better: string[] = [];
-  for (const key of ["kept", "sameFile", "sameInterface"] as const) if ((now[key] ?? 0) > (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
+  for (const key of ["kept", "sameFile", "sameInterface", "dagProcesses", "dagConnections"] as const) if (now[key] !== undefined && (now[key] ?? 0) > (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   for (const key of ["importNotes", "checkErrors", "checkWarnings"] as const) if ((now[key] ?? 0) < (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   if (now.medianSimilarity > before.medianSimilarity + 0.005) better.push(`${id}: medianSimilarity ${before.medianSimilarity} → ${now.medianSimilarity}`);
   for (const key of ["secondExportIdentical", "lint", "preview", "sameTasks"] as const) if (before[key] === false && now[key] === true) better.push(`${id}: ${key} holds now`);
@@ -637,8 +662,8 @@ export const regressions = (id: string, now: BaselineEntry, before: BaselineEntr
   const worse: string[] = [];
   if (now.error && !before.error) worse.push(`${id}: the check fails with an error`);
   if (now.error) return worse;
-  const fewer = ["kept", "sameFile", "sameInterface"] as const;
-  for (const key of fewer) if ((now[key] ?? 0) < (before[key] ?? 0)) worse.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
+  const fewer = ["kept", "sameFile", "sameInterface", "dagProcesses", "dagConnections"] as const;
+  for (const key of fewer) if (now[key] !== undefined && before[key] !== undefined && now[key] < before[key]) worse.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   const more = ["importNotes", "checkErrors", "checkWarnings"] as const;
   for (const key of more) if ((now[key] ?? 0) > (before[key] ?? 0)) worse.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   if (now.medianSimilarity < before.medianSimilarity - 0.005) worse.push(`${id}: medianSimilarity ${before.medianSimilarity} → ${now.medianSimilarity}`);
@@ -690,6 +715,7 @@ const main = async () => {
         ...(entry.lint === undefined && before?.lint !== undefined ? { lint: before.lint } : {}),
         ...(entry.preview === undefined && before?.preview !== undefined ? { preview: before.preview } : {}),
         ...(entry.sameTasks === undefined && before?.sameTasks !== undefined ? { sameTasks: before.sameTasks } : {}),
+        ...(entry.dagProcesses === undefined && before?.dagProcesses !== undefined ? { dagProcesses: before.dagProcesses, dagConnections: before.dagConnections } : {}),
       };
     }
     const sorted = Object.fromEntries(PIPELINES.filter((pipeline) => baseline[pipeline.id]).map((pipeline) => [pipeline.id, baseline[pipeline.id]]));

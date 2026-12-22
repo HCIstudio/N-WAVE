@@ -102,6 +102,14 @@ describe("checkWorkflow", () => {
     expect(unconnected).toEqual(["“UNUSED” isn't connected to anything, so it won't take part in the run."]);
   });
 
+  it("doesn't ask a DSL1 step for connections to channels its code makes outside processes", () => {
+    const process = (name: string, from: string, into: string) =>
+      `process ${name} {\n    input:\n    path x from ${from}\n    output:\n    path "out.txt" into ${into}\n    script:\n    "touch out.txt"\n}\n`;
+    const imported = importNextflowScript([process("FIRST", "ch_files", "ch_first"), process("SECOND", "ch_first", "ch_second"), process("LONE", "ch_other", "ch_lone")].join("\n"));
+    expect(imported.edges).toHaveLength(1);
+    expect(messages(imported.nodes, imported.edges)).toEqual([]);
+  });
+
   it("stops an empty workflow", () => {
     expect(messages([node("n", "note")], [])).toEqual([
       expect.objectContaining({ level: "error", message: expect.stringContaining("The workflow is empty") }),

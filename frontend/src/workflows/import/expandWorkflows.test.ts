@@ -5,7 +5,7 @@ import { registerDynamicNodeDefinitions } from "../../registry/nodeDefinitions";
 import { findExtraConnections } from "../../registry/portArity";
 import { expandWorkflows } from "./expandWorkflows";
 import { importNextflowScript, type NfCoreCatalogForImport, splitArguments } from "./importScript";
-import { closureParameterAt, hoistStepCalls, joinOutputReferences, maskSource, splitWorkflowStatements } from "./nextflowSource";
+import { bracedStepCalls, closureParameterAt, hoistStepCalls, stepVariables, joinOutputReferences, maskSource, splitWorkflowStatements } from "./nextflowSource";
 
 const process = (name: string, output = "out.txt") =>
   `process ${name} {\n    input:\n    path x\n    output:\n    path "${output}", emit: result\n    script:\n    "touch ${output}"\n}\n`;
@@ -306,6 +306,105 @@ describe("hoistStepCalls", () => {
   it("leaves calls that are their own statement, and conditional ones", () => {
     expect(hoist("TRIM(reads)")).toBe("TRIM(reads)");
     expect(hoist("ch = params.trim ? TRIM(reads).reads : reads")).toBe("ch = params.trim ? TRIM(reads).reads : reads");
+  });
+});
+
+describe("bracedStepCalls", () => {
+  const steps = new Set(["INDEX"]);
+  const braced = (code: string) => bracedStepCalls(code, (name) => steps.has(name));
+  it("writes a step called with its argument in braces as a call", () => {
+    expect(braced("    INDEX {\n        ch_bam.single_end\n    }\n    x = 1")).toBe("    INDEX(ch_bam.single_end)\n    x = 1");
+  });
+  it("leaves closures, blocks of statements and what isn't a step", () => {
+    expect(braced("INDEX { meta, bam -> bam }")).toBe("INDEX { meta, bam -> bam }");
+    expect(braced("INDEX {\n    a = 1\n    b\n}")).toBe("INDEX {\n    a = 1\n    b\n}");
+    expect(braced("ch.map {\n    it\n}")).toBe("ch.map {\n    it\n}");
+    expect(braced("OTHER {\n    x\n}")).toBe("OTHER {\n    x\n}");
+  });
+});
+
+describe("stepVariables", () => {
+  const steps = new Set(["ALIGN", "ALIGN_FAST"]);
+  const read = (code: string) => stepVariables(code, (name) => steps.has(name));
+  it("sets a variable per output read where the code keeps a step in a variable", () => {
+    const code = [
+      "    ch_out = null",
+      "    if (params.fast) {",
+      "        ALIGN_FAST(reads)",
+      "        ch_out = ALIGN_FAST",
+      "    } else {",
+      "        ALIGN(reads)",
+      "        ch_out = ALIGN",
+      "    }",
+      "    ch_bam = ch_out.out.bam",
+      "    ch_log = ch_out.out.log.collect()",
+    ].join("\n");
+    expect(read(code)).toBe(
+      [
+        "    if (params.fast) {",
+        "        ALIGN_FAST(reads)",
+        "        ch_out_bam = ALIGN_FAST.out.bam",
+        "        ch_out_log = ALIGN_FAST.out.log",
+        "    } else {",
+        "        ALIGN(reads)",
+        "        ch_out_bam = ALIGN.out.bam",
+        "        ch_out_log = ALIGN.out.log",
+        "    }",
+        "    ch_bam = ch_out_bam",
+        "    ch_log = ch_out_log.collect()",
+      ].join("\n"),
+    );
+  });
+  it("leaves a variable read otherwise, or one that holds no step", () => {
+    expect(read("ch_out = ALIGN\nOTHER(ch_out)")).toBe("ch_out = ALIGN\nOTHER(ch_out)");
+    expect(read("ch_out = reads\nx = ch_out.out.bam")).toBe("ch_out = reads\nx = ch_out.out.bam");
+  });
+});
+
+describe("a workflow called with its argument in braces, or with its emits taken apart", () => {
+  const files: Record<string, string> = {
+    "main.nf": [
+      "include { PREPARE } from './prepare'",
+      "workflow {",
+      "    (trimmed, cleaned) = PREPARE(channel.fromPath(params.input))",
+      "    trimmed.view()",
+      "}",
+      "",
+    ].join("\n"),
+    "prepare.nf": [
+      "include { TRIM } from './trim'",
+      "include { CLEAN } from './clean'",
+      "workflow PREPARE {",
+      "    take:",
+      "    reads",
+      "    main:",
+      "    TRIM {",
+      "        reads",
+      "    }",
+      "    CLEAN(TRIM.out.result)",
+      "    emit:",
+      "    trimmed = TRIM.out.result",
+      "    cleaned = CLEAN.out.result",
+      "}",
+      "",
+    ].join("\n"),
+    "trim.nf": process("TRIM", "trimmed.txt"),
+    "clean.nf": process("CLEAN", "clean.txt"),
+  };
+  it("writes the workflow out, and each emit to its variable", () => {
+    const expanded = expandWorkflows(files["main.nf"], { files, path: "main.nf" });
+    expect(expanded.expanded).toContain("PREPARE");
+    expect(expanded.source).toMatch(/TRIM\(channel\.fromPath\(params\.input\)\)|TRIM\(reads\w*\)/);
+    expect(expanded.source).toMatch(/trimmed = TRIM\.out\.result/);
+    expect(expanded.source).toMatch(/cleaned = CLEAN\.out\.result/);
+  });
+  it("makes a step of each process", () => {
+    const imported = importNextflowScript(files["main.nf"], { files, path: "main.nf", catalog: catalog as unknown as NfCoreCatalogForImport, groupSubworkflows: true });
+    const steps = imported.nodes.filter((node) => node.type === "process").map((node) => node.data.label);
+    expect(steps).toEqual(expect.arrayContaining(["TRIM", "CLEAN"]));
+    const trim = imported.nodes.find((node) => node.data.label === "TRIM");
+    const clean = imported.nodes.find((node) => node.data.label === "CLEAN");
+    expect(imported.edges.some((edge) => edge.source === trim?.id && edge.target === clean?.id)).toBe(true);
   });
 });
 

@@ -702,6 +702,79 @@ export const expandPipe = (statement: string, isStep: (name: string) => boolean)
 };
 
 /**
+ * Steps called with their argument in braces (`SAMTOOLS_INDEX { ch_bam }`: Groovy passes the block,
+ * and Nextflow calls the step with what it gives) written as calls (`SAMTOOLS_INDEX(ch_bam)`). Only
+ * a statement of its own, with one expression and no closure parameters in the braces.
+ */
+export const bracedStepCalls = (main: string, isStep: (name: string) => boolean): string => {
+  const masked = maskSource(main);
+  const pattern = /(^|\n)([ \t]*)([A-Za-z_]\w*)[ \t]*\{/g;
+  let result = "";
+  let last = 0;
+  for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+    if (!isStep(match[3])) continue;
+    const open = match.index + match[0].length - 1;
+    const close = closingBracket(masked, open);
+    if (close === -1 || !/^[ \t;]*(?=\n|$)/.test(masked.slice(close + 1))) continue;
+    const body = masked.slice(open + 1, close);
+    // One expression: no closure parameters, no statements one after another.
+    if (/->/.test(body) || body.trim() === "" || splitWorkflowStatements(main.slice(open + 1, close)).length !== 1) continue;
+    result += `${main.slice(last, open).replace(/[ \t]+$/, "")}(${main.slice(open + 1, close).trim()})`;
+    last = close + 1;
+    pattern.lastIndex = last;
+  }
+  return result + main.slice(last);
+};
+
+/**
+ * A variable that holds a step (`ch_out = STAR_ALIGN`, in each arm of an if/else) and is read only
+ * for its outputs (`ch_out.out.bam`): each arm sets a variable per output read
+ * (`ch_out_bam = STAR_ALIGN.out.bam`) and the code reads that, as Nextflow would. A `ch_out = null`
+ * before goes.
+ */
+export const stepVariables = (main: string, isStep: (name: string) => boolean): string => {
+  const masked = maskSource(main);
+  const sets = new Map<string, Array<{ start: number; end: number; indent: string; step: string | null }>>();
+  for (const match of masked.matchAll(/(^|\n)([ \t]*)(?:def[ \t]+)?([A-Za-z_]\w*)[ \t]*=[ \t]*([A-Za-z_]\w*)[ \t]*;?[ \t]*(?=\n|$)/g)) {
+    const value = match[4];
+    if (value !== "null" && !isStep(value)) continue;
+    const start = (match.index ?? 0) + match[1].length;
+    const list = sets.get(match[3]) ?? [];
+    list.push({ start, end: start + match[0].length - match[1].length, indent: match[2], step: value === "null" ? null : value });
+    sets.set(match[3], list);
+  }
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  for (const [name, assignments] of sets) {
+    if (!assignments.some((assignment) => assignment.step)) continue;
+    const inside = (at: number) => assignments.some((assignment) => at >= assignment.start && at < assignment.end);
+    const reads: Array<{ start: number; end: number; emit: string }> = [];
+    let other = false;
+    for (const match of masked.matchAll(new RegExp(`(?<![.\\w$])${name}(?![\\w$])`, "g"))) {
+      const at = match.index ?? 0;
+      if (inside(at)) continue;
+      const read = masked.slice(at + name.length).match(/^\s*\.\s*out\s*\.\s*([A-Za-z_]\w*)(?![\w$(])/);
+      if (!read) {
+        other = true;
+        break;
+      }
+      reads.push({ start: at, end: at + name.length + read[0].length, emit: read[1] });
+    }
+    // Read otherwise (passed on whole, `.out[0]`, set to something else elsewhere): as written.
+    if (other || reads.length === 0) continue;
+    const emits = [...new Set(reads.map((read) => read.emit))];
+    for (const assignment of assignments) {
+      const text = assignment.step ? emits.map((emit) => `${assignment.indent}${name}_${emit} = ${assignment.step}.out.${emit}`).join("\n") : "";
+      // A `null` start goes with its line.
+      edits.push(assignment.step ? { start: assignment.start, end: assignment.end, text } : { start: assignment.start, end: Math.min(main.length, assignment.end + 1), text });
+    }
+    for (const read of reads) edits.push({ start: read.start, end: read.end, text: `${name}_${read.emit}` });
+  }
+  let result = main;
+  for (const edit of edits.sort((a, b) => b.start - a.start)) result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+  return result;
+};
+
+/**
  * Steps called inside an expression (`ch_gtf = GUNZIP(gtf).gunzip.map { … }`,
  * `ch.mix(FASTQC(reads).zip)`) called on a line of their own first, and the
  * expression reading their output (`GUNZIP.out.gunzip.map { … }`), so the step

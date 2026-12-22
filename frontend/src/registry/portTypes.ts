@@ -220,6 +220,9 @@ export const connectionHints = (nodes: Node<NodeData>[], edges: Edge[]): Record<
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
     if (!source || !target || !edge.sourceHandle || !edge.targetHandle) continue;
+    // A connection imported code makes runs as the pipeline does: the file patterns a module's
+    // docs give are a guess, not a reason to doubt it. One drawn on the canvas is checked.
+    if ((edge.data as { fromCode?: unknown } | undefined)?.fromCode === true) continue;
     const hint = checkPortFit(source, edge.sourceHandle, target, edge.targetHandle);
     if (hint) hints[edge.id] = hint;
   }
