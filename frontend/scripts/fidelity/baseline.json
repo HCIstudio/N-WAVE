@@ -9,7 +9,9 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": true,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 1,
+    "dagConnections": 0
   },
   "rnaseq-nf-v2.4": {
     "importNotes": 0,
@@ -21,7 +23,9 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": false,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 4,
+    "dagConnections": 3
   },
   "blast-example-master": {
     "importNotes": 0,
@@ -45,10 +49,12 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": true,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 7,
+    "dagConnections": 9
   },
   "fetchngs-2.0.0": {
-    "importNotes": 2,
+    "importNotes": 1,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 8,
@@ -57,7 +63,9 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": true,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 11,
+    "dagConnections": 13
   },
   "ampliseq-3.0.0": {
     "importNotes": 1,
@@ -93,10 +101,12 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": false,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 55,
+    "dagConnections": 128
   },
   "bacass-2.7.0": {
-    "importNotes": 3,
+    "importNotes": 1,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 8,
@@ -105,7 +115,9 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": true,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 9,
+    "dagConnections": 13
   },
   "chipseq-2.1.0": {
     "importNotes": 1,
@@ -117,7 +129,9 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": false,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 38,
+    "dagConnections": 95
   },
   "differentialabundance-2.0.0": {
     "importNotes": 0,
@@ -134,7 +148,7 @@
   "eager-2.5.3": {
     "importNotes": 1,
     "checkErrors": 0,
-    "checkWarnings": 57,
+    "checkWarnings": 0,
     "kept": 0,
     "sameFile": 0,
     "sameInterface": 0,
@@ -177,58 +191,68 @@
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": false,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 15,
+    "dagConnections": 32
   },
   "rnaseq-3.27.0": {
     "importNotes": 2,
     "checkErrors": 0,
-    "checkWarnings": 1,
+    "checkWarnings": 0,
     "kept": 10,
     "sameFile": 10,
     "sameInterface": 10,
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": false,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 27,
+    "dagConnections": 54
   },
   "rnaseq-3.28.0": {
     "importNotes": 2,
     "checkErrors": 0,
-    "checkWarnings": 1,
+    "checkWarnings": 0,
     "kept": 10,
     "sameFile": 10,
     "sameInterface": 10,
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": false,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 28,
+    "dagConnections": 60
   },
   "sarek-3.10.0": {
-    "importNotes": 8,
+    "importNotes": 7,
     "checkErrors": 0,
-    "checkWarnings": 4,
+    "checkWarnings": 0,
     "kept": 70,
     "sameFile": 70,
     "sameInterface": 70,
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": true,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 45,
+    "dagConnections": 120
   },
   "sarek-3.12.0": {
-    "importNotes": 8,
+    "importNotes": 7,
     "checkErrors": 0,
-    "checkWarnings": 4,
+    "checkWarnings": 0,
     "kept": 73,
     "sameFile": 73,
     "sameInterface": 73,
     "medianSimilarity": 1,
     "secondExportIdentical": true,
     "lint": true,
-    "preview": true
+    "preview": true,
+    "dagProcesses": 62,
+    "dagConnections": 133
   },
   "scrnaseq-4.2.0": {
-    "importNotes": 2,
+    "importNotes": 1,
     "checkErrors": 0,
     "checkWarnings": 0,
     "kept": 14,
@@ -242,7 +266,7 @@
   "smrnaseq-3.0.0": {
     "importNotes": 1,
     "checkErrors": 0,
-    "checkWarnings": 6,
+    "checkWarnings": 0,
     "kept": 15,
     "sameFile": 15,
     "sameInterface": 15,
