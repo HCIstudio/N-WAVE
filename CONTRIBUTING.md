@@ -70,7 +70,9 @@ When you change the generator or add a node type, add a combination that uses it
 Imports and round trips are checked on real pipelines (nf-core releases and nextflow-io's
 examples, listed in `frontend/scripts/fidelity/pipelines.ts`): each one is imported as the
 import dialog does, exported as **Export project** does, and the export is compared with the
-original code. `--nextflow` adds `nextflow lint` and `nextflow run -preview` (needs Java;
+original code. Each pipeline is also edited as on the canvas (steps moved, a setting, resources,
+a step removed or added, channel code, a reconnected input, a group renamed, steps grouped, a
+group ungrouped) and exported again: only the workflows the edit touches may change. `--nextflow` adds `nextflow lint` and `nextflow run -preview` (needs Java;
 the launcher is downloaded when `nextflow` isn't on PATH), and compares the canvas with
 Nextflow's own graph of the original (the preview's `-with-dag`): how many of its processes and
 of the connections between them the canvas has. `--stub` adds stub runs of the original and the

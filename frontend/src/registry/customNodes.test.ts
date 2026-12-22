@@ -114,6 +114,32 @@ describe("reading a process's inputs and outputs", () => {
     ]);
     expect(parseCustomNodeSource("process NONE {\n  script:\n  'echo hi'\n}").outputs).toEqual([]);
   });
+
+  it("reads typed tuple inputs (Nextflow 26) and typed outputs", () => {
+    const parsed = parseCustomNodeSource(
+      [
+        "process FORMAT_FASTA {",
+        "    input:",
+        "    tuple(meta2: Map, fasta: Path)",
+        "    species: String",
+        "",
+        "    output:",
+        "    formatted_fasta = tuple(meta2, file('*_idx.fa'))",
+        "    versions        = tuple(task.process, 'fastx_toolkit', '0.0.14')",
+        "",
+        "    script:",
+        '    """',
+        "    fasta_formatter -i $fasta",
+        '    """',
+        "}",
+      ].join("\n"),
+    );
+    expect(parsed.arguments.map((argument) => [argument.name, argument.kind, argument.fields.map((field) => `${field.kind} ${field.name}`)])).toEqual([
+      ["fasta", "tuple", ["val meta2", "path fasta"]],
+      ["species", "val", ["val species"]],
+    ]);
+    expect(parsed.outputs.map((output) => output.name)).toEqual(["formatted_fasta", "versions"]);
+  });
 });
 
 describe("tuple output fields", () => {
