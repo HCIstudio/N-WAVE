@@ -4,7 +4,7 @@
 // channel. Edges saved before this rule into a one-connection input still
 // load; the workflow check asks to merge them first.
 
-import { type BranchMembership, branchChain, edgeWhen, exclusiveArms } from "../branches/branches";
+import { type BranchMembership, branchChain, edgeWhenChain, exclusiveArms } from "../branches/branches";
 import type { Connection, Edge, Node } from "@xyflow/react";
 import type { NodeData, PortData } from "../components/nodes/BaseNode";
 import { getNodeDefinitionForNode } from "./nodeDefinitions";
@@ -77,11 +77,8 @@ export interface ExtraConnections {
  * source is in, or the arm it holds in (a channel an arm passes on).
  */
 const armsOf = (edge: Pick<Edge, "source" | "data">, nodes: Node<NodeData>[]): BranchMembership[] => {
-  const when = edgeWhen(edge, nodes);
-  if (when) {
-    const branch = nodes.find((node) => node.id === when.id);
-    return [when, ...(branch ? branchChain(branch, nodes) : [])];
-  }
+  const held = edgeWhenChain(edge, nodes);
+  if (held.length > 0) return held;
   const source = nodes.find((node) => node.id === edge.source);
   return source ? branchChain(source, nodes) : [];
 };

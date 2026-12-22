@@ -28,7 +28,8 @@ import {
   armLabel,
   branchChain,
   branchesOf,
-  edgeWhen,
+  edgeWhenAfter,
+  edgeWhenChain,
   isBranchNode,
 } from "../../branches/branches";
 import { summarizeChannelCode } from "../../registry/channelOperatorSummary";
@@ -443,10 +444,9 @@ export const generateNextflowScriptWithNames = (
   );
   for (const edge of sortedEdges) {
     // The branches the data leaves (innermost first): the source's, or the arm it holds in, that the target isn't in.
-    const when = edgeWhen(edge, nodes);
     const own = chainOf.get(edge.source) ?? [];
     // Held in an arm: out of the source's own branches first (those the arm isn't in), then out of the arm's.
-    const held = when ? [when, ...(chainOf.get(when.id) ?? [])] : [];
+    const held = edgeWhenChain(edge, nodes);
     const from = [...own.filter((membership) => !held.some((outer) => outer.id === membership.id)), ...held];
     const into = new Set((chainOf.get(edge.target) ?? []).map((membership) => membership.id));
     const left = from.filter((membership) => !into.has(membership.id));
@@ -1202,9 +1202,13 @@ const nestedOrder = (
     return chain.slice(from).some((container) => container.kind === "arm");
   };
   // A connection that holds in one arm only is read inside that arm: its source comes before the branch.
-  const whenEdges = edges.flatMap((edge) => {
+  const whenEdges = edges.flatMap((edge): Edge[] => {
     const when = (edge.data as { when?: { id?: unknown } } | undefined)?.when;
-    return typeof when?.id === "string" && branches.has(when.id) ? [{ ...edge, id: `${edge.id}:when`, target: when.id }] : [];
+    if (typeof when?.id !== "string" || !branches.has(when.id)) return [];
+    const held = when.id;
+    // Kept through later if blocks: those come after the one it holds in.
+    const after = edgeWhenAfter(edge, nodes).filter((membership) => branches.has(membership.id));
+    return [{ ...edge, id: `${edge.id}:when`, target: when.id }, ...after.map((membership, index) => ({ ...edge, id: `${edge.id}:after${index}`, source: index === 0 ? held : after[index - 1].id, target: membership.id }))];
   });
   const ordered = [...edges, ...whenEdges];
   const orderScope = (scope: string): Node<NodeData>[] => {

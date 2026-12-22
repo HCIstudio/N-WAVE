@@ -8,7 +8,7 @@
 
 import type { Edge, Node } from "@xyflow/react";
 import { armStyle } from "../branches/armStyles";
-import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, isBranchNode, paramsRead } from "../branches/branches";
+import { armLabel, branchChain, branchConditions, branchesOf, edgeWhen, edgeWhenAfter, isBranchNode, paramsRead } from "../branches/branches";
 import { getNodeParameters } from "../registry/params";
 import type { LineOwners } from "../analysis/scriptLines";
 import { drawnGroupColorsOf, drawnGroupOf, drawnGroupsOf, groupParentsOf, groupTitle } from "../groups/groups";
@@ -392,12 +392,16 @@ export const conditionalEdge = (edge: Edge, nodes: Node[]): Edge => {
   const typed = nodes as Array<Node & { data: Record<string, unknown> }>;
   const when = edgeWhen(edge, typed);
   if (!when) return edge;
-  const branch = typed.find((node) => node.id === when.id);
-  const title = branch ? armTitle(branchConditions(branch), when.arm) : when.arm;
+  const titleOf = (membership: { id: string; arm: string }) => {
+    const branch = typed.find((node) => node.id === membership.id);
+    return branch ? armTitle(branchConditions(branch), membership.arm) : membership.arm;
+  };
+  // Kept through later if blocks: in their arms too.
+  const all = [when, ...edgeWhenAfter(edge, typed)];
   return {
     ...edge,
     style: { ...(edge.style ?? {}), stroke: armStyle(when.arm).line, strokeDasharray: "6 3" },
-    data: { ...(edge.data ?? {}), whenLabel: `Only in the arm ${title}` },
+    data: { ...(edge.data ?? {}), whenLabel: all.length === 1 ? `Only in the arm ${titleOf(when)}` : `Only in the arms ${all.map(titleOf).join(" and ")}` },
   };
 };
 

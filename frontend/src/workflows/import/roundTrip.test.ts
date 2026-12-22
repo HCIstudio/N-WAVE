@@ -2,7 +2,9 @@ import type { Edge, Node } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import type { NodeData } from "../../components/nodes/BaseNode";
 import { buildLintFixtures } from "../../../scripts/lint/fixtures";
+import { conditionalEdge } from "../../canvas/canvasViews";
 import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
+import { findExtraConnections } from "../../registry/portArity";
 import { registerDynamicNodeDefinitions } from "../../registry/nodeDefinitions";
 import catalog from "../../registry/nfcore/catalog.json";
 import { importNextflowScript, type NfCoreCatalogForImport } from "./importScript";
@@ -223,6 +225,53 @@ describe("export of a step's output that leaves its if and is used in another", 
     const set = new Set([...workflow.matchAll(/^\s*([a-z_]\w*)\s*=/gm)].map((match) => match[1]));
     const unset = [...read].filter((name) => /^(n_|ch_)/.test(name) && !set.has(name));
     expect(unset, workflow).toEqual([]);
+  });
+});
+
+describe("a channel set in if blocks one after another", () => {
+  const step = (name: string) => [`process ${name} {`, "    input:", "    path x", "    output:", "    path 'y', emit: bam", "    script:", '    "touch y"', "}"];
+  const script = [
+    ...step("ALIGN"),
+    ...step("DEDUP"),
+    ...step("FILTER"),
+    ...step("STATS"),
+    "workflow {",
+    "    ALIGN(channel.fromPath(params.reads))",
+    "    ch_bam = ALIGN.out.bam",
+    "    if (params.dedup) {",
+    "        DEDUP(ch_bam)",
+    "        ch_bam = DEDUP.out.bam",
+    "    }",
+    "    if (params.filter) {",
+    "        FILTER(ch_bam)",
+    "        ch_bam = FILTER.out.bam",
+    "    }",
+    "    STATS(ch_bam)",
+    "}",
+  ].join("\n");
+
+  it("reads each block's value only where no later block sets it again, without a note", () => {
+    const imported = importNextflowScript(script);
+    expect(imported.warnings).toEqual([]);
+    const into = (target: string) => imported.edges.filter((edge) => edge.target === `n-${target}`);
+    const fromAlign = into("stats").find((edge) => edge.source === "n-ch_bam");
+    // ALIGN's value reaches STATS only when neither block runs.
+    expect(fromAlign?.data).toMatchObject({ when: { arm: "else" }, whenAfter: [{ arm: "else" }] });
+    expect(findExtraConnections(imported.nodes, imported.edges)).toEqual([]);
+    expect(conditionalEdge(fromAlign as Edge, imported.nodes).data?.whenLabel).toBe("Only in the arms else (not params.dedup) and else (not params.filter)");
+  });
+
+  it("exports each block taking over from the one before", () => {
+    const imported = importNextflowScript(script);
+    registerDynamicNodeDefinitions(imported.definitions);
+    const exported = generate(imported.nodes, imported.edges, "wf");
+    const workflow = exported.slice(exported.indexOf("workflow {"), exported.indexOf("\n}", exported.indexOf("workflow {")));
+    // The filter block's else keeps the dedup block's value; STATS reads the filter block's.
+    const filter = workflow.slice(workflow.indexOf("if (params.filter)"));
+    const kept = filter.match(/} else {\s*(\w+) = (\w+)/);
+    expect(kept, workflow).not.toBeNull();
+    expect(workflow).toContain(`STATS(${kept?.[1]})`);
+    expect(workflow.slice(0, workflow.indexOf("if (params.filter)"))).toMatch(new RegExp(`\\b${kept?.[2]} = DEDUP\\.out\\.bam`));
   });
 });
 

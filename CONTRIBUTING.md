@@ -87,6 +87,16 @@ It writes a table per pipeline and fails when a number is worse than
 `--update-baseline --nextflow` and commit the baseline. CI runs the small set on every pull
 request; run the **Fidelity** workflow by hand for all pipelines.
 
+The same workflow imports the downloaded pipelines in the browser (`e2e/importPipelines.spec.ts`,
+against the demo build): no console errors, no problems in the workflow check but nf-core
+components a fresh browser hasn't installed, folded groups that don't overlap, and the views
+and **Find a step** working. Locally, after a fidelity run:
+
+```bash
+NWAVE_PIPELINES=<cache>/src pnpm exec playwright test e2e/importPipelines.spec.ts
+NWAVE_PIPELINES=<cache>/src NWAVE_PIPELINES_ONLY=sarek-3.12.0 pnpm exec playwright test e2e/importPipelines.spec.ts
+```
+
 End-to-end tests (Playwright) cover the canvas flow against the backend-less demo build.
 They run as a separate, non-blocking CI job; locally:
 

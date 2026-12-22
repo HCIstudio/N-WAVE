@@ -5,7 +5,8 @@ name: Fidelity
 # the export is compared with the original code (workflows kept, in the same
 # files, with the same takes and emits, statements as written), then checked
 # with `nextflow lint` and `nextflow run -preview`. A number worse than
-# frontend/scripts/fidelity/baseline.json fails.
+# frontend/scripts/fidelity/baseline.json fails. The same pipelines are then
+# imported in the browser (e2e/importPipelines.spec.ts).
 #
 # Pull requests run the small set; run the workflow by hand for every
 # pipeline, optionally with stub runs of the original and the export.
@@ -66,6 +67,18 @@ jobs:
           ${{ github.event_name == 'workflow_dispatch' && inputs.stub && '--stub' || '' }}
           ${{ github.event_name != 'workflow_dispatch' && '--small' || '' }}
           --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
+
+      # The same pipelines imported in the browser (the demo build): no console errors, no
+      # problems but nf-core components to install, and the views show the same steps.
+      - name: Install Playwright's Chromium
+        if: always()
+        run: pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium
+
+      - name: Pipelines imported in the browser
+        if: always()
+        env:
+          NWAVE_PIPELINES: ${{ env.FIDELITY_CACHE }}/src
+        run: pnpm exec playwright test e2e/importPipelines.spec.ts
 
       - name: Summary
         if: always()
