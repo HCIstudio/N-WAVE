@@ -85,13 +85,45 @@ const renamedNames = (code: string, renames: Map<string, string>): string => {
   return out + code.slice(last);
 };
 
-/** The names code sets: `x = …`, `(a, b) = …`, `.set { x }`, `def x`. */
+/** Code with its closures' bodies blanked (the names they set are theirs): `if`/`else`/loop blocks kept. */
+const withoutClosures = (masked: string): string => {
+  const chars = [...masked];
+  const matching = (open: number, from: string, to: string, step: 1 | -1): number => {
+    let depth = 0;
+    for (let index = open; index >= 0 && index < chars.length; index += step) {
+      if (chars[index] === from) depth += 1;
+      else if (chars[index] === to) {
+        depth -= 1;
+        if (depth === 0) return index;
+      }
+    }
+    return -1;
+  };
+  for (let index = 0; index < chars.length; index += 1) {
+    if (chars[index] !== "{") continue;
+    const before = chars.slice(0, index).join("").replace(/\s+$/, "");
+    let block = /(?:^|[^\w$.])(?:else|try|finally|do)$/.test(before) || before === "";
+    if (!block && before.endsWith(")")) {
+      const open = matching(before.length - 1, ")", "(", -1);
+      block = open !== -1 && /(?:^|[^\w$.])(?:if|for|while|switch|catch)\s*$/.test(chars.slice(0, open).join(""));
+    }
+    if (block) continue;
+    const close = matching(index, "{", "}", 1);
+    if (close === -1) break;
+    for (let inner = index + 1; inner < close; inner += 1) if (chars[inner] !== "\n") chars[inner] = " ";
+    index = close;
+  }
+  return chars.join("");
+};
+
+/** The names code sets: `x = …`, `(a, b) = …`, `.set { x }`, `def x` (not in closures). */
 const setNames = (code: string): Set<string> => {
-  const masked = maskSource(withoutComments(code));
+  const plain = maskSource(withoutComments(code));
+  const masked = withoutClosures(plain);
   const names = new Set<string>();
   for (const match of masked.matchAll(/(?<![\w.$=!<>])([A-Za-z_]\w*)\s*=(?!=)/g)) names.add(match[1]);
   for (const match of masked.matchAll(/\(\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)+)\s*\)\s*=(?!=)/g)) for (const name of match[1].split(",")) names.add(name.trim());
-  for (const match of masked.matchAll(/\.\s*(?:set|tap)\s*\{\s*([A-Za-z_]\w*)\s*\}/g)) names.add(match[1]);
+  for (const match of plain.matchAll(/\.\s*(?:set|tap)\s*\{\s*([A-Za-z_]\w*)\s*\}/g)) names.add(match[1]);
   for (const match of masked.matchAll(/\bdef\s+([A-Za-z_]\w*)/g)) names.add(match[1]);
   return names;
 };
@@ -108,9 +140,11 @@ const stepsCalled = (code: string): Set<string> =>
 
 /**
  * The caller's code with its one call of `name` (a statement of its own) replaced by the code of
- * `callee` (the subworkflow's text as written); null when that can't be done safely.
+ * `callee` (the subworkflow's text as written); null when that can't be done safely. A step both
+ * call is called by a fresh alias in the callee's code (`SEQTK_SIZE_2`), set in `aliases` (alias →
+ * the name the callee calls it), for the caller's file to include.
  */
-export const inlinedCall = (caller: string, callee: string, name: string): string | null => {
+export const inlinedCall = (caller: string, callee: string, name: string, aliases?: Map<string, string>): string | null => {
   const sections = workflowSections(blockBody(callee));
   if (withoutComments(`${sections.publish}${sections.onComplete}${sections.onError}`).trim() !== "") return null;
   const takes = withoutComments(sections.take)
@@ -130,25 +164,38 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
   const calls = [...masked.matchAll(new RegExp(`(?<![\\w.$])${name}\\s*\\(`, "g"))];
   if (calls.length !== 1) return null;
   const at = calls[0].index ?? 0;
-  const lineStart = caller.lastIndexOf("\n", at - 1) + 1;
+  let lineStart = caller.lastIndexOf("\n", at - 1) + 1;
   // A statement of its own, or what it emits set: `(a, b) = NAME(…)`, `x = NAME(…)` (one emit).
   const head = masked.slice(lineStart, at).match(/^([ \t]*)(?:\(\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*\)\s*=|([A-Za-z_]\w*)\s*=)?\s*$/);
   if (!head) return null;
-  const indent = head[1];
+  let indent = head[1];
   let assigned = head[2] ? head[2].split(",").map((part) => part.trim()) : head[3] ? [head[3]] : [];
+  // `x =` on the line before (`x =\n    NAME (…)`, as nf-core/ampliseq writes it).
+  const above = assigned.length === 0 ? /(^|\n)([ \t]*)([A-Za-z_]\w*)[ \t]*=(?!=)[ \t]*\n[ \t]*$/.exec(masked.slice(0, at)) : null;
+  if (above) {
+    lineStart = (above.index ?? 0) + above[1].length;
+    indent = above[2];
+    assigned = [above[3]];
+  }
   const call = callAt(caller, masked, at);
   if (!call || call.args.length !== takes.length) return null;
   // Its one emit set by a chained `.set { x }` (on this line or the next) is `x = NAME(…)`; another chain stays as written.
   let end = call.close + 1;
   const chained = /^\s*\.\s*set\s*\{\s*([A-Za-z_]\w*)\s*\}/.exec(masked.slice(end));
+  // `x = NAME(…).reads`: x is that one emit.
+  const pick = /^[ \t]*\.[ \t]*(?!set\b|out\b)([A-Za-z_]\w*)(?![\w$])(?![ \t]*[({])/.exec(masked.slice(end));
+  let picked: string | null = null;
   if (chained && assigned.length === 0 && emits.length === 1) {
     assigned = [chained[1]];
     end += chained[0].length;
+  } else if (pick && assigned.length === 1 && emits.some((emit) => emit.name === pick[1])) {
+    picked = pick[1];
+    end += pick[0].length;
   } else if (/^\s*\./.test(masked.slice(end))) return null;
   const lineEnd = caller.indexOf("\n", end) === -1 ? caller.length : caller.indexOf("\n", end);
   if (masked.slice(end, lineEnd).trim() !== "") return null;
   // Elsewhere only its outputs, by name.
-  if (assigned.length > 0 && assigned.length !== emits.length) return null;
+  if (assigned.length > 0 && !picked && assigned.length !== emits.length) return null;
   const emitted = new Set(emits.map((emit) => emit.name));
   const outputs = new RegExp(`(?<![\\w.$])${name}\\s*\\.\\s*out\\s*\\.\\s*([A-Za-z_]\\w*)(?![\\w$])`, "g");
   const used = new Set<string>();
@@ -160,9 +207,9 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
   if (mentions !== 1 + [...masked.matchAll(outputs)].length) return null;
 
   const main = sections.main;
-  // A step it calls that the caller calls too would be called twice.
+  // A step it calls that the caller calls too would be called twice: in its code, by an alias.
   const callerSteps = stepsCalled(caller.slice(0, lineStart) + caller.slice(lineEnd));
-  if ([...stepsCalled(main)].some((step) => callerSteps.has(step))) return null;
+  const shared = [...stepsCalled(main)].filter((step) => callerSteps.has(step));
 
   // Its own names apart from the caller's.
   // Names, not properties (`params.index`, `A.out.stats`).
@@ -170,6 +217,13 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
   const callerNames = new Set(namesOf(caller));
   const suffix = lowerSnake(name);
   const taken = new Set([...callerNames, ...namesOf(sections.main)]);
+  const stepAliases = new Map<string, string>();
+  for (const step of shared) {
+    let alias = `${step}_2`;
+    for (let n = 3; taken.has(alias); n += 1) alias = `${step}_${n}`;
+    taken.add(alias);
+    stepAliases.set(step, alias);
+  }
   const fresh = (base: string) => {
     let candidate = `${base}_${suffix}`;
     for (let n = 2; taken.has(candidate); n += 1) candidate = `${base}_${suffix}_${n}`;
@@ -185,7 +239,7 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
     if (closures.has(local)) return true;
     return new RegExp(`(?<![\\w.$?])${escaped(local)}\\s*:(?!:)`).test(maskSource(code));
   };
-  const renames = new Map<string, string>();
+  const renames = new Map<string, string>(stepAliases);
   for (const local of locals) if (callerNames.has(local) && !takes.includes(local)) renames.set(local, fresh(local));
   const prelude: string[] = [];
   takes.forEach((take, index) => {
@@ -222,7 +276,8 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
   }
   // What the call's statement set: the emits, in their order.
   const set = assigned.flatMap((variable, index) => {
-    const expression = renamedNames(emits[index].expression, renames).replace(/\n/g, `\n${indent}`);
+    const emit = picked ? emits.find((candidate) => candidate.name === picked) : emits[index];
+    const expression = renamedNames((emit as { expression: string }).expression, renames).replace(/\n/g, `\n${indent}`);
     return expression === variable ? [] : [`${indent}${variable} = ${expression}`];
   });
   const block = [...prelude.map((line) => `${indent}${line}`), body, ...emitted_, ...set].join("\n");
@@ -236,5 +291,6 @@ export const inlinedCall = (caller: string, callee: string, name: string): strin
     last = (match.index ?? 0) + match[0].length;
   }
   result = out + result.slice(last);
+  for (const [step, alias] of stepAliases) aliases?.set(alias, step);
   return result;
 };

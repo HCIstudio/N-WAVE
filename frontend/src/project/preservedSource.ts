@@ -356,7 +356,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
    * as written with the group's code in place of its call (inlineWorkflow.ts), is patched against
    * the canvas as imported without that group.
    */
-  const ungrouped = new Map<string, { original: string; was: TopLevelItem; group: string }>();
+  const ungrouped = new Map<string, { original: string; was: TopLevelItem; group: string; aliases: Map<string, string> }>();
   const groupsNow = new Set(nodes.flatMap((node) => [node.data.group, ...((node.data.groupParents as string[] | undefined) ?? [])]).filter((group): group is string => typeof group === "string"));
   for (const group of workflowsBefore.keys()) {
     if (group === "" || workflowsNow.has(group) || groupsNow.has(group) || [...renamedFrom.values()].includes(group)) continue;
@@ -372,11 +372,14 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const groupOriginal = originalItem(origin);
     if (!origin || !callerOriginal || !groupOriginal) continue;
     // By the name the caller calls it as written.
-    const original = [origin.call, group, origin.name].filter((name): name is string => Boolean(name)).reduce<string | null>((found, name) => found ?? inlinedCall(callerOriginal.text, groupOriginal.text, name), null);
+    const aliases = new Map<string, string>();
+    const original = [origin.call, group, origin.name]
+      .filter((name): name is string => Boolean(name))
+      .reduce<string | null>((found, name) => found ?? inlinedCall(callerOriginal.text, groupOriginal.text, name, aliases), null);
     if (original === null) continue;
     const without = splitGenerated(generate(withoutGroup(imported.canvas.nodes, group), imported.canvas.edges));
     const was = topLevelItems(takesInOrder(without.code, before.code, itemsBefore).code).find((item) => item.kind === "workflow" && item.name === caller);
-    if (was) ungrouped.set(caller, { original, was, group });
+    if (was) ungrouped.set(caller, { original, was, group, aliases });
   }
 
   /**
@@ -629,7 +632,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (copy && callerAt && callerAt.file in files) files[callerAt.file] = redirectedInclude(files[callerAt.file], callerAt.file, copy.call, copy.file);
   }
   // A group's code in its caller: what it calls, included as the group's file included it.
-  for (const [caller, { group }] of ungrouped) {
+  for (const [caller, { group, aliases }] of ungrouped) {
     const at = placed.get(caller);
     const origin = originOf(group);
     const groupItem = originalItem(origin);
@@ -637,10 +640,18 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const called = calledNames(blockBody(groupItem.text));
     const known = namesIn(files[at.file]);
     const groupFile = ownFiles[origin.file];
-    const lines = includesOf(groupFile, origin.file, at.file).filter((line) => {
+    const groupIncludes = includesOf(groupFile, origin.file, at.file);
+    const lines = groupIncludes.filter((line) => {
       const [include] = readIncludeItem(line);
       return include !== undefined && called.has(include.alias) && !known.has(include.alias);
     });
+    // A step the caller calls too, called by an alias in the group's code: included by that alias.
+    for (const [alias, step] of aliases) {
+      if (known.has(alias)) continue;
+      const include = groupIncludes.flatMap((line) => readIncludeItem(line)).find((candidate) => candidate.alias === step);
+      if (include) lines.push(`include { ${include.name} as ${alias} } from '${include.path}'`);
+      else if (topLevelItems(groupFile).some((item) => item.kind === "process" && item.name === step)) lines.push(includeLine(at.file, step, alias, { file: origin.file }));
+    }
     for (const item of topLevelItems(groupFile)) {
       if ((item.kind === "process" || item.kind === "function" || item.kind === "workflow") && item.name && item.name !== origin.name && called.has(item.name) && !known.has(item.name)) {
         lines.push(includeLine(at.file, item.name, item.name, { file: origin.file }));

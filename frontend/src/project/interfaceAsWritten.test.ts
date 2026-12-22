@@ -227,6 +227,51 @@ workflow PREP {
     expect(main).toMatch(/SUMMARY\(ch_reads, mode\)/);
     expect(main).not.toContain("include { PREP }");
   });
+
+  it("includes a step the caller calls too by the alias the subworkflow's code calls it in the caller", () => {
+    const shared: Record<string, string> = {
+      ...FILES,
+      "main.nf": `include { PREP } from './subworkflows/local/prep'
+include { COUNT } from './modules/local/count'
+
+params.input = 'reads/*.fastq'
+
+workflow {
+    ch_reads = channel.fromPath(params.input)
+    COUNT(ch_reads)
+    ch_trimmed =
+        PREP (
+            ch_reads
+        ).trimmed
+    ch_trimmed.view()
+}
+`,
+      "subworkflows/local/prep/main.nf": `include { TRIM  } from '../../../modules/local/trim'
+include { COUNT } from '../../../modules/local/count'
+
+workflow PREP {
+    take:
+    reads
+
+    main:
+    TRIM(reads, 'strict')
+    COUNT(TRIM.out.reads)
+
+    emit:
+    trimmed = TRIM.out.reads
+}
+`,
+    };
+    const { nodes, edges, source } = importFiles(shared);
+    const project = preserveSource(source, withoutGroup(nodes, "PREP"), edges, generate);
+    expect(project?.rewritten).toEqual([]);
+    const main = project?.script ?? "";
+    expect(main).toContain("include { COUNT as COUNT_2 } from './modules/local/count'");
+    expect(main).toMatch(/^ {4}COUNT\(ch_reads\)$/m);
+    expect(main).toMatch(/^ {4}COUNT_2\(TRIM\.out\.reads\)$/m);
+    expect(main).toMatch(/^ {4}ch_trimmed = TRIM\.out\.reads$/m);
+    expect(main).not.toMatch(/ch_trimmed =\s*\n\s*TRIM/);
+  });
 });
 
 describe("a pipeline that picks a subworkflow in an if block and calls shared ones from two arms", () => {
