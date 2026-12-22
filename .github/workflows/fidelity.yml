@@ -51,6 +51,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Pipelines pin Nextflow versions back to 25.04, whose Groovy doesn't
+      # run on the newest Java: use the runner's Java 21 for all of them.
+      - name: Java for Nextflow
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          "$JAVA_HOME_21_X64/bin/java" -version
+
       - name: Fidelity checks
         run: >-
           pnpm exec vite-node scripts/fidelity/run.ts --
