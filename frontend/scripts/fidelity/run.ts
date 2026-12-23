@@ -233,12 +233,15 @@ const exportProject = async (name: string, imported: Imported, support: Record<s
   const settings = imported.settings;
   const generate = (nodes: Node<NodeData>[], edges: Edge[]) => generateNextflowScript(nodes, edges, name, "results", "{workflow_name}");
   const kept = preserve ? preservedExport(imported.source, imported.nodes, imported.edges, generate) : null;
-  const script = kept?.script ?? withProjectConfig(generate(imported.nodes, imported.edges), settings.project?.config);
+  // As "Export project" does (pages/workflow/workflowExport.ts).
+  const ownConfig = preserve && !kept ? imported.source.files["nextflow.config"] : undefined;
+  const script = kept?.script ?? (ownConfig !== undefined ? generate(imported.nodes, imported.edges) : withProjectConfig(generate(imported.nodes, imported.edges), settings.project?.config));
   const { moduleFiles, subworkflowFiles } = await nfCoreFiles([script, ...Object.values(kept?.preserved.files ?? {})].join("\n"), support);
   return buildProjectFiles({
     workflowName: name,
     script,
     ...(kept ? { preserved: kept.preserved } : {}),
+    ...(ownConfig !== undefined ? { ownConfig } : {}),
     inputFiles: getWorkflowInputFiles(imported.nodes),
     moduleFiles,
     subworkflowFiles,
@@ -530,7 +533,8 @@ const EDITS: Edit[] = [
     id: "setting",
     apply: (nodes, edges, script) => {
       // A value the code shows (one N-WAVE leaves out of its code changes nothing to keep).
-      const shown = (value: unknown) => typeof value === "string" && value.trim().length > 2 && script.includes(value.trim());
+      // Not a list or map (`[ [:], fasta ]`): text in its place would give a step what it can't take.
+      const shown = (value: unknown) => typeof value === "string" && value.trim().length > 2 && !/^[[{]/.test(value.trim()) && script.includes(value.trim());
       const step = nodes.find((node) => typeof node.data.group === "string" && Object.values((node.data.customNodeValues as Record<string, unknown> | undefined) ?? {}).some(shown));
       if (!step) return null;
       const values = { ...(step.data.customNodeValues as Record<string, unknown>) };
@@ -712,6 +716,7 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     result.originalLint = lint(source, version);
     // Nextflow's graph of the original, compared with the canvas (#408).
     result.originalPreview = preview(source, version, join(outDir, pipeline.id, "preview-original"), dagFile);
+    if (runStub) result.originalStub = stub(source, version, join(outDir, pipeline.id, "stub-original"));
   }
   // Edits: what the export changes besides them.
   if (preserve) {
@@ -773,8 +778,7 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     }
     if (runStub) {
       result.stub = stub(exportDir, version, join(outDir, pipeline.id, "stub-export"));
-      result.originalStub = stub(source, version, join(outDir, pipeline.id, "stub-original"));
-      if (result.stub.tasks && result.originalStub.tasks) {
+      if (result.stub.tasks && result.originalStub?.tasks) {
         result.sameTasks = JSON.stringify(Object.entries(result.stub.tasks).sort()) === JSON.stringify(Object.entries(result.originalStub.tasks).sort());
       }
     }
@@ -789,8 +793,9 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
 const nextflowOfEdit = (dir: string, version: string, out: string, original: PipelineResult) => {
   const linted = original.originalLint?.ok ? lint(dir, version) : undefined;
   const previewed = original.originalPreview?.ok ? preview(dir, version, out) : undefined;
-  // With --stub, an export that previews also runs as a stub (#410).
-  const stubbed = runStub && previewed?.ok ? stub(dir, version, `${out}-stub`) : undefined;
+  // With --stub, an export that previews also runs as a stub (#410), where the original's does. One
+  // whose original's preview doesn't end (it waits on what a preview never gives) runs as a stub too.
+  const stubbed = runStub && original.originalStub?.ok && (previewed?.ok ?? true) ? stub(dir, version, `${out}-stub`) : undefined;
   return {
     ...(linted ? { lint: linted.ok } : {}),
     ...(previewed ? { preview: previewed.ok } : {}),
