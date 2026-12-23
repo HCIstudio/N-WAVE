@@ -732,7 +732,8 @@ const patchStatements = (
   const vote = (token: string, to: string) => {
     // A step's name stands for a step's name, a channel's for a channel's.
     const step = (name: string) => /^[A-Z][A-Z0-9_]*$/.test(name);
-    if (token === to || token.includes(".") || to.includes(".") || step(token) !== step(to)) return;
+    // (`out` is a step's outputs, `A.out.x`: no name of the code's, whatever the original reads in its place.)
+    if (token === to || token.includes(".") || to.includes(".") || step(token) !== step(to) || token === "out" || to === "out") return;
     const counts = votes.get(token) ?? new Map<string, number>();
     counts.set(to, (counts.get(to) ?? 0) + 1);
     votes.set(token, counts);
