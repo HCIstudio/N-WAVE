@@ -73,6 +73,7 @@ import {
   topLevelItems,
   usedNames,
   workflowSections,
+  withoutComments,
   type Statement,
   type TopLevelItem,
 } from "./nextflowSource";
@@ -158,8 +159,11 @@ const CHANNEL_OPERATOR_CALL =
   /^\s*[A-Za-z_][\w.]*\s*\.\s*(?:map|filter|flatMap|collect|combine|join|mix|first|last|groupTuple|toList|toSortedList|branch|multiMap|flatten|unique|distinct|ifEmpty|concat|cross|transpose|splitCsv|splitText|splitFasta|splitFastq|collectFile|buffer|count|take|reduce|merge|dump)\s*[({]/;
 
 /** A value written out (`[ [id: 'none'], [] ]`, `'compress'`, `true`), not code that makes a channel. */
-const isWrittenValue = (argument: string): boolean => {
+const isWrittenValue = (argument: string, scriptValues: Set<string> = new Set()): boolean => {
   const text = argument.trim();
+  // A name the script code sets, outside workflows (`ch_spades_hmm = file(params.spades_hmm)`, as
+  // nf-core/viralrecon sets one): written as it is, as the script code is kept.
+  if (scriptValues.has(text)) return true;
   if (/^(true|false|null|-?\d+(\.\d+)?)$/.test(text) || /^'(?:[^'\\]|\\.)*'$/.test(text) || /^"[^"$]*"$/.test(text)) return true;
   // A list of lists, maps and plain values only.
   const masked = maskSource(text);
@@ -169,7 +173,7 @@ const isWrittenValue = (argument: string): boolean => {
   return (
     /^\[[\s\S]*\]$/.test(text) &&
     !/[{}]/.test(masked) &&
-    [...masked.replace(/[A-Za-z_]\w*\s*:/g, "").matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)].every((match) => WRITTEN_VALUE_GLOBALS.has(match[0]))
+    [...masked.replace(/[A-Za-z_]\w*\s*:/g, "").matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)].every((match) => WRITTEN_VALUE_GLOBALS.has(match[0]) || scriptValues.has(match[0]))
   );
 };
 const WRITTEN_VALUE_GLOBALS = new Set(["params", "file", "files", "projectDir", "launchDir", "moduleDir", "baseDir", "workflow", "true", "false", "null"]);
@@ -913,6 +917,13 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
   /** Functions included from the project's files, by name. */
   const keptFunctions = new Set(items.filter((item) => item.kind === "function").map((item) => item.name));
   const keptImports = new Set(items.filter((item) => item.kind === "other" && /^import\s/.test(item.text)).map((item) => item.text));
+  /** Names the script code sets, outside workflows (values a step can be given as written). */
+  const scriptValues = new Set(
+    items
+      .filter((item) => item.kind === "other")
+      .flatMap((item) => [...maskSource(withoutComments(item.text)).matchAll(/(?:^|[\s;{])(?:def\s+)?([A-Za-z_]\w*)\s*=(?!=)/g)].map((match) => match[1]))
+      .filter((name) => name !== "params"),
+  );
   /** Includes kept as they are (plugins, files not imported), by name and path. */
   const keptIncludes = new Set<string>();
   /** What the script includes from plugins itself. */
@@ -1471,7 +1482,7 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       const wholeTuples = new Set([...channels].filter((index) => !isTupleGlue(args[index])));
       // A value as written (a list placeholder, a quoted name) where the process takes files.
       const givenValues = new Map(
-        args.flatMap((argument, index) => (!channels.has(index) && isWrittenValue(argument) ? [[index, argument.trim()] as [number, string]] : [])),
+        args.flatMap((argument, index) => (!channels.has(index) && isWrittenValue(argument, scriptValues) ? [[index, argument.trim()] as [number, string]] : [])),
       );
       const made = stepForProcess(name, local, channels, wholeTuples, givenValues);
       node = addNode(key, made.type, made.data, name);
