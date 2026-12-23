@@ -42,6 +42,7 @@ describe("summarizeFailure", () => {
   });
 
   it("reads newer Nextflow versions' error line", () => {
+    expect(summarizeFailure("Downloading plugin nf-amazon@3.12.2[ERROR] ERROR ~ No such file: a.fa\n -- Check script 'main.nf'")).toBe("No such file: a.fa");
     expect(summarizeFailure("[ERROR] Parameter `x` is not declared\n[FAILED] completed=0")).toBe("Parameter `x` is not declared");
   });
 

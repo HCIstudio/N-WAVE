@@ -1,4 +1,5 @@
-const ERROR_LINE = /^(?:\[ERROR\]\s*)?ERROR ~\s*|^\[ERROR\]\s*/;
+/** Nextflow's error line; a download's message may stand in front of it on the same line. */
+const ERROR_LINE = /^.*?\[ERROR\]\s*(?:ERROR ~\s*)?|^ERROR ~\s*/;
 
 /**
  * One line that says why a Nextflow run failed, for the run history.
