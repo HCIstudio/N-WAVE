@@ -212,7 +212,10 @@ export const buildNfCoreGroupChannels = (
     );
 
     // A value input connected to a channel (an imported `MACS3_CALLPEAK(ch_bam, ch_gsize)`): the channel.
-    const onlyValue = items.length === 1 && items[0].kind === "val" ? upstreamFor(items[0].name) : null;
+    // So too a whole tuple of values (`tuple val(meta), val(name), val(accession)`) given as one channel.
+    const firstValue = items.find((item) => item.kind !== "meta");
+    const wholeTuple = paths.length === 0 && firstValue !== undefined && ((data.nfcoreWholeArguments ?? []) as string[]).includes(firstValue.name);
+    const onlyValue = (items.length === 1 && items[0].kind === "val") || wholeTuple ? upstreamFor((firstValue ?? items[0]).name) : null;
     if (onlyValue) {
       channels.push({ name: onlyValue });
       continue;
@@ -223,7 +226,7 @@ export const buildNfCoreGroupChannels = (
       // A whole tuple the pipeline passes as one expression (`FASTQDL(ch_sra_reads.fastqdl)`): as it is.
       const vals = items.filter((item) => item.kind !== "meta");
       const whole = ((data.nfcoreWholeArguments ?? []) as string[]).includes(vals[0]?.name ?? "");
-      channels.push({ name: vals.length === 1 && whole ? literalFor(vals[0].name) : emptyGroupLiteral(items, literalFor) });
+      channels.push({ name: whole ? literalFor(vals[0].name) : emptyGroupLiteral(items, literalFor) });
       continue;
     }
 
