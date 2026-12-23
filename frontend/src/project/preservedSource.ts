@@ -27,7 +27,7 @@ import {
   workflowSections,
 } from "../workflows/import/nextflowSource";
 import { directoryOf, normalizePath, relativePath } from "../workflows/import/projectPaths";
-import { callAt, inlinedCall } from "./inlineWorkflow";
+import { callAt, inlinedCall, renamedNames } from "./inlineWorkflow";
 import { patchWorkflow } from "./patchWorkflow";
 import { statementsOf } from "./projectConfig";
 
@@ -194,9 +194,44 @@ const namesIn = (text: string): Set<string> => {
 const lowerSnake = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "step";
 
 /**
+ * A workflow's text with the takes that only have another name now called as before. N-WAVE names a
+ * take after the step that feeds it (`ch_faidx_fai`), so a workflow fed by another step gets new
+ * names, though nothing in it changed. A new take is an old one where the code reads both in the
+ * same places: the same lines, but for these names.
+ */
+const takesAsNamed = (was: TopLevelItem, is: TopLevelItem): string => {
+  const [before, now] = [interfaceOf(was).takes, interfaceOf(is).takes];
+  const gone = new Set(before.filter((take) => !now.includes(take)));
+  const added = new Set(now.filter((take) => !before.includes(take)));
+  if (gone.size === 0 || added.size === 0) return is.text;
+  /** Where each name is read: the lines, the names in question left out, and which of them it is there. */
+  const readsOf = (item: TopLevelItem, names: Set<string>): Map<string, string> => {
+    const body = blockBody(item.text);
+    const { take } = workflowSections(body);
+    const reads = new Map<string, string[]>([...names].map((name) => [name, []]));
+    for (const line of withoutComments(body.replace(take, "")).split("\n")) {
+      const found: string[] = [];
+      const text = line.trim().replace(/(?<![\w.])[A-Za-z_]\w*/g, (name) => (names.has(name) ? `<${found.push(name)}>` : name));
+      for (const [index, name] of found.entries()) reads.get(name)?.push(`${index}:${text}`);
+    }
+    return new Map([...reads].map(([name, lines]) => [name, lines.sort().join("\n")]));
+  };
+  const earlier = [...readsOf(was, gone)];
+  const later = [...readsOf(is, added)];
+  const taken = namesRead(is.text);
+  const renames = new Map<string, string>();
+  for (const [name, reads] of later) {
+    const same = earlier.filter(([, other]) => other === reads);
+    // One old take for one new one, whose name nothing else in the workflow has now.
+    if (reads !== "" && same.length === 1 && later.filter(([, other]) => other === reads).length === 1 && !taken.has(same[0][0])) renames.set(name, same[0][0]);
+  }
+  return renamedNames(is.text, renames);
+};
+
+/**
  * The generated code with each workflow's takes and emits as they were before the edit, where the
- * edit only reordered or dropped some: N-WAVE writes takes in the order the steps first use them and
- * only what is still connected, while the code as written keeps its own. A dropped take is passed
+ * edit only renamed, reordered or dropped some: N-WAVE names takes after the steps that feed them,
+ * writes them in the order the steps first use them and only what is still connected, while the code as written keeps its own. A dropped take is passed
  * what it was passed before (or nothing, `channel.empty()`, when that is gone too); a dropped emit
  * emits nothing.
  */
@@ -214,8 +249,11 @@ const takesInOrder = (code: string, beforeCode: string, itemsBefore: TopLevelIte
   };
   for (const was of itemsBefore) {
     if (was.kind !== "workflow" || !was.name) continue;
-    const is = topLevelItems(result).find((item) => item.kind === "workflow" && item.name === was.name);
-    if (!is) continue;
+    const written = topLevelItems(result).find((item) => item.kind === "workflow" && item.name === was.name);
+    if (!written) continue;
+    const named = takesAsNamed(was, written);
+    if (named !== written.text) result = result.replace(written.text, () => named);
+    const is = { ...written, text: named };
     const before = interfaceOf(was);
     const now = interfaceOf(is);
     if (before.takes.join(",") === now.takes.join(",") && now.emits.every((emit) => before.emits.includes(emit)) && now.emits.length === before.emits.length) continue;
@@ -234,7 +272,7 @@ const takesInOrder = (code: string, beforeCode: string, itemsBefore: TopLevelIte
       const lines = dropped.map((emit) => `    ${emit} = channel.empty()`).join("\n");
       text = /\n[ \t]*emit:[ \t]*\n/.test(maskSource(text)) ? text.replace(/\n\}\s*$/, `\n${lines}\n}`) : text.replace(/\n\}\s*$/, `\n\n    emit:\n${lines}\n}`);
     }
-    result = result.replace(is.text, text);
+    result = result.replace(is.text, () => text);
     if (before.takes.join(",") === now.takes.join(",")) continue;
     // Its calls: each passes what it passed before.
     const earlier = calls(beforeCode, was.name, before.takes.length);

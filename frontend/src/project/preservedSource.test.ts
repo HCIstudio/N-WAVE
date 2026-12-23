@@ -175,6 +175,25 @@ describe("preserveSource", () => {
     expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
   });
 
+  it("keeps a subworkflow as written when the steps that feed it are others, whose names its takes get", () => {
+    // N-WAVE names takes after the steps that feed them, and orders them by it: another step, other takes.
+    const step = (name: string) => `process ${name} {\n    output:\n    path "x", emit: ids\n    path "y", emit: extra\n    script:\n    "touch x y"\n}\n\n`;
+    const fed = (name: string, takes: string[]) => {
+      const [ids, extra] = [`ch_${name.toLowerCase()}_ids`, `ch_${name.toLowerCase()}_extra`];
+      return (step(name) + GENERATED)
+        .replace("    take:\n    ch_input\n", `    take:\n${takes.map((take) => `    ch_${name.toLowerCase()}_${take}`).join("\n")}\n`)
+        .replace("    RUNINFO(ch_input)\n", `    RUNINFO(${ids})\n    ch_seen = ${extra}.view()\n`)
+        .replace("    FETCH(params.input)\n", `    ${name}()\n    FETCH(${takes.map((take) => `${name}.out.${take}`).join(", ")})\n`);
+    };
+    const written = FETCH.replace("    ids     // channel: ids\n", "    ids     // channel: ids\n    extra\n").replace("    RUNINFO ( ids )\n", "    RUNINFO ( ids )\n    seen = extra.view()\n");
+    const main = `include { LIST } from './modules/local/list'\n${MAIN.replace("    FETCH ( params.input )\n", "    LIST ()\n    FETCH ( LIST.out.ids, LIST.out.extra )\n")}`;
+    const source = imported(fed("LIST", ["ids", "extra"]), { "main.nf": main, "subworkflows/local/fetch/main.nf": written, "modules/local/list.nf": step("LIST") });
+    const project = preserve(source, fed("SEARCH", ["extra", "ids"]));
+    expect(project?.rewritten).toEqual([]);
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(written);
+    expect(project?.script).toMatch(/FETCH \( SEARCH\.out\.ids, SEARCH\.out\.extra \)/);
+  });
+
   it("keeps a renamed group's subworkflow as written, included by the new name from where it was", () => {
     const renamed = GENERATED.replace("workflow FETCH {", "workflow FETCH_ALL {").replace(/FETCH\(params\.input\)/, "FETCH_ALL(params.input)").replace("FETCH.out.tsv", "FETCH_ALL.out.tsv");
     const project = preserve(imported(), renamed);

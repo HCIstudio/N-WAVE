@@ -30,6 +30,7 @@ import { buildProjectFiles, isExecutable, type ProjectFileContent, resolveNfCore
 import { generateNextflowScript } from "../../src/generators/core/generateNextflowScript";
 import { checkWorkflow } from "../../src/pages/workflow/workflowCheck";
 import { catalogComponentsOf } from "../../src/project/projectComponents";
+import { withRunValues } from "../../src/project/runValues";
 import { laterNextflowVersion, withProjectConfig } from "../../src/project/projectConfig";
 import { registerDynamicNodeDefinitions } from "../../src/registry/nodeDefinitions";
 import catalog from "../../src/registry/nfcore/catalog.json";
@@ -488,7 +489,7 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 interface Edit {
   id: string;
   /** The edited canvas, or null when the pipeline has nothing to edit this way. */
-  apply: (nodes: Node<NodeData>[], edges: Edge[], script: string) => { nodes: Node<NodeData>[]; edges: Edge[] } | null;
+  apply: (nodes: Node<NodeData>[], edges: Edge[], script: string, config: string) => { nodes: Node<NodeData>[]; edges: Edge[] } | null;
 }
 
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -546,6 +547,44 @@ const EDITS: Edit[] = [
       const value = String(values[key]).trim();
       values[key] = type === "boolean" ? String(value !== "true") : type === "integer" && /^-?\d+$/.test(value) ? String(Number(value) + 1) : "'fidelity'";
       return { nodes: nodes.map((node) => (node.id === step.id ? { ...node, data: { ...node.data, customNodeValues: values } } : node)), edges };
+    },
+  },
+  // A parameter's default changed: set in a Parameters node, as the project panel's "use in runs" does.
+  {
+    id: "parameter",
+    apply: (nodes, edges, _script, config) => {
+      // One no step computes with: a report's title, else a new one.
+      const name = config.match(/^\s+(\w*title\w*)\s*=/m)?.[1] ?? "fidelity_title";
+      const create = (): Node<NodeData> => ({ id: "fidelity_parameters", type: "parameters", position: { x: 0, y: -300 }, data: { label: "Parameters", icon: "Settings2", parameters: [], outputs: [] } as unknown as NodeData });
+      return { nodes: withRunValues(nodes, [{ name, type: "text", value: "fidelity" }], create).nodes, edges };
+    },
+  },
+  // A step replaced with another tool: a custom node with the same inputs and outputs in its place, connected as it was.
+  {
+    id: "replace",
+    apply: (nodes, edges) => {
+      const source = (node: Node<NodeData>) => (node.data.customNodeDefinition as { source?: string } | undefined)?.source;
+      // One process, not an nf-core subworkflow's node.
+      const single = (node: Node<NodeData>) => node.data.nfcoreSubworkflowTakes === undefined && (source(node)?.match(/^process\s+\w+/gm)?.length ?? 0) === 1;
+      const step = nodes.find((node) => node.type === "process" && typeof node.data.group === "string" && single(node) && edges.some((edge) => edge.source === node.id));
+      const definition = step?.data.customNodeDefinition as { id: string; processName: string; source: string } | undefined;
+      if (!step || !definition) return null;
+      const processName = "FIDELITY_TOOL";
+      const other = {
+        ...definition,
+        id: "fidelity-tool",
+        label: processName,
+        processType: "fidelity_tool",
+        processName,
+        source: definition.source.replace(/^process\s+\w+/m, `process ${processName}`),
+      };
+      const { scriptComments: _comments, scriptAssigned: _assigned, ...data } = step.data as Record<string, unknown>;
+      const id = "fidelity_tool";
+      const replacement = { ...step, id, data: { ...data, label: processName, processType: other.processType, customNodeId: other.id, customNodeDefinition: other } as unknown as NodeData };
+      return {
+        nodes: nodes.map((node) => (node.id === step.id ? replacement : node)),
+        edges: edges.map((edge) => ({ ...edge, source: edge.source === step.id ? id : edge.source, target: edge.target === step.id ? id : edge.target })),
+      };
     },
   },
   // A step removed whose outputs nothing else reads but the versions: its call (and its versions) go.
@@ -730,7 +769,7 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     const generate = (nodes: Node<NodeData>[], edges: Edge[]) => generateNextflowScript(nodes, edges, pipeline.id, "results", "{workflow_name}");
     for (const edit of EDITS) {
       const script = generate(first.imported.nodes, first.imported.edges);
-      const edited = edit.apply(copyOf(first.imported.nodes), copyOf(first.imported.edges), script);
+      const edited = edit.apply(copyOf(first.imported.nodes), copyOf(first.imported.edges), script, first.imported.source.files["nextflow.config"] ?? "");
       if (!edited) continue;
       const project = preserveSource(first.imported.source, edited.nodes, edited.edges, generate);
       const files = await exportProject(pipeline.id, { ...first.imported, nodes: edited.nodes, edges: edited.edges }, first.support);
@@ -914,6 +953,15 @@ export const improvements = (id: string, now: BaselineEntry, before: BaselineEnt
   return better;
 };
 
+/** Edits that change no code: moved steps, and steps grouped and ungrouped again. */
+const CHANGES_NOTHING = new Set(["moved", "regroup"]);
+
+/** Edits missing from their export: none of the project's files changed. They fail the check too. */
+export const lostEdits = (result: Pick<PipelineResult, "id" | "edits">): string[] =>
+  Object.entries(result.edits ?? {})
+    .filter(([id, edit]) => !CHANGES_NOTHING.has(id) && edit.changedFiles === 0)
+    .map(([id]) => `${result.id}: the edit "${id}" changes nothing in the export`);
+
 /**
  * Edits whose export Nextflow refuses where it takes the original's: N-WAVE's to fix, so they fail
  * the check whatever the baseline says (it only counts them, and would accept one that always failed).
@@ -1019,7 +1067,7 @@ const main = async () => {
       const outcome = line.endsWith("lint no longer holds") ? result.lint : line.endsWith("preview no longer holds") ? result.preview : line.endsWith("sameTasks no longer holds") ? result.stub : undefined;
       return outcome?.error ? `${line} (${outcome.error})` : line;
     };
-    return { worse: [...regressions(result.id, now, comparable).map(said), ...brokenEdits(result)], better: improvements(result.id, now, comparable) };
+    return { worse: [...regressions(result.id, now, comparable).map(said), ...brokenEdits(result), ...lostEdits(result)], better: improvements(result.id, now, comparable) };
   });
   const better = compared.flatMap((entry) => entry.better);
   if (better.length > 0) {
