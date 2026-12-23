@@ -429,4 +429,16 @@ ${rest}
     expect(patched).not.toContain("STAR");
     expect(patched).toContain("    versions = SORT.out.versions.mix( // all of them\n        ch_versions\n    )\n");
   });
+
+  it("keeps a step's outputs as `.out` where the original reads one of them inline", () => {
+    // As nf-core/ampliseq writes it: `x = STEP(…).reads`, the generator `STEP(…)` and `x = STEP.out.reads`.
+    const original = ["workflow W {", "    take:", "    ch_file", "", "    main:", "    ch_trimmed = TRIM ( ch_file ).reads", "    ch_logs = TRIM.out.log.groupTuple()", "    SUMMARY ( 'std', ch_logs )", "    COUNT ( ch_trimmed )", "}"].join("\n");
+    const was = ["workflow W {", "    take:", "    ch_file", "", "    main:", "    TRIM(ch_file)", "    ch_logs = TRIM.out.log.groupTuple()", "    ch_trimmed = TRIM.out.reads", "    SUMMARY('std', ch_logs)", "    COUNT(ch_trimmed)", "}"].join("\n");
+    // Reconnected: SUMMARY reads TRIM's log as it is.
+    const is = was.replace("SUMMARY('std', ch_logs)", "SUMMARY('std', TRIM.out.log)");
+    const patched = patchWorkflow(original, was, is, new Map()) ?? "";
+    expect(patched).toContain("SUMMARY ( 'std', TRIM.out.log )");
+    expect(patched).toContain("ch_trimmed = TRIM ( ch_file ).reads");
+    expect(patched).not.toMatch(/TRIM\.ch_/);
+  });
 });
