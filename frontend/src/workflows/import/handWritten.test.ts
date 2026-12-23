@@ -188,3 +188,38 @@ describe("a step given one file as a value, as nf-core/viralrecon gives one", ()
     expect(written).toMatch(/GUNZIP\(\[ \[:\], file\(params\.fasta\) \]\)/);
   });
 });
+
+describe("a step given a value the script code sets, as nf-core/viralrecon gives one", () => {
+  const script = [
+    "if (params.hmm) { ch_hmm = file(params.hmm) } else { ch_hmm = [] }",
+    "",
+    "process ASSEMBLE {",
+    "    input:",
+    "    tuple val(meta), path(reads)",
+    "    path hmm",
+    "    output:",
+    "    tuple val(meta), path('contigs.fa'), emit: contigs",
+    "    script:",
+    "    \"assemble $reads > contigs.fa\"",
+    "}",
+    "",
+    "workflow {",
+    "    ch_reads = channel.fromPath(params.reads).map { [[id: it.baseName], it] }",
+    "    if (!params.skip_assembly) {",
+    "        ASSEMBLE ( ch_reads, ch_hmm )",
+    "        ASSEMBLE.out.contigs.view()",
+    "    }",
+    "}",
+    "",
+  ].join("\n");
+
+  it("reads the call in its if block, the value written as it is, with no finding", () => {
+    const imported = importNextflowScript(script);
+    expect(imported.warnings.filter((warning) => /couldn't all be read/.test(warning))).toEqual([]);
+    const assemble = imported.nodes.find((node) => node.data.label === "ASSEMBLE");
+    expect(assemble?.data.branch).toBeDefined();
+    const written = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(written).toMatch(/ASSEMBLE\(\w+, ch_hmm\)/);
+    expect(written).toContain("if (params.hmm) { ch_hmm = file(params.hmm) } else { ch_hmm = [] }");
+  });
+});
