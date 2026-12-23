@@ -72,7 +72,7 @@
     "preview": false,
     "editsAsWritten": 1,
     "editsRunning": 1,
-    "editsStub": 0,
+    "editsStub": 1,
     "sameConfig": true,
     "sameTasks": true,
     "sameFiles": true
@@ -114,7 +114,7 @@
     "sameConfig": true,
     "sameTasks": true,
     "dagProcesses": 11,
-    "dagConnections": 13
+    "dagConnections": 14
   },
   "ampliseq-3.0.0": {
     "importNotes": 0,
@@ -241,7 +241,7 @@
     "editsAsWritten": 0,
     "editsRunning": 1,
     "editsStub": 0,
-    "sameConfig": false
+    "sameConfig": true
   },
   "mag-5.5.0": {
     "importNotes": 0,
@@ -291,8 +291,8 @@
     "secondExportIdentical": true,
     "lint": false,
     "preview": true,
-    "editsAsWritten": 8,
-    "editsRunning": 8,
+    "editsAsWritten": 9,
+    "editsRunning": 9,
     "editsStub": 0,
     "sameConfig": true,
     "dagProcesses": 15,
@@ -406,7 +406,7 @@
     "preview": false,
     "editsAsWritten": 10,
     "editsRunning": 11,
-    "editsStub": 0,
+    "editsStub": 11,
     "sameConfig": true,
     "sameTasks": true
   },

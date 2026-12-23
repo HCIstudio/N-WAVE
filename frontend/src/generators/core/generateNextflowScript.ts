@@ -30,6 +30,7 @@ import {
   branchesOf,
   edgeWhenAfter,
   edgeWhenChain,
+  innermostFirst,
   isBranchNode,
 } from "../../branches/branches";
 import { summarizeChannelCode } from "../../registry/channelOperatorSummary";
@@ -447,7 +448,7 @@ export const generateNextflowScriptWithNames = (
     const own = chainOf.get(edge.source) ?? [];
     // Held in an arm: out of the source's own branches first (those the arm isn't in), then out of the arm's.
     const held = edgeWhenChain(edge, nodes);
-    const from = [...own.filter((membership) => !held.some((outer) => outer.id === membership.id)), ...held];
+    const from = innermostFirst([...own.filter((membership) => !held.some((outer) => outer.id === membership.id)), ...held], nodes);
     const into = new Set((chainOf.get(edge.target) ?? []).map((membership) => membership.id));
     const left = from.filter((membership) => !into.has(membership.id));
     if (left.length === 0) continue;
@@ -665,6 +666,7 @@ export const generateNextflowScriptWithNames = (
       buildMixedChannelExpression,
       sanitizeVarName,
       channelNameFor: (base: string) => uniqueName(lowerSnake(base) || "ch", takenChannels),
+      uniqueChannelName: (name: string) => uniqueName(name, takenChannels),
       shapeOf: (edge: Edge) => itemShape(edge, nodes),
     });
 

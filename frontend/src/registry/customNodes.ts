@@ -382,6 +382,7 @@ const generateCustomNode =
       resolveChannelNameForEdge,
       channelNameMap,
       sanitizeVarName: context.sanitizeVarName,
+      uniqueChannelName: context.uniqueChannelName,
     });
 
     if (!argumentChannels) return null;
@@ -439,6 +440,7 @@ const buildArgumentChannels = ({
   resolveChannelNameForEdge,
   channelNameMap,
   sanitizeVarName,
+  uniqueChannelName = (name: string) => name,
 }: {
   customNode: StoredCustomNode;
   node: Node<NodeData>;
@@ -450,6 +452,7 @@ const buildArgumentChannels = ({
   ) => string | null;
   channelNameMap: Map<string, string>;
   sanitizeVarName: (name: string) => string;
+  uniqueChannelName?: (name: string) => string;
 }): Array<{ name: string; definition?: string }> | null => {
   const valueInputs = node.data.customNodeValues ?? {};
   const settingsByName = new Map(
@@ -540,8 +543,8 @@ const buildArgumentChannels = ({
     );
     if (upstreams.some((upstream) => !upstream)) return null;
 
-    const channelName = sanitizeVarName(
-      `ch_${processName.toLowerCase()}_${argument.name}`
+    const channelName = uniqueChannelName(
+      sanitizeVarName(`ch_${processName.toLowerCase()}_${argument.name}`)
     );
     channels.push({
       name: channelName,

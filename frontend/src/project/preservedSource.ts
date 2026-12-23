@@ -514,6 +514,23 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     placed.set(name, inPlace ? origin : { file: `subworkflows/local/${lowerSnake(name)}/main.nf`, name });
   }
 
+  // A new workflow whose steps are defined in the file that calls it (a script in one file): written
+  // there. In a file of its own it would include them from the file that includes it, which Nextflow refuses.
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const name of rewritten) {
+      const at = placed.get(name);
+      const callerFile = placed.get((callers.get(name) ?? [])[0] ?? "\0")?.file;
+      if (!at || !callerFile || at.file === callerFile || at.file in ownFiles || !(callerFile in ownFiles)) continue;
+      const called = calledNames(blockBody((workflowsNow.get(name) as TopLevelItem).text));
+      const definedThere = topLevelItems(ownFiles[callerFile]).some((item) => item.kind === "process" && item.name !== undefined && called.has(item.name));
+      const placedThere = [...called].some((callee) => callee !== name && placed.get(callee)?.file === callerFile);
+      if (!definedThere && !placedThere) continue;
+      placed.set(name, { file: callerFile, name });
+      moved = true;
+    }
+  }
+
   // Processes and functions of the generated script: where they are in the project.
   const definitionsNow = new Map(itemsNow.filter((item) => (item.kind === "process" || item.kind === "function") && item.name).map((item) => [item.name, item]));
   const definitionsBefore = new Map(itemsBefore.filter((item) => (item.kind === "process" || item.kind === "function") && item.name).map((item) => [item.name, item]));
@@ -540,25 +557,32 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     }
     return null;
   };
-  // An edited process or function goes in place of the original; a new one into a file of its own
-  // (a process) or the main script (a function).
+  /** What each written file calls that it may not have yet. */
+  const needs = new Map<string, Set<string>>();
+  const need = (file: string, names: Iterable<string>) => needs.set(file, new Set([...(needs.get(file) ?? []), ...names]));
+  // An edited process or function goes in place of the original; a new process into a file of its
+  // own, a new function into each file that calls it (the main script, where none does).
   const added = new Map<string, string>();
-  const addDefinition = (name: string, item: TopLevelItem): string => {
-    if (item.kind === "process") {
-      const file = `modules/local/${lowerSnake(name)}/main.nf`;
-      files[file] = `${item.text}\n`;
-      added.set(name, file);
-      return file;
-    }
-    files[main] = withDefinition(files[main], item.text);
-    added.set(name, main);
-    return main;
+  const newFunctions = new Set<string>();
+  const addProcess = (name: string, item: TopLevelItem): string => {
+    const file = `modules/local/${lowerSnake(name)}/main.nf`;
+    files[file] = `${item.text}\n`;
+    added.set(name, file);
+    need(file, calledNames(item.text));
+    return file;
+  };
+  const addDefinition = (name: string, item: TopLevelItem) => {
+    if (item.kind === "process") addProcess(name, item);
+    else newFunctions.add(name);
   };
   for (const [name, item] of definitionsNow) {
     if (!changedDefinition(name)) continue;
     const at = definedIn.get(name);
     if (at) {
-      if (definitionsBefore.has(name)) files[at.file] = replaceItem(files[at.file], at.item, item.text);
+      if (definitionsBefore.has(name)) {
+        files[at.file] = replaceItem(files[at.file], at.item, item.text);
+        need(at.file, calledNames(item.text));
+      }
       continue;
     }
     if (copyOf(name)) continue;
@@ -596,7 +620,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (written) return written;
     // One the generated script defines (a helper of its own) that the project's code didn't need until now.
     const definition = definitionsNow.get(called);
-    if (definition) return { name: called, target: { file: addDefinition(called, definition) } };
+    if (definition?.kind === "process") return { name: called, target: { file: addProcess(called, definition) } };
     return null;
   };
   const resolveTarget = (target: { file: string } | { path: string }): { file: string } | { path: string } => {
@@ -605,9 +629,28 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const file = [base, `${base}.nf`, `${base}/main.nf`].find((candidate) => candidate in files || [...placed.values()].some((at) => at.file === candidate));
     return { file: file ?? base };
   };
+  /** Whether a file includes another, itself or through the files it includes. */
+  const includesFile = (from: string, to: string, seen = new Set<string>()): boolean => {
+    if (from === to) return true;
+    if (seen.has(from) || !(from in files)) return false;
+    seen.add(from);
+    return topLevelItems(files[from])
+      .flatMap((item) => includesOfItem(item))
+      .filter((include) => include.path.startsWith("."))
+      .some((include) => {
+        const target = resolveTarget({ file: normalizePath(`${directoryOf(from)}/${include.path}`) });
+        return "file" in target && includesFile(target.file, to, seen);
+      });
+  };
+  /** A function `file` calls that is written into it: a new one, or one it can't include (its file includes this one). */
+  const functionFor = (called: string, file: string): string | null => {
+    const own = definedIn.get(called);
+    if (own?.item.kind === "function") return includesFile(own.file, file) ? own.item.text : null;
+    const item = own ? undefined : definitionsNow.get(called);
+    return item?.kind === "function" && !includesNow.has(called) ? item.text : null;
+  };
 
   // The edited workflows, in place.
-  const needs = new Map<string, Set<string>>();
   for (const name of changed) {
     const at = placed.get(name);
     if (!at) continue;
@@ -616,14 +659,14 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (copy && origin) {
       const code = renamedWorkflow(patched.get(name) as string, copy.call);
       files[copy.file] = `${withIncludes(code, includesOf(ownFiles[origin.file], origin.file, copy.file))}\n`;
-      needs.set(copy.file, new Set([...(needs.get(copy.file) ?? []), ...calledNames(code)]));
+      need(copy.file, calledNames(code));
       continue;
     }
     const item = topLevelItems(files[at.file]).find((candidate) => candidate.kind === "workflow" && candidate.name === at.name);
     const code = patched.get(name) as string;
     if (!item) continue;
     files[at.file] = replaceItem(files[at.file], item, code);
-    needs.set(at.file, new Set([...(needs.get(at.file) ?? []), ...calledNames(code)]));
+    need(at.file, calledNames(code));
   }
   // Each copy's caller includes it from its file (the caller's own copy, where it has one).
   for (const name of changed) {
@@ -672,18 +715,32 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const original = at.file in files ? originalItem({ file: at.file, name: at.name }) : undefined;
     if (original && at.file in files) files[at.file] = replaceItem(files[at.file], topLevelItems(files[at.file]).find((item) => item.kind === "workflow" && item.name === at.name) ?? original, code);
     else files[at.file] = `${files[at.file] ? `${files[at.file].replace(/\s+$/, "")}\n\n` : ""}${code}\n`;
-    needs.set(at.file, new Set([...(needs.get(at.file) ?? []), ...calledNames(code)]));
+    need(at.file, calledNames(code));
   }
   // What they call: included where it isn't defined or included already.
+  // (A process added on the way needs what it calls too: `needs` grows while it is read.)
   for (const [file, called] of needs) {
     const known = namesIn(files[file]);
     const lines: string[] = [];
+    const toWrite: string[] = [];
     for (const name of called) {
       if (known.has(name)) continue;
+      const code = functionFor(name, file);
+      if (code !== null) {
+        known.add(name);
+        toWrite.push(code);
+        newFunctions.delete(name);
+        // What the function calls in turn (a Set read while it grows).
+        for (const other of calledNames(code)) called.add(other);
+        continue;
+      }
       const found = locate(name);
       if (!found) continue;
       const target = resolveTarget(found.target);
       if ("file" in target && target.file === file) continue;
+      // A process of a file that includes this one: a copy of it in a file of its own.
+      const own = definedIn.get(name);
+      if ("file" in target && own?.item.kind === "process" && target.file === own.file && includesFile(own.file, file)) target.file = addProcess(name, { ...own.item, text: definitionsNow.get(name)?.text ?? own.item.text });
       const line = includeLine(file, found.name, name, target);
       known.add(name);
       // A renamed group: its include, where the old name's was (when nothing calls that any more).
@@ -695,6 +752,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       else lines.push(line);
     }
     files[file] = withIncludes(files[file], lines);
+    if (toWrite.length > 0) files[file] = withFunctions(files[file], toWrite);
     // The include of a renamed group's old name, or of a group ungrouped, where nothing calls it any more.
     for (const old of [...renamedFrom.values(), ...[...ungrouped.values()].map((entry) => entry.group)]) {
       if (calledNames(files[file]).has(old)) continue;
@@ -714,6 +772,11 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   const codeBefore = new Set(itemsBefore.filter((item) => item.kind === "params" || item.kind === "other" || item.kind === "enable").map(keyOf));
   const newCode = itemsNow.filter((item) => (item.kind === "params" || item.kind === "other" || item.kind === "enable") && !codeBefore.has(keyOf(item)));
   if (newCode.length > 0) files[main] = withDefinition(files[main], newCode.map((item) => item.text).join("\n"));
+  // New functions nothing written calls, or the script's new code does: in the main script too.
+  const calledInCode = calledNames(newCode.map((item) => item.text).join("\n"));
+  const inMain = namesIn(files[main]);
+  const functions = [...definitionsNow].filter(([name, item]) => item.kind === "function" && !inMain.has(name) && !definedIn.has(name) && (newFunctions.has(name) || calledInCode.has(name)));
+  if (functions.length > 0) files[main] = withFunctions(files[main], functions.map(([, item]) => item.text));
 
   return { main, script: scriptFrom(files[main]), files: others(files), rewritten, patched: changed, why: Object.fromEntries(rewritten.map((name) => [name, why[name] ?? "rewritten"])), config };
 };
@@ -788,6 +851,9 @@ const withDefinition = (text: string, code: string): string => {
   if (!first) return `${text.replace(/\s+$/, "")}\n\n${code}\n`;
   return `${text.slice(0, first.start)}${code}\n\n${text.slice(first.start)}`;
 };
+
+/** A file's text with functions added: before its first workflow, else at its end. */
+const withFunctions = (text: string, functions: string[]): string => withDefinition(text, functions.join("\n\n"));
 
 // ---------------------------------------------------------------- config
 

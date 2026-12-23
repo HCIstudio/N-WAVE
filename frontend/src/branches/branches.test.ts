@@ -17,6 +17,7 @@ import {
   branchConditionsByNode,
   canJoinArm,
   exclusiveArms,
+  innermostFirst,
 } from "./branches";
 
 const scripts = import.meta.glob("../workflows/import/fixtures/branches/*.nf", {
@@ -175,6 +176,61 @@ describe("imported control flow", () => {
       expect(generate(again.nodes, again.edges)).toBe(exported);
     },
   );
+});
+
+describe("two ifs in a row inside another", () => {
+  const source = (name: string) => `process ${name} {\n    output:\n    path "x", emit: versions\n\n    script:\n    "touch x"\n}\n`;
+  const text = `${["ALIGN", "CALL", "STRUCTURAL"].map(source).join("\n")}
+process WIG {
+    input:
+    path versions
+
+    script:
+    "true"
+}
+
+workflow {
+    ALIGN()
+    ch_versions = channel.empty().mix(ALIGN.out.versions.first().ifEmpty(null))
+    if (params.variants) {
+        if (!params.skip_vc) {
+            CALL()
+            ch_versions = ch_versions.mix(CALL.out.versions.first().ifEmpty(null))
+        }
+        if (!params.skip_sv) {
+            STRUCTURAL()
+            ch_versions = ch_versions.mix(STRUCTURAL.out.versions.first().ifEmpty(null))
+        }
+    }
+    if (!params.skip_wig) {
+        WIG(ch_versions)
+    }
+}
+`;
+
+  it("lists a branch before the one it is nested in, whichever comes first", () => {
+    const nodes = [
+      node("outer", "branch", { conditions: ["a"] }),
+      node("first", "branch", { conditions: ["b"], branch: { id: "outer", arm: "if" } }),
+      node("second", "branch", { conditions: ["c"], branch: { id: "outer", arm: "if" } }),
+    ];
+    const chain = innermostFirst([{ id: "first", arm: "else" }, { id: "outer", arm: "if" }, { id: "second", arm: "else" }, { id: "outer", arm: "if" }], nodes);
+    expect(chain.map((entry) => entry.id)).toEqual(["first", "second", "outer"]);
+  });
+
+  it("reads no channel outside the arm that names it", () => {
+    const imported = importNextflowScript(text);
+    const lines = workflowBlock(generate(imported.nodes, imported.edges)).split("\n");
+    const indentOf = (line: string) => line.length - line.trimStart().length;
+    for (const [at, line] of lines.entries()) {
+      const name = line.match(/^\s*(ch_\w+) = /)?.[1];
+      // Where it is set first: every use is in the same block or one inside it.
+      if (!name || lines.findIndex((other) => new RegExp(`^\\s*${name} = `).test(other)) !== at) continue;
+      const end = lines.findIndex((other, index) => index > at && other.trim() !== "" && indentOf(other) < indentOf(line));
+      const after = end === -1 ? [] : lines.slice(end);
+      expect(after.filter((other) => new RegExp(`\\b${name}\\b`).test(other)), name).toEqual([]);
+    }
+  });
 });
 
 describe("a branch built on the canvas", () => {

@@ -441,4 +441,54 @@ ${rest}
     expect(patched).toContain("ch_trimmed = TRIM ( ch_file ).reads");
     expect(patched).not.toMatch(/TRIM\.ch_/);
   });
+
+  it("gives up rather than add a channel the step it was for doesn't read", () => {
+    const original = ["workflow W {", "    take:", "    ch_file", "", "    main:", "    COUNT ( ch_file.map { file -> [ [ id: 'x' ], file ] } )", "", "    emit:", "    file = ch_file", "}"].join("\n");
+    const was = ["workflow W {", "    take:", "    ch_file", "", "    main:", "    ch_count_in = ch_file.map { file -> [ [ id: 'x' ], file ] }", "    COUNT(ch_count_in)", "", "    emit:", "    file = ch_file", "}"].join("\n");
+    // Named like the one before it: the call reads the same as it did.
+    expect(patchWorkflow(original, was, was.replace("    COUNT(", "    ch_count_in = ch_file.filter { it }\n    COUNT("))).toBeNull();
+    // By a name of its own, the call as written reads it.
+    const patched = patchWorkflow(original, was, was.replace("    COUNT(ch_count_in)", "    ch_count_in_2 = ch_file.filter { it }\n    COUNT(ch_count_in_2)")) as string;
+    expect(patched).toContain("    ch_count_in_2 = ch_file.filter { it }");
+    expect(patched).toContain("    COUNT ( ch_count_in_2 )");
+  });
+
+  it("changes an argument of a call the original reads on from in the same statement", () => {
+    const original = `workflow INPUT_CHECK {
+    take:
+    samplesheet // file: /path/to/samplesheet.csv
+    input_path
+
+    main:
+    /*
+     * Check samplesheet is valid
+     */
+    SAMPLESHEET_CHECK ( samplesheet, input_path )
+        .csv
+        .splitCsv ( header:true, sep:',' )
+        .map { it -> [ it[0], it[1] ] }
+        .set { ch_sample }
+
+    emit:
+    ch_sample // [ sample, file ]
+}`;
+    const before = `workflow INPUT_CHECK {
+    take:
+    ch_input_path
+
+    main:
+    SAMPLESHEET_CHECK(ch_input, ch_input_path)
+    SAMPLESHEET_CHECK.out.csv
+        .splitCsv ( header:true, sep:',' )
+        .map { it -> [ it[0], it[1] ] }
+        .set { ch_sample_input_check }
+
+    emit:
+    ch_sample = ch_sample_input_check
+}`;
+    const change = (argument: string) => patchWorkflow(original, before, before.replace("CHECK(ch_input,", `CHECK(${argument},`));
+    expect(change("'sheet.csv'")).toBe(original.replace("( samplesheet,", "( 'sheet.csv',"));
+    // A name the code as written doesn't have can't be placed.
+    expect(change("ch_unknown")).toBeNull();
+  });
 });

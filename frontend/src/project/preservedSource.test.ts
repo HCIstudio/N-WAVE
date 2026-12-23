@@ -272,6 +272,41 @@ workflow {
     expect(project?.files["subworkflows/local/outer/main.nf"]).not.toContain("FETCH as FETCH_AGAIN");
   });
 
+  describe("never includes from a file that includes the one written (Nextflow refuses a circle)", () => {
+    it("writes a function an edited subworkflow now calls into its file", () => {
+      const helpers = "def filesOf(item) {\n    unwrap(item)\n}\n\ndef unwrap(item) {\n    item instanceof List ? item[1] : item\n}\n\n";
+      const project = preserve(imported(), helpers + GENERATED.replace("    RUNINFO(ch_input)\n", "    ch_files = ch_input.map { filesOf(it) }\n    RUNINFO(ch_files)\n"));
+      const fetch = project?.files["subworkflows/local/fetch/main.nf"] ?? "";
+      expect(fetch).toContain("def filesOf(item) {");
+      expect(fetch).toContain("def unwrap(item) {");
+      expect(fetch).not.toMatch(/from '[^']*main'/);
+      expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
+    });
+
+    it("copies a function of the main script, and a process into a module", () => {
+      const source = imported(GENERATED, {
+        "main.nf": `${MAIN}\ndef tidy(name) {\n    name.trim()\n}\n\nprocess COUNT {\n    input:\n    val id\n    script:\n    "echo $id"\n}\n`,
+      });
+      const project = preserve(source, GENERATED.replace("    RUNINFO(ch_input)\n", "    RUNINFO(ch_input)\n    COUNT(ch_input.map { tidy(it) })\n"));
+      const fetch = project?.files["subworkflows/local/fetch/main.nf"] ?? "";
+      expect(fetch).toContain("def tidy(name) {");
+      expect(fetch).toContain("include { COUNT } from '../../../modules/local/count/main'");
+      expect(project?.files["modules/local/count/main.nf"]).toContain("process COUNT {");
+    });
+
+    it("writes a new workflow of a one-file script's steps into that file", () => {
+      const process = (name: string) => `process ${name} {\n    input:\n    val id\n    output:\n    val id, emit: id\n    script:\n    "true"\n}\n`;
+      const steps = `${process("ONE")}\n${process("TWO")}\n`;
+      const script = `${steps}workflow {\n    ONE(params.input)\n    TWO(ONE.out.id)\n}\n`;
+      const source: ImportedSource = { version: 1, main: "main.nf", files: { "main.nf": script }, groups: {}, canvas: canvas(script) };
+      const project = preserve(source, `${steps}workflow PAIR {\n    take:\n    ch_input\n\n    main:\n    ONE(ch_input)\n    TWO(ONE.out.id)\n}\n\nworkflow {\n    PAIR(params.input)\n}\n`);
+      expect(Object.keys(project?.files ?? {})).toEqual([]);
+      expect(project?.script).toContain("workflow PAIR {");
+      expect(project?.script).toContain("    PAIR(params.input)");
+      expect(project?.script).not.toContain("include {");
+    });
+  });
+
   it("can't keep a project whose main script is in a folder", () => {
     const source = { ...imported(), main: "workflows/main.nf", files: { "workflows/main.nf": MAIN } };
     expect(preserve(source, GENERATED)).toBeNull();

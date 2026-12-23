@@ -446,7 +446,25 @@ export const patchWorkflow = (original: string, before: string, now: string, dro
   const patched = patchStatements(original, own, was.statements, is.statements, { takeNames, originalTakes, droppedEmits, dead, emitText, outputRenames });
   const emitsRenamed = patched === null ? null : withEmitOutputsRenamed(patched, outputRenames);
   const kept = emitsRenamed === null ? null : withoutGone(emitsRenamed, before, now);
-  return kept === null ? null : withEmits(kept, before, now, takeNames);
+  const result = kept === null ? null : withEmits(kept, before, now, takeNames);
+  return result === null || channelsUnread(result, original, now) ? null : result;
+};
+
+/**
+ * Whether the patched code names a channel that nothing in it reads, while the edited canvas's code
+ * reads it: the edit would be lost without a word (its step still reads what it read).
+ */
+const channelsUnread = (patched: string, original: string, now: string): boolean => {
+  const reads = (code: string) => {
+    const masked = maskSource(withoutComments(code), { keepInterpolations: true });
+    return new Set([...masked.matchAll(/(?<![\w.$])([A-Za-z_]\w*)(?![\w$])(?!\s*=(?!=))/g)].map((match) => match[1]));
+  };
+  const sets = [...maskSource(withoutComments(patched)).matchAll(/(?:^|\n)[ \t]*([A-Za-z_]\w*)[ \t]*=(?!=)/g)].map((match) => match[1]);
+  // (Closures' parameters too, unlike `identifiers`: an emit may have the name of one.)
+  const known = new Set(maskSource(withoutComments(original)).match(/[A-Za-z_]\w*/g) ?? []);
+  const inPatched = reads(patched);
+  const inNow = reads(now);
+  return sets.some((name) => !known.has(name) && !inPatched.has(name) && inNow.has(name));
 };
 
 const OUTPUT_REFERENCE = /(?<![\w.])([A-Z][A-Z0-9_]*)\s*\.\s*out(?:\s*\.\s*([A-Za-z_]\w*))?(?![\w$])/g;
@@ -929,6 +947,47 @@ const patchStatements = (
   };
   /** A statement as written with the outputs read from elsewhere now. */
   const withOutputsRenamed = (text: string): string => withOutputsReplaced(text, outputRenames);
+  /**
+   * A step's call with other arguments, where the original calls it inside a longer statement
+   * (`STEP ( a, b ).csv.map { … }.set { x }`): those arguments change in that call, the only one of it.
+   */
+  const argumentsChanged = (i: number, k: number): boolean => {
+    const callIn = (text: string) => {
+      const masked = maskSource(blankComments(text));
+      const match = masked.match(/^\s*([A-Z][A-Z0-9_]*)\s*\(/);
+      if (!match) return null;
+      const open = match[0].length - 1;
+      const close = closing(masked, open);
+      if (close === -1 || masked.slice(close + 1).trim() !== "") return null;
+      return { step: match[1], args: argumentsIn(masked, open, close).map(({ start, end }) => text.slice(start, end)) };
+    };
+    const from = callIn(was.statements[i].text);
+    const to = callIn(is.statements[k].text);
+    if (!from || !to || from.step !== to.step || from.args.length !== to.args.length) return false;
+    const step = names.get(from.step) ?? from.step;
+    const calls = own.statements.flatMap((statement, j) => {
+      const text = changedInPlace.get(j) ?? statement.text;
+      const masked = maskSource(blankComments(text));
+      return [...masked.matchAll(new RegExp(`(?<![\\w.$])${step}\\s*\\(`, "g"))].map((match) => ({ j, text, masked, open: (match.index ?? 0) + match[0].length - 1 }));
+    });
+    if (calls.length !== 1) return false;
+    const [call] = calls;
+    const close = closing(call.masked, call.open);
+    const written = close === -1 ? [] : argumentsIn(call.masked, call.open, close);
+    if (written.length !== from.args.length) return false;
+    // What the new arguments read has a name in the original.
+    const known = new Set([...originalTokens.flat(), ...originalTakes]);
+    let text = call.text;
+    for (let at = written.length - 1; at >= 0; at -= 1) {
+      if (normalized(from.args[at]) === normalized(to.args[at])) continue;
+      const argument = renamed(to.args[at], names);
+      const reads = [...maskSource(argument).matchAll(/(?<![\w.$])([a-z_]\w*)(?![\w$(:])/g)].map((match) => match[1]).filter((name) => !["params", "channel", "true", "false", "null"].includes(name));
+      if (reads.some((name) => !known.has(name) && !closureParameters(argument).has(name))) return false;
+      text = text.slice(0, written[at].start) + argument + text.slice(written[at].end);
+    }
+    changedInPlace.set(call.j, text);
+    return true;
+  };
   const pairedBefore = new Set<number>();
   const pairedNow = new Set<number>();
   let lastBefore = 0;
@@ -938,14 +997,14 @@ const patchStatements = (
     const at = matched.get(i);
     if (at === undefined) {
       // A channel the generator names that the original writes inline where it is used.
-      return inlinedAlias(i, k) || onlyDropped(i, k) || outputsRenamed(i, k);
+      return inlinedAlias(i, k) || onlyDropped(i, k) || outputsRenamed(i, k) || argumentsChanged(i, k);
     }
     if (changedInPlace.has(at)) return false;
     const ownText = own.statements[at].text;
     const wasText = was.statements[i].text;
     const isText = is.statements[k].text;
     const text = branchesPatched(ownText, wasText, isText, { ...context, names, inline }) ?? editedInPlace(ownText, wasText, isText, names, originalTakes, inline);
-    if (text === null) return false;
+    if (text === null) return argumentsChanged(i, k);
     changedInPlace.set(at, text);
     return true;
   };

@@ -57,6 +57,7 @@ interface BuildContext {
   incomingEdges: Edge[];
   resolveUpstream: (edge: Edge) => string | null;
   sanitizeVarName: (name: string) => string;
+  uniqueChannelName?: (name: string) => string;
   /** What the items coming over a connection look like, when known. */
   shapeOf?: (edge: Edge) => ItemShape;
 }
@@ -150,7 +151,7 @@ const emptyGroupLiteral = (
 export const buildNfCoreGroupChannels = (
   context: BuildContext,
 ): NfCoreInputChannel[] | null => {
-  const { data, incomingEdges, processName, resolveUpstream, sanitizeVarName } =
+  const { data, incomingEdges, processName, resolveUpstream, sanitizeVarName, uniqueChannelName = (name: string) => name } =
     context;
   const valueInputs = new Map(
     context.valueInputs.map((input) => [input.name, input]),
@@ -230,9 +231,9 @@ export const buildNfCoreGroupChannels = (
       continue;
     }
 
-    const channelName = sanitizeVarName(
+    const channelName = uniqueChannelName(sanitizeVarName(
       `ch_${processName.toLowerCase()}_${group.handle}`,
-    );
+    ));
 
     // One connection whose items are known: pass it on as a person would.
     const simple = connected.length === 1 && connected[0].item.mode !== "collect" ? connected[0] : null;

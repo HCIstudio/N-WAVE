@@ -272,12 +272,14 @@ interface NextflowOutcome {
   tasks?: Record<string, number>;
 }
 
-const errorLine = (output: string): string | undefined => {
+export const errorLine = (output: string): string | undefined => {
   const lines = output
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line && !/^Picked up _JAVA_OPTIONS/.test(line) && !/^-- Check '\.nextflow\.log'/.test(line));
-  const at = lines.findIndex((text) => /^(ERROR|Error|- cause:|Caused by|.*error:)/.test(text) || /Script compilation error/.test(text));
+    .filter((line) => line && !/^Picked up _JAVA_OPTIONS/.test(line) && !/^-- Check '\.nextflow\.log'/.test(line))
+    // A stack trace's frames say nothing without what was thrown above them.
+    .filter((line) => !/^(at [\w.$/<>]+\(|\.\.\. \d+ more)/.test(line));
+  const at = lines.findIndex((text) => /^(ERROR|Error|- cause:|Caused by|.*error:)/.test(text) || /Script compilation error/.test(text) || /^(Exception in thread|[\w.]+\.\w*(Error|Exception)\b)/.test(text));
   // The line and what it goes on to say (a validation error lists the parameters below it).
   const said = at === -1 ? lines.slice(-1) : lines.slice(at, at + 3);
   return said.join(" ").slice(0, 400) || undefined;
@@ -912,6 +914,20 @@ export const improvements = (id: string, now: BaselineEntry, before: BaselineEnt
   return better;
 };
 
+/**
+ * Edits whose export Nextflow refuses where it takes the original's: N-WAVE's to fix, so they fail
+ * the check whatever the baseline says (it only counts them, and would accept one that always failed).
+ */
+export const brokenEdits = (result: Pick<PipelineResult, "id" | "edits" | "originalLint" | "originalPreview" | "originalStub">): string[] =>
+  Object.entries(result.edits ?? {}).flatMap(([id, edit]) => {
+    const broken = [
+      { step: "lint", failed: edit.lint === false && result.originalLint?.ok, error: edit.lintError },
+      { step: "preview", failed: edit.preview === false && result.originalPreview?.ok, error: edit.previewError },
+      { step: "stub run", failed: edit.stub === false && result.originalStub?.ok, error: edit.stubError },
+    ].find((outcome) => outcome.failed);
+    return broken ? [`${result.id}: the ${broken.step} of the edit "${id}" fails, the original's doesn't${broken.error ? ` (${broken.error})` : ""}`] : [];
+  });
+
 /** What got worse than the baseline, in words. */
 export const regressions = (id: string, now: BaselineEntry, before: BaselineEntry | undefined): string[] => {
   if (!before) return [];
@@ -1003,7 +1019,7 @@ const main = async () => {
       const outcome = line.endsWith("lint no longer holds") ? result.lint : line.endsWith("preview no longer holds") ? result.preview : line.endsWith("sameTasks no longer holds") ? result.stub : undefined;
       return outcome?.error ? `${line} (${outcome.error})` : line;
     };
-    return { worse: regressions(result.id, now, comparable).map(said), better: improvements(result.id, now, comparable) };
+    return { worse: [...regressions(result.id, now, comparable).map(said), ...brokenEdits(result)], better: improvements(result.id, now, comparable) };
   });
   const better = compared.flatMap((entry) => entry.better);
   if (better.length > 0) {

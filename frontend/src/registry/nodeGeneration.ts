@@ -28,6 +28,8 @@ export interface NodeGenerationContext {
   sanitizeVarName: (name: string) => string;
   /** A unique lower-case channel name, e.g. "ch_star_align_reads". */
   channelNameFor?: (base: string) => string;
+  /** The same for a name as it is: the channel written to fit a step's input, apart from the script's own. */
+  uniqueChannelName?: (name: string) => string;
   /** What the items coming over a connection look like, when known. */
   shapeOf?: (edge: Edge) => ItemShape;
 }
