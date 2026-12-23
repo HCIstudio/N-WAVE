@@ -1,5 +1,6 @@
 // The pipelines the fidelity checks import and export (issue #402): nf-core
-// releases of different sizes and styles, and three small nextflow-io examples.
+// releases of different sizes and styles, three small nextflow-io examples, and
+// pattern projects of our own (scripts/fidelity/patterns), small enough to run.
 // `small` ones run on every pull request; all of them on demand.
 
 export interface FidelityPipeline {
@@ -9,13 +10,18 @@ export interface FidelityPipeline {
   /** A tag (a release) or a branch. */
   ref: string;
   small?: boolean;
+  /** Small enough for a run with its test profile (--run): it finishes in minutes. */
+  run?: boolean;
+  /** A pattern project in scripts/fidelity/patterns, instead of a repository. */
+  local?: string;
 }
 
-const nfCore = (name: string, ref: string, small = false): FidelityPipeline => ({
+const nfCore = (name: string, ref: string, small = false, run = false): FidelityPipeline => ({
   id: `${name}-${ref}`,
   repository: `https://github.com/nf-core/${name}`,
   ref,
   ...(small ? { small } : {}),
+  ...(run ? { run } : {}),
 });
 
 const nextflowIo = (name: string, ref: string): FidelityPipeline => ({
@@ -23,13 +29,19 @@ const nextflowIo = (name: string, ref: string): FidelityPipeline => ({
   repository: `https://github.com/nextflow-io/${name}`,
   ref,
   small: true,
+  run: true,
 });
 
+/** A project of the patterns a pipeline's code has (in scripts/fidelity/patterns/<name>). */
+const pattern = (name: string): FidelityPipeline => ({ id: `patterns-${name}`, repository: "", ref: "", small: true, run: true, local: name });
+
 export const PIPELINES: FidelityPipeline[] = [
+  // Values set in if blocks one after another and in several places (#407); subworkflow interfaces (#403).
+  pattern("values"),
   nextflowIo("hello", "master"),
   nextflowIo("rnaseq-nf", "v2.4"),
   nextflowIo("blast-example", "master"),
-  nfCore("fetchngs", "1.13.0", true),
+  nfCore("fetchngs", "1.13.0", true, true),
   nfCore("fetchngs", "2.0.0"),
   nfCore("ampliseq", "3.0.0"),
   nfCore("ampliseq", "3.2.0"),
@@ -42,7 +54,7 @@ export const PIPELINES: FidelityPipeline[] = [
   nfCore("methylseq", "5.0.0"),
   nfCore("nanoseq", "3.1.0"),
   nfCore("rnaseq", "3.27.0"),
-  nfCore("rnaseq", "3.28.0"),
+  nfCore("rnaseq", "3.28.0", false, true),
   nfCore("sarek", "3.10.0"),
   nfCore("sarek", "3.12.0"),
   nfCore("scrnaseq", "4.2.0"),

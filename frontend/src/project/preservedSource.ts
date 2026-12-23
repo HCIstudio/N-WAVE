@@ -18,6 +18,7 @@ import { LAYOUT_PREFIX } from "../generators/core/layoutComment";
 import {
   blockBody,
   maskSource,
+  includesOfItem,
   readIncludeItem,
   splitWorkflowStatements,
   type TopLevelItem,
@@ -184,7 +185,7 @@ const replaceItem = (text: string, item: TopLevelItem, code: string): string => 
 const namesIn = (text: string): Set<string> => {
   const names = new Set<string>();
   for (const item of topLevelItems(text)) {
-    if (item.kind === "include") for (const include of readIncludeItem(item.text)) names.add(include.alias);
+    if (includesOfItem(item).length > 0) for (const include of includesOfItem(item)) names.add(include.alias);
     else if ((item.kind === "process" || item.kind === "workflow" || item.kind === "function") && item.name) names.add(item.name);
   }
   return names;
@@ -273,9 +274,11 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   const now = splitGenerated(generate(nodes, edges));
   const config = { imported: before.config, current: now.config };
   // The script as written without what N-WAVE writes into it (when it came from an N-WAVE export):
-  // its config block, layout line and notes are the canvas's now.
+  // its layout line and notes are the canvas's now, its config block what the canvas changed (a
+  // run adds it to the project's own config, which N-WAVE's settings for its steps would override).
   // After the code, so a `#!` line stays first.
-  const nwaveParts = [now.config ? `/* N-WAVE_NEXTFLOW_CONFIG\n${now.config.replace(/\*\//g, "*\\/")}\n*/` : "", ...now.tail].filter(Boolean);
+  const changedSettings = changedConfig(before.config, now.config);
+  const nwaveParts = [changedSettings ? `/* N-WAVE_NEXTFLOW_CONFIG\n${changedSettings.replace(/\*\//g, "*\\/")}\n*/` : "", ...now.tail].filter(Boolean);
   const scriptFrom = (text: string) => `${withoutNwaveParts(text)}\n${nwaveParts.length > 0 ? `\n${nwaveParts.join("\n\n")}\n` : ""}`;
   const ownFiles = Object.fromEntries(Object.entries(imported.files).filter(([path]) => path.endsWith(".nf")));
   const others = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).filter(([path]) => path !== main));
@@ -353,7 +356,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
    * as written with the group's code in place of its call (inlineWorkflow.ts), is patched against
    * the canvas as imported without that group.
    */
-  const ungrouped = new Map<string, { original: string; was: TopLevelItem; group: string }>();
+  const ungrouped = new Map<string, { original: string; was: TopLevelItem; group: string; aliases: Map<string, string> }>();
   const groupsNow = new Set(nodes.flatMap((node) => [node.data.group, ...((node.data.groupParents as string[] | undefined) ?? [])]).filter((group): group is string => typeof group === "string"));
   for (const group of workflowsBefore.keys()) {
     if (group === "" || workflowsNow.has(group) || groupsNow.has(group) || [...renamedFrom.values()].includes(group)) continue;
@@ -369,11 +372,14 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const groupOriginal = originalItem(origin);
     if (!origin || !callerOriginal || !groupOriginal) continue;
     // By the name the caller calls it as written.
-    const original = [origin.call, group, origin.name].filter((name): name is string => Boolean(name)).reduce<string | null>((found, name) => found ?? inlinedCall(callerOriginal.text, groupOriginal.text, name), null);
+    const aliases = new Map<string, string>();
+    const original = [origin.call, group, origin.name]
+      .filter((name): name is string => Boolean(name))
+      .reduce<string | null>((found, name) => found ?? inlinedCall(callerOriginal.text, groupOriginal.text, name, aliases), null);
     if (original === null) continue;
     const without = splitGenerated(generate(withoutGroup(imported.canvas.nodes, group), imported.canvas.edges));
     const was = topLevelItems(takesInOrder(without.code, before.code, itemsBefore).code).find((item) => item.kind === "workflow" && item.name === caller);
-    if (was) ungrouped.set(caller, { original, was, group });
+    if (was) ungrouped.set(caller, { original, was, group, aliases });
   }
 
   /**
@@ -382,6 +388,13 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
    */
   const patched = new Map<string, string>();
   const why: Record<string, string> = {};
+  // A shared workflow's copies on the canvas (`QC_2`, a second call of QC): called by the name the code calls it.
+  const copyNames = [...workflowsBefore.keys()]
+    .map((copy) => [copy, originOf(copy)?.call] as const)
+    .filter((pair): pair is readonly [string, string] => pair[1] !== undefined && pair[1] !== pair[0] && !renamedFrom.has(pair[0]));
+  /** Code with the copies' names as called (in the edited code, of the copies still on the canvas: a renamed one keeps its new name). */
+  const asCalled = (text: string, edited = false): string =>
+    copyNames.filter(([copy]) => !edited || workflowsNow.has(copy)).reduce((code, [copy, call]) => code.replace(new RegExp(`(?<![\\w.$])${copy}(?![\\w$])`, "g"), call), text);
   for (const [name, is] of workflowsNow) {
     const inlined = ungrouped.get(name);
     const was = inlined?.was ?? workflowsBefore.get(name);
@@ -397,7 +410,16 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
       why[name] = "its takes or emits changed";
       continue;
     }
-    const code = patchWorkflow(inlined?.original ?? original.text, was.text, is.text, droppedEmits);
+    // A step the code calls twice (in two arms, say) is a second node on the canvas, `ALIGN_2`: called `ALIGN` as written.
+    const writtenText = inlined?.original ?? original.text;
+    const writtenCalls = calledNames(blockBody(writtenText));
+    const writtenNames = namesIn(writtenText);
+    const asWritten = (text: string): string =>
+      [...calledNames(blockBody(text))]
+        .map((called) => [called, /^(.+)_\d+$/.exec(called)?.[1]] as const)
+        .filter((pair): pair is readonly [string, string] => pair[1] !== undefined && !writtenCalls.has(pair[0]) && !writtenNames.has(pair[0]) && writtenCalls.has(pair[1]))
+        .reduce((code, [copy, call]) => code.replace(new RegExp(`(?<![\\w.$])${copy}(?![\\w$])`, "g"), call), text);
+    const code = patchWorkflow(writtenText, asWritten(asCalled(was.text)), asWritten(asCalled(is.text, true)), droppedEmits);
     if (code !== null) patched.set(name, code);
     else why[name] = "the edit couldn't be placed in its code as written";
   }
@@ -405,19 +427,58 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   // A shared workflow edited in one of its calls: the edited copy goes into a file of its own, and
   // the include of that call points there. Not where the caller's file calls another copy by the same name.
   const copies = new Map<string, { file: string; call: string; caller: string }>();
-  for (const name of [...patched.keys()]) {
-    if (!shared(name)) continue;
-    const origin = originOf(name);
-    const caller = callers.get(name)?.[0];
-    const callerOrigin = caller === undefined ? undefined : originOf(caller);
-    const call = origin?.call;
-    const clash = [...workflowsNow.keys()].some((other) => other !== name && originKey(other) === originKey(name) && originOf(callers.get(other)?.[0] ?? "\0")?.file === callerOrigin?.file);
-    if (!origin || !call || !callerOrigin || clash || (callers.get(name)?.length ?? 0) !== 1) {
-      patched.delete(name);
-      why[name] = "it is shared, and its copy can't be included apart";
-      continue;
+  /** A file of its own for a copy: not the shared workflow's (the first copy has its name), nor another's. */
+  const copyFile = (name: string): string => {
+    const taken = new Set([...Object.keys(ownFiles), ...[...copies.values()].map((copy) => copy.file)]);
+    const base = `subworkflows/local/${lowerSnake(name)}`;
+    for (let index = 1; ; index += 1) {
+      const file = `${base}${index === 1 ? "" : `_${index}`}/main.nf`;
+      if (!taken.has(file) && ![...taken].some((other) => other.startsWith(`${base}${index === 1 ? "" : `_${index}`}/`))) return file;
     }
-    copies.set(name, { file: `subworkflows/local/${lowerSnake(name)}/main.nf`, call, caller: caller as string });
+  };
+  // Where the caller is itself a copy of a shared workflow its file calls again (a subworkflow in a
+  // shared subworkflow), the caller gets a copy too, as written, up to a caller of its own.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const name of [...patched.keys()]) {
+      if (!shared(name) || copies.has(name)) continue;
+      const origin = originOf(name);
+      const caller = callers.get(name)?.[0];
+      const callerOrigin = caller === undefined ? undefined : originOf(caller);
+      const call = origin?.call;
+      const callerCopied = caller !== undefined && copies.has(caller);
+      // Another copy the caller's file calls by the same name (an alias of its own, like `QC as QC_RAW`, is apart).
+      const clash =
+        !callerCopied &&
+        [...workflowsNow.keys()].some(
+          (other) => other !== name && originKey(other) === originKey(name) && originOf(other)?.call === call && originOf(callers.get(other)?.[0] ?? "\0")?.file === callerOrigin?.file,
+        );
+      const callerItem = originalItem(callerOrigin);
+      if (clash && caller !== undefined && shared(caller) && !patched.has(caller) && callerItem && (callers.get(name)?.length ?? 0) === 1) {
+        patched.set(caller, callerItem.text);
+        grew = true;
+        continue;
+      }
+      if (clash && caller !== undefined && patched.has(caller) && shared(caller) && !why[caller]) continue;
+      if (!origin || !call || !callerOrigin || clash || (callers.get(name)?.length ?? 0) !== 1) {
+        patched.delete(name);
+        why[name] = "it is shared, and its copy can't be included apart";
+        continue;
+      }
+      copies.set(name, { file: copyFile(name), call, caller: caller as string });
+      grew = true;
+    }
+  }
+  // A copy whose caller's copy couldn't be made, or an edit left waiting on one: not apart either.
+  for (let dropped = true; dropped; ) {
+    dropped = false;
+    for (const name of [...patched.keys()]) {
+      if (!shared(name) || (copies.has(name) && !(shared(copies.get(name)?.caller ?? "") && !copies.has(copies.get(name)?.caller ?? "")))) continue;
+      patched.delete(name);
+      copies.delete(name);
+      why[name] = "it is shared, and its copy can't be included apart";
+      dropped = true;
+    }
   }
 
   const kept = new Set([...workflowsNow.keys()].filter((name) => unchanged(name) || patched.has(name)));
@@ -555,8 +616,7 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     if (copy && origin) {
       const code = renamedWorkflow(patched.get(name) as string, copy.call);
       files[copy.file] = `${withIncludes(code, includesOf(ownFiles[origin.file], origin.file, copy.file))}\n`;
-      const callerAt = placed.get(copy.caller);
-      if (callerAt && callerAt.file in files) files[callerAt.file] = redirectedInclude(files[callerAt.file], callerAt.file, copy.call, copy.file);
+      needs.set(copy.file, new Set([...(needs.get(copy.file) ?? []), ...calledNames(code)]));
       continue;
     }
     const item = topLevelItems(files[at.file]).find((candidate) => candidate.kind === "workflow" && candidate.name === at.name);
@@ -565,8 +625,14 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     files[at.file] = replaceItem(files[at.file], item, code);
     needs.set(at.file, new Set([...(needs.get(at.file) ?? []), ...calledNames(code)]));
   }
+  // Each copy's caller includes it from its file (the caller's own copy, where it has one).
+  for (const name of changed) {
+    const copy = copies.get(name);
+    const callerAt = copy && placed.get(copy.caller);
+    if (copy && callerAt && callerAt.file in files) files[callerAt.file] = redirectedInclude(files[callerAt.file], callerAt.file, copy.call, copy.file);
+  }
   // A group's code in its caller: what it calls, included as the group's file included it.
-  for (const [caller, { group }] of ungrouped) {
+  for (const [caller, { group, aliases }] of ungrouped) {
     const at = placed.get(caller);
     const origin = originOf(group);
     const groupItem = originalItem(origin);
@@ -574,16 +640,31 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
     const called = calledNames(blockBody(groupItem.text));
     const known = namesIn(files[at.file]);
     const groupFile = ownFiles[origin.file];
-    const lines = includesOf(groupFile, origin.file, at.file).filter((line) => {
+    const groupIncludes = includesOf(groupFile, origin.file, at.file);
+    const lines = groupIncludes.filter((line) => {
       const [include] = readIncludeItem(line);
       return include !== undefined && called.has(include.alias) && !known.has(include.alias);
     });
+    // A step the caller calls too, called by an alias in the group's code: included by that alias.
+    for (const [alias, step] of aliases) {
+      if (known.has(alias)) continue;
+      const include = groupIncludes.flatMap((line) => readIncludeItem(line)).find((candidate) => candidate.alias === step);
+      if (include) lines.push(`include { ${include.name} as ${alias} } from '${include.path}'`);
+      else if (topLevelItems(groupFile).some((item) => item.kind === "process" && item.name === step)) lines.push(includeLine(at.file, step, alias, { file: origin.file }));
+    }
     for (const item of topLevelItems(groupFile)) {
       if ((item.kind === "process" || item.kind === "function" || item.kind === "workflow") && item.name && item.name !== origin.name && called.has(item.name) && !known.has(item.name)) {
         lines.push(includeLine(at.file, item.name, item.name, { file: origin.file }));
       }
+      // Includes in a block of the file (`if (params.platform == 'illumina') { include { A as B } … }`): the block, as written.
+      if (item.kind !== "include" && !item.name && includedAliases(item.text).some((alias) => called.has(alias) && !known.has(alias))) {
+        lines.push(withIncludePathsFrom(item.text, origin.file, at.file));
+      }
     }
     files[at.file] = withIncludes(files[at.file], lines);
+    // The script code of the group's file that sets what its code reads (`def variant_caller = …`), before the caller's workflows.
+    const setUp = scriptCodeFor(groupFile, blockBody(groupItem.text)).filter((code) => !files[at.file].includes(code));
+    if (setUp.length > 0) files[at.file] = withDefinition(files[at.file], setUp.join("\n"));
   }
   for (const name of rewritten) {
     const at = placed.get(name) as { file: string; name: string };
@@ -649,6 +730,48 @@ const includesOf = (text: string, from: string, to: string): string[] =>
       ),
     );
 
+const INCLUDE_IN_CODE = /(include\s*\{([^}]*)\}\s*from\s*)(['"])([^'"]*)\3/g;
+
+/** The names code includes (`include { A as B; C }` gives B and C), wherever in it. */
+const includedAliases = (code: string): string[] =>
+  [...withoutComments(code).matchAll(INCLUDE_IN_CODE)].flatMap((match) =>
+    match[2]
+      .split(";")
+      .map((part) => part.trim().split(/\s+as\s+/).at(-1)?.trim() ?? "")
+      .filter(Boolean),
+  );
+
+/** Code with the relative paths of its includes written from another file. */
+const withIncludePathsFrom = (code: string, from: string, to: string): string =>
+  code.replace(INCLUDE_IN_CODE, (whole, head: string, _names: string, quote: string, path: string) =>
+    path.startsWith(".") ? `${head}${quote}${relativePath(directoryOf(to), normalizePath(`${directoryOf(from)}/${path}`))}${quote}` : whole,
+  );
+
+/** The names code reads (its identifiers, not in strings or after a dot). */
+const namesRead = (code: string): Set<string> => new Set([...maskSource(withoutComments(code), { keepInterpolations: true }).matchAll(/(?<![\w.$])[A-Za-z_]\w*/g)].map((match) => match[0]));
+
+/**
+ * A file's script code (statements outside its processes, workflows and functions) that sets a name
+ * `code` reads, and what that code reads in turn, in the file's order.
+ */
+const scriptCodeFor = (file: string, code: string): string[] => {
+  const statements = topLevelItems(file).filter((item) => item.kind === "other" && includedAliases(item.text).length === 0);
+  const needed = namesRead(code);
+  const taken = new Set<number>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    statements.forEach((item, index) => {
+      if (taken.has(index)) return;
+      const sets = [...maskSource(withoutComments(item.text)).matchAll(/(?<![\w.$])(?:def\s+)?([A-Za-z_]\w*)\s*=(?![=~])/g)].map((match) => match[1]);
+      if (!sets.some((name) => needed.has(name))) return;
+      taken.add(index);
+      for (const name of namesRead(item.text)) needed.add(name);
+      grew = true;
+    });
+  }
+  return statements.filter((_, index) => taken.has(index)).map((item) => item.text);
+};
+
 /** A file's text with the include of `alias` pointing to `target` (the name it has there is `alias`). */
 const redirectedInclude = (text: string, file: string, alias: string, target: string): string => {
   const item = topLevelItems(text).find((candidate) => candidate.kind === "include" && readIncludeItem(candidate.text).some((include) => include.alias === alias));
@@ -668,9 +791,17 @@ const withDefinition = (text: string, code: string): string => {
 
 // ---------------------------------------------------------------- config
 
+/** A process selector's block (`withName: 'FASTQC' {`): its selector, as written. */
+const SELECTOR_BLOCK = /^\s*(with(?:Name|Label)\s*:\s*[^{]*?)\s*\{/;
+
 /** The statements of a config's block (`process { … }`, `params { … }`) or of the whole text, by their text. */
 const configStatements = (text: string): Array<{ head: string; text: string }> =>
-  statementsOf(text).map((statement) => ({ head: statement.head.split(/[\s{=]/)[0], text: statement.text }));
+  statementsOf(text).map((statement) => {
+    const selector = SELECTOR_BLOCK.exec(maskSource(statement.text));
+    // The selector's own text (its quotes are masked), its spaces made alike.
+    const head = selector ? statement.text.slice(selector.index, selector.index + selector[0].lastIndexOf("{")).trim().replace(/\s+/g, " ") : statement.head.split(/[\s{=]/)[0];
+    return { head, text: statement.text };
+  });
 
 /**
  * What the canvas changed in N-WAVE's config, as config to add after the project's own:
@@ -683,7 +814,7 @@ export const changedConfig = (imported: string, current: string): string => {
   const blockBody = (text: string) => text.slice(text.indexOf("{") + 1, text.lastIndexOf("}"));
   for (const statement of now) {
     if (before.some((other) => normalized(other.text) === normalized(statement.text))) continue;
-    const isBlock = /^[A-Za-z_][\w.]*\s*\{/.test(maskSource(statement.text));
+    const isBlock = /^[A-Za-z_][\w.]*\s*\{/.test(maskSource(statement.text)) || SELECTOR_BLOCK.test(maskSource(statement.text));
     const same = isBlock ? before.find((other) => other.head === statement.head && /\{/.test(other.text)) : undefined;
     if (!same) {
       parts.push(statement.text);

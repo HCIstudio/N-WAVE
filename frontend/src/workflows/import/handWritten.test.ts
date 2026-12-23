@@ -152,3 +152,39 @@ describe("closures an arm defines and reads later in the arm", () => {
     expect(script).toContain(`def ${read} = {`);
   });
 });
+
+describe("a step given one file as a value, as nf-core/viralrecon gives one", () => {
+  const script = [
+    "process GUNZIP {",
+    "    input:",
+    "    tuple val(meta), path(archive)",
+    "    output:",
+    "    tuple val(meta), path('genome.fa'), emit: gunzip",
+    "    script:",
+    "    \"gunzip -c $archive > genome.fa\"",
+    "}",
+    "",
+    "workflow {",
+    "    if (params.fasta.endsWith('.gz')) {",
+    "        GUNZIP (",
+    "            [ [:], file(params.fasta) ]",
+    "        )",
+    "        ch_fasta = GUNZIP.out.gunzip.map { it[1] }",
+    "    } else {",
+    "        ch_fasta = channel.value(file(params.fasta))",
+    "    }",
+    "    ch_fasta.view()",
+    "}",
+    "",
+  ].join("\n");
+
+  it("reads the call in its if block, the value written as it is, with no finding", () => {
+    const imported = importNextflowScript(script);
+    expect(imported.warnings.filter((warning) => /couldn't all be read/.test(warning))).toEqual([]);
+    expect(imported.nodes.some((node) => node.type === "branch")).toBe(true);
+    const gunzip = imported.nodes.find((node) => node.data.label === "GUNZIP");
+    expect(gunzip?.data.branch).toBeDefined();
+    const written = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(written).toMatch(/GUNZIP\(\[ \[:\], file\(params\.fasta\) \]\)/);
+  });
+});

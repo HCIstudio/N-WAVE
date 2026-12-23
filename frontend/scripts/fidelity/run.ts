@@ -11,6 +11,9 @@
 //                       (needs Java; the Nextflow launcher is downloaded when not on PATH)
 //   --stub              also run the original and the export with `-stub -profile test`
 //                       and compare their tasks (implies --nextflow)
+//   --run               also run the original and the export with `-profile test` (and docker)
+//                       and compare the files they publish, for the pipelines small enough
+//                       (`run` in pipelines.ts; implies --nextflow)
 //   --generated         export every workflow from the canvas, not the project's code as written
 //   --update-baseline   write today's numbers into baseline.json instead of comparing
 //   --cache <dir>       where pipelines are cloned (default: $TMPDIR/nwave-fidelity)
@@ -18,12 +21,12 @@
 //                       (default: <cache>/out)
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import type { Edge, Node } from "@xyflow/react";
 import type { NodeData } from "../../src/components/nodes/BaseNode";
-import { buildProjectFiles, type ProjectFileContent, resolveNfCoreComponents } from "../../src/export/exportProject";
+import { buildProjectFiles, isExecutable, type ProjectFileContent, resolveNfCoreComponents } from "../../src/export/exportProject";
 import { generateNextflowScript } from "../../src/generators/core/generateNextflowScript";
 import { checkWorkflow } from "../../src/pages/workflow/workflowCheck";
 import { catalogComponentsOf } from "../../src/project/projectComponents";
@@ -54,9 +57,10 @@ const option = (name: string): string | undefined => {
 const optionValues = new Set(["--cache", "--out", "--shard"].flatMap((name) => (option(name) ? [option(name)] : [])));
 const wanted = args.filter((arg) => !arg.startsWith("--") && !optionValues.has(arg));
 const runStub = flag("--stub");
+const runReal = flag("--run");
 /** Export as N-WAVE did before it kept a project's own code (to compare). */
 const preserve = !flag("--generated");
-const runNextflow = flag("--nextflow") || runStub;
+const runNextflow = flag("--nextflow") || runStub || runReal;
 const cacheDir = resolve(option("--cache") ?? join(tmpdir(), "nwave-fidelity"));
 const outDir = resolve(option("--out") ?? join(cacheDir, "out"));
 const shard = /^(\d+)\/(\d+)$/.exec(option("--shard") ?? "");
@@ -70,6 +74,12 @@ const selected = PIPELINES.filter((pipeline) => (wanted.length > 0 ? wanted.incl
 /** Clone a pipeline at its ref, once. */
 const checkout = (pipeline: FidelityPipeline): string => {
   const dir = join(cacheDir, "src", pipeline.id);
+  // A pattern project: copied fresh, so Nextflow's runs of it stay out of the repository.
+  if (pipeline.local) {
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(join(here, "patterns", pipeline.local), dir, { recursive: true });
+    return dir;
+  }
   if (existsSync(join(dir, ".done"))) return dir;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dirname(dir), { recursive: true });
@@ -85,6 +95,8 @@ const readTree = (root: string): Record<string, Uint8Array> => {
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
       if (name === ".done") continue;
+      // What Nextflow's runs of the original leave in its folder (its work and logs go elsewhere, but not its history).
+      if (dir === root && (name === "work" || name === ".nextflow" || name.startsWith(".nextflow.log"))) continue;
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
       else entries[relative(root, path)] = new Uint8Array(readFileSync(path));
@@ -104,7 +116,8 @@ const writeTree = (root: string, files: Record<string, ProjectFileContent>) => {
   for (const [path, content] of Object.entries(files)) {
     const target = join(root, path);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, content);
+    // As the export's zip has them: bin/ (on Nextflow's PATH) and run.sh executable.
+    writeFileSync(target, content, isExecutable(path) ? { mode: 0o755 } : {});
   }
 };
 
@@ -289,8 +302,8 @@ const nextflow = (dir: string, version: string, command: string[], timeout = 20 
 };
 
 const lint = (dir: string, version: string): NextflowOutcome => {
-  // `nextflow lint` arrived in 25.04.
-  const { ok, output } = nextflow(dir, laterNextflowVersion(version, "25.04.4"), ["lint", "-o", "concise", "."]);
+  // `nextflow lint` arrived in 25.04; 25.04's stops with an error of its own on some projects (ErrorCollector).
+  const { ok, output } = nextflow(dir, laterNextflowVersion(version, "25.10.4"), ["lint", "-o", "concise", "."]);
   const errors = output.match(/(\d+) files? had (\d+) errors?/);
   return ok && !errors ? { ok: true } : { ok: false, error: errorLine(output) };
 };
@@ -301,12 +314,63 @@ const testProfile = (dir: string): string[] => {
   return configs.some((file) => /\btest\s*\{|includeConfig\s+['"][^'"]*test\.config/.test(readFileSync(file, "utf8"))) ? ["-profile", "test"] : [];
 };
 
-const preview = (dir: string, version: string, out: string, dag?: string): NextflowOutcome => {
-  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-preview", ...testProfile(dir), "--outdir", out, ...(dag ? ["-with-dag", dag] : [])]);
-  return ok ? { ok: true } : { ok: false, error: errorLine(output) };
+/**
+ * `--outdir <out>` where the project has that parameter: a project that declares its parameters
+ * (a typed `params { }` block) stops on one it doesn't declare.
+ */
+const outdirOption = (dir: string, out: string): string[] => {
+  const declares = ["main.nf", "nextflow.config"].map((file) => join(dir, file)).some((file) => existsSync(file) && /\boutdir\b/.test(readFileSync(file, "utf8")));
+  return declares ? ["--outdir", out] : [];
 };
 
-/** Tasks a stub run ran, by process name (its simple name, without the workflow path). */
+/** How long a preview may take: one that hasn't ended by then waits on something that never comes. */
+const PREVIEW_TIMEOUT = 8 * 60_000;
+/** A stub run's tasks touch files only: one that runs longer waits on something it never gets. */
+const STUB_TIMEOUT = 30 * 60_000;
+
+/**
+ * Why a preview didn't end, from its log: the operators Nextflow names as still waiting (a preview
+ * runs no task, so an operator that waits on a task's output waits for ever).
+ */
+const previewHang = (log: string, timeout = PREVIEW_TIMEOUT): string => {
+  const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+  const active = text.match(/The following nodes are still active:\n((?:\s+\[[^\n]*\n)+)/)?.[1];
+  const nodes = active ? [...active.matchAll(/\[(\w+)\]\s*([^\n]*)/g)].map((match) => `${match[1]} ${match[2].trim()}`) : [];
+  // Tasks submitted that never completed (a stub run): what ran when it was stopped.
+  const submitted = [...text.matchAll(/Submitted process > (\S+(?: \([^)]*\))?)/g)].map((match) => match[1]);
+  const completed = new Set([...text.matchAll(/Task completed > TaskHandler\[[^\]]*?name: ([^;]+);/g)].map((match) => match[1].trim()));
+  const running = submitted.filter((task) => !completed.has(task));
+  const waiting = [...running.map((task) => `task ${task}`), ...nodes];
+  return `doesn't end within ${timeout / 60_000} minutes${waiting.length > 0 ? `, still waiting: ${waiting.slice(0, 6).join(", ")}${waiting.length > 6 ? ", …" : ""}` : ""}`;
+};
+
+const preview = (dir: string, version: string, out: string, dag?: string): NextflowOutcome => {
+  const log = join(out, "nextflow.log");
+  const started = Date.now();
+  const { ok, output } = nextflow(dir, version, ["-log", log, "run", "main.nf", "-preview", ...testProfile(dir), ...outdirOption(dir, out), "-work-dir", join(out, "work"), ...(dag ? ["-with-dag", dag] : [])], PREVIEW_TIMEOUT);
+  if (ok) return { ok: true };
+  return { ok: false, error: Date.now() - started >= PREVIEW_TIMEOUT ? previewHang(log) : errorLine(output) };
+};
+
+/**
+ * The config Nextflow resolves for a project with its test profile (`nextflow config`), its folder
+ * and the time of day made alike; null when Nextflow can't read it.
+ */
+const resolvedConfig = (dir: string, version: string): string | null => {
+  const result = spawnSync(launcher(), ["config", ...stubProfiles(dir), "."], { cwd: dir, env: nextflowEnv(version), encoding: "utf8", timeout: 5 * 60_000, maxBuffer: 64 * 1024 * 1024 });
+  if (result.status !== 0) return null;
+  return result.stdout.split(dir).join("<project>").replace(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}/g, "<time>");
+};
+
+/** The first line where two configs differ, as `original → export`. */
+const firstDifference = (original: string, other: string): string => {
+  const a = original.split("\n");
+  const b = other.split("\n");
+  const at = a.findIndex((line, index) => line !== b[index]);
+  const index = at === -1 ? a.length : at;
+  return `${(a[index] ?? "").trim() || "(end)"} → ${(b[index] ?? "").trim() || "(end)"}`;
+};
+
 /** Docker runs here (a stub still runs its tool for its version, in the tool's container). */
 let dockerRuns: boolean | undefined;
 const hasDocker = (): boolean => {
@@ -325,8 +389,9 @@ const stubProfiles = (dir: string): string[] => {
 
 const stub = (dir: string, version: string, out: string): NextflowOutcome => {
   const trace = join(out, "trace.txt");
-  const { ok, output } = nextflow(dir, version, ["run", "main.nf", "-stub", ...stubProfiles(dir), "--outdir", out, "-with-trace", trace], 60 * 60_000);
-  if (!ok) return { ok: false, error: errorLine(output) };
+  const started = Date.now();
+  const { ok, output } = nextflow(dir, version, ["-log", join(out, "nextflow.log"), "run", "main.nf", "-stub", ...stubProfiles(dir), ...outdirOption(dir, out), "-work-dir", join(out, "work"), "-with-trace", trace], STUB_TIMEOUT);
+  if (!ok) return { ok: false, error: Date.now() - started >= STUB_TIMEOUT ? previewHang(join(out, "nextflow.log"), STUB_TIMEOUT) : errorLine(output) };
   const tasks: Record<string, number> = {};
   const rows = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").slice(1).filter(Boolean) : [];
   const header = existsSync(trace) ? readFileSync(trace, "utf8").split("\n")[0].split("\t") : [];
@@ -336,6 +401,31 @@ const stub = (dir: string, version: string, out: string): NextflowOutcome => {
     tasks[name] = (tasks[name] ?? 0) + 1;
   }
   return { ok: true, tasks };
+};
+
+/** Files a run publishes, by path from its output folder: not Nextflow's reports, whose names carry the time. */
+const publishedFiles = (root: string): string[] => {
+  if (!existsSync(root)) return [];
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else files.push(relative(root, path));
+    }
+  };
+  walk(root);
+  return files.filter((path) => !path.startsWith("pipeline_info/")).sort();
+};
+
+/** A run with the test profile (`-profile test,docker`): the files it publishes. */
+const realRun = (dir: string, version: string, out: string): NextflowOutcome & { files?: string[] } => {
+  const results = join(out, "results");
+  rmSync(out, { recursive: true, force: true });
+  const { ok, output } = nextflow(dir, version, ["-log", join(out, "nextflow.log"), "run", "main.nf", ...stubProfiles(dir), ...outdirOption(dir, results), "-work-dir", join(out, "work")], 90 * 60_000);
+  if (!ok) return { ok: false, error: errorLine(output) };
+  // A project without --outdir publishes where its code says, in its folder.
+  return { ok: true, files: publishedFiles(outdirOption(dir, results).length > 0 ? results : join(dir, "results")) };
 };
 
 // ---------------------------------------------------------------- results
@@ -362,6 +452,17 @@ export interface PipelineResult {
   originalLint?: NextflowOutcome;
   stub?: NextflowOutcome;
   originalStub?: NextflowOutcome;
+  /** `nextflow config` of the export with the test profile is the original's (#406). */
+  sameConfig?: boolean;
+  configDifference?: string;
+  /** Config a run of the unedited project adds to the project's own (N-WAVE's settings for its steps): none (#406). */
+  runConfig?: string;
+  /** Runs with the test profile (--run), and whether the export published the same files as the original. */
+  run?: NextflowOutcome;
+  originalRun?: NextflowOutcome;
+  sameFiles?: boolean;
+  /** Files only one of them published (at most 20). */
+  filesDiffer?: string[];
   /** Stub runs: every process ran as many tasks as in the original. */
   sameTasks?: boolean;
   /** Nextflow's graph of the original (its preview) against the canvas: what the canvas has of it. */
@@ -417,9 +518,11 @@ const EDITS: Edit[] = [
   {
     id: "cpus",
     apply: (nodes, edges) => {
-      const step = innermostStep(nodes);
+      // As an nf-core module's settings panel does: resources overridden, with their CPUs.
+      const module = (node: Node<NodeData>) => typeof node.data.nwaveNfCoreModuleId === "string" && node.data.nfcoreSubworkflowTakes === undefined && node.data.nwaveNfCoreSupportsResources !== false;
+      const step = innermostStep(nodes.filter(module));
       if (!step) return null;
-      return { nodes: nodes.map((node) => (node.id === step.id ? { ...node, data: { ...node.data, cpus: 3 } } : node)), edges };
+      return { nodes: nodes.map((node) => (node.id === step.id ? { ...node, data: { ...node.data, overrideResources: true, cpus: 3 } } : node)), edges };
     },
   },
   // A step's setting (a value it is given): its call changes.
@@ -558,6 +661,9 @@ interface EditResult {
   preview?: boolean;
   lintError?: string;
   previewError?: string;
+  /** A stub run of the edited export (--stub). */
+  stub?: boolean;
+  stubError?: string;
 }
 
 const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult> => {
@@ -600,8 +706,19 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
   // The second export's files that differ, to compare.
   if (differs.length > 0) writeTree(join(outDir, pipeline.id, "second-export"), Object.fromEntries(differs.filter((path) => path in again).map((path) => [path, again[path]])));
   const version = laterNextflowVersion(first.imported.settings.nextflow.version, first.imported.settings.project?.nextflowVersion);
+  // The original first: an edit's export is linted, previewed and run where the original is.
+  const dagFile = join(outDir, pipeline.id, "dag-original.dot");
+  if (runNextflow) {
+    result.originalLint = lint(source, version);
+    // Nextflow's graph of the original, compared with the canvas (#408).
+    result.originalPreview = preview(source, version, join(outDir, pipeline.id, "preview-original"), dagFile);
+  }
   // Edits: what the export changes besides them.
   if (preserve) {
+    // What a run of the project as imported passes to Nextflow besides the project's own config (runWorkflow: -c).
+    const unedited = preserveSource(first.imported.source, first.imported.nodes, first.imported.edges, (nodes, edges) => generateNextflowScript(nodes, edges, pipeline.id, "results", "{workflow_name}"));
+    const runConfig = /\/\*\s*N-WAVE_NEXTFLOW_CONFIG\s*([\s\S]*?)\*\//.exec(unedited?.script ?? "")?.[1].trim();
+    if (runConfig) result.runConfig = runConfig.slice(0, 500);
     result.edits = {};
     const generate = (nodes: Node<NodeData>[], edges: Edge[]) => generateNextflowScript(nodes, edges, pipeline.id, "results", "{workflow_name}");
     for (const edit of EDITS) {
@@ -626,21 +743,34 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
         patchedNames: project?.patched.slice(0, 20),
         why: Object.fromEntries(Object.entries(project?.why ?? {}).filter(([, reason]) => !reason.startsWith("a workflow it calls")).slice(0, 10)),
         changed: changed.slice(0, 20),
-        ...(runNextflow ? nextflowOfEdit(dir, version, join(outDir, pipeline.id, `preview-edit-${edit.id}`)) : {}),
+        ...(runNextflow ? nextflowOfEdit(dir, version, join(outDir, pipeline.id, `preview-edit-${edit.id}`), result) : {}),
       };
     }
   }
   if (runNextflow) {
     result.nextflowVersion = version;
     result.lint = lint(exportDir, version);
-    result.originalLint = lint(source, version);
     result.preview = preview(exportDir, version, join(outDir, pipeline.id, "preview-export"));
-    // Nextflow's graph of the original, compared with the canvas (#408).
-    const dagFile = join(outDir, pipeline.id, "dag-original.dot");
-    result.originalPreview = preview(source, version, join(outDir, pipeline.id, "preview-original"), dagFile);
+    // The config a run and the export use: the project's own, as Nextflow resolves it (#406).
+    const configs = [resolvedConfig(source, version), resolvedConfig(exportDir, version)];
+    if (configs[0] !== null) {
+      result.sameConfig = configs[0] === configs[1];
+      if (!result.sameConfig) result.configDifference = configs[1] === null ? "Nextflow can't read the export's config" : firstDifference(configs[0], configs[1]);
+    }
     const dag = result.originalPreview.ok && existsSync(dagFile) ? readDag(readFileSync(dagFile, "utf8"), boxesOf(first.imported.nodes)) : null;
     // A preview that runs no process (its test parameters pick none) has nothing to compare.
     if (dag && dag.processes.length > 0) result.dag = compareDag(dag, readCanvas(first.imported.nodes, first.imported.edges));
+    if (runReal && pipeline.run) {
+      const exportRun = realRun(exportDir, version, join(outDir, pipeline.id, "run-export"));
+      const originalRun = realRun(source, version, join(outDir, pipeline.id, "run-original"));
+      result.run = { ok: exportRun.ok, ...(exportRun.error ? { error: exportRun.error } : {}) };
+      result.originalRun = { ok: originalRun.ok, ...(originalRun.error ? { error: originalRun.error } : {}) };
+      if (exportRun.files && originalRun.files) {
+        const only = [...exportRun.files.filter((file) => !originalRun.files?.includes(file)).map((file) => `export: ${file}`), ...originalRun.files.filter((file) => !exportRun.files?.includes(file)).map((file) => `original: ${file}`)];
+        result.sameFiles = only.length === 0;
+        if (only.length > 0) result.filesDiffer = only.slice(0, 20);
+      }
+    }
     if (runStub) {
       result.stub = stub(exportDir, version, join(outDir, pipeline.id, "stub-export"));
       result.originalStub = stub(source, version, join(outDir, pipeline.id, "stub-original"));
@@ -652,39 +782,75 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
   return result;
 };
 
-/** Lint and preview of an edit's export, with Nextflow's error where one fails. */
-const nextflowOfEdit = (dir: string, version: string, out: string) => {
-  const linted = lint(dir, version);
-  const previewed = preview(dir, version, out);
+/**
+ * Lint and preview of an edit's export, with Nextflow's error where one fails: each only where the
+ * original passes it (where it fails, here too, the edit's would say nothing and take long).
+ */
+const nextflowOfEdit = (dir: string, version: string, out: string, original: PipelineResult) => {
+  const linted = original.originalLint?.ok ? lint(dir, version) : undefined;
+  const previewed = original.originalPreview?.ok ? preview(dir, version, out) : undefined;
+  // With --stub, an export that previews also runs as a stub (#410).
+  const stubbed = runStub && previewed?.ok ? stub(dir, version, `${out}-stub`) : undefined;
   return {
-    lint: linted.ok,
-    preview: previewed.ok,
-    ...(linted.ok ? {} : { lintError: linted.error }),
-    ...(previewed.ok ? {} : { previewError: previewed.error }),
+    ...(linted ? { lint: linted.ok } : {}),
+    ...(previewed ? { preview: previewed.ok } : {}),
+    ...(linted && !linted.ok ? { lintError: linted.error } : {}),
+    ...(previewed && !previewed.ok ? { previewError: previewed.error } : {}),
+    ...(stubbed ? { stub: stubbed.ok } : {}),
+    ...(stubbed && !stubbed.ok ? { stubError: stubbed.error } : {}),
   };
 };
 
 const yes = (value: boolean | undefined) => (value === undefined ? "–" : value ? "yes" : "no");
 const outcome = (value: NextflowOutcome | undefined) => (value === undefined ? "–" : value.ok ? "ok" : "fails");
 
-/** `moved 0/0/0, view 0/1/1 ✗`: per edit, the workflows rewritten, patched and the files changed (✗: lint or preview fails). */
+/** `moved 0/0/0, view 0/1/1 ✗`: per edit, the workflows rewritten, patched and the files changed (✗: lint, preview or stub run fails). */
 const editsCell = (result: PipelineResult): string =>
   Object.entries(result.edits ?? {})
-    .map(([id, edit]) => `${id} ${edit.rewritten}/${edit.patched}/${edit.changedFiles}${edit.lint === false || edit.preview === false ? " ✗" : ""}`)
+    .map(([id, edit]) => `${id} ${edit.rewritten}/${edit.patched}/${edit.changedFiles}${edit.lint === false || edit.preview === false || edit.stub === false ? " ✗" : ""}`)
     .join(", ") || "–";
 
 const table = (results: PipelineResult[]): string => {
   const head = [
-    "| Pipeline | Notes | Check errors | Check warnings | Workflows kept | Same file | Same takes and emits | Median similarity | Second export identical | Lint (original) | Preview (original) | Nextflow's processes, connections on the canvas | Stub, same tasks | Edits: rewritten/patched/files changed |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Pipeline | Notes | Check errors | Check warnings | Workflows kept | Same file | Same takes and emits | Median similarity | Second export identical | Lint (original) | Preview (original) | Nextflow's processes, connections on the canvas | Same config | Stub, same tasks | Run, same files | Edits: rewritten/patched/files changed |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   const rows = results.map((result) =>
     result.error
-      ? `| ${result.id} | error: ${result.error.replace(/\|/g, "\\|").slice(0, 120)} | | | | | | | | | | | | |`
-      : `| ${result.id} | ${result.importNotes} | ${result.checkErrors} | ${result.checkWarnings} | ${result.kept} of ${result.workflows} | ${result.sameFile} | ${result.sameInterface} | ${result.medianSimilarity} | ${yes(result.secondExportIdentical)} | ${outcome(result.lint)} (${outcome(result.originalLint)}) | ${outcome(result.preview)} (${outcome(result.originalPreview)}) | ${result.dag ? `${result.dag.processes.join(" of ")}, ${result.dag.connections.join(" of ")}` : "–"} | ${result.stub ? `${outcome(result.stub)}, ${yes(result.sameTasks)}` : "–"} | ${editsCell(result)} |`,
+      ? `| ${result.id} | error: ${result.error.replace(/\|/g, "\\|").slice(0, 120)} | | | | | | | | | | | | | | |`
+      : `| ${result.id} | ${result.importNotes} | ${result.checkErrors} | ${result.checkWarnings} | ${result.kept} of ${result.workflows} | ${result.sameFile} | ${result.sameInterface} | ${result.medianSimilarity} | ${yes(result.secondExportIdentical)} | ${outcome(result.lint)} (${outcome(result.originalLint)}) | ${outcome(result.preview)} (${outcome(result.originalPreview)}) | ${result.dag ? `${result.dag.processes.join(" of ")}, ${result.dag.connections.join(" of ")}` : "–"} | ${result.sameConfig === undefined ? "–" : yes(result.sameConfig && !result.runConfig)} | ${result.stub ? `${outcome(result.stub)}, ${yes(result.sameTasks)}` : "–"} | ${result.run ? `${outcome(result.run)}, ${yes(result.sameFiles)}` : "–"} | ${editsCell(result)} |`,
   );
   return [...head, ...rows].join("\n");
 };
+
+/** Each Nextflow check that failed, with Nextflow's first line about it (the log shows them where the artifact can't be read). */
+const failuresOf = (results: PipelineResult[]): string[] =>
+  results.flatMap((result) => {
+    const checks: Array<[string, NextflowOutcome | undefined]> = [
+      ["lint", result.lint],
+      ["original's lint", result.originalLint],
+      ["preview", result.preview],
+      ["original's preview", result.originalPreview],
+      ["stub run", result.stub],
+      ["original's stub run", result.originalStub],
+      ["run", result.run],
+      ["original's run", result.originalRun],
+    ];
+    const lines = checks.filter(([, check]) => check && !check.ok).map(([name, check]) => `${result.id}: ${name}: ${check?.error ?? "fails"}`);
+    if (result.sameTasks === false) lines.push(`${result.id}: other tasks than the original's stub run: ${JSON.stringify(result.stub?.tasks)} (original: ${JSON.stringify(result.originalStub?.tasks)})`);
+    if (result.sameFiles === false) lines.push(`${result.id}: other files than the original published: ${result.filesDiffer?.join(", ")}`);
+    if (result.sameConfig === false) lines.push(`${result.id}: other config than the original's: ${result.configDifference}`);
+    if (result.dag && (result.dag.missingProcesses.length > 0 || result.dag.missingConnections.length > 0)) {
+      lines.push(`${result.id}: not on the canvas, of Nextflow's graph: ${[...result.dag.missingProcesses, ...result.dag.missingConnections].slice(0, 12).join(", ")}`);
+    }
+    if (result.runConfig) lines.push(`${result.id}: a run adds config: ${result.runConfig.replace(/\s+/g, " ").slice(0, 200)}`);
+    for (const [id, edit] of Object.entries(result.edits ?? {})) {
+      if (edit.lint === false) lines.push(`${result.id}: edit ${id}: lint: ${edit.lintError ?? "fails"}`);
+      if (edit.preview === false) lines.push(`${result.id}: edit ${id}: preview: ${edit.previewError ?? "fails"}`);
+      if (edit.stub === false) lines.push(`${result.id}: edit ${id}: stub run: ${edit.stubError ?? "fails"}`);
+    }
+    return lines.map((line) => line.replace(/\s+/g, " ").slice(0, 400));
+  });
 
 // ---------------------------------------------------------------- baseline
 
@@ -692,7 +858,22 @@ const table = (results: PipelineResult[]): string => {
 type BaselineEntry = Pick<
   PipelineResult,
   "importNotes" | "checkErrors" | "checkWarnings" | "kept" | "sameFile" | "sameInterface" | "medianSimilarity" | "secondExportIdentical"
-> & { lint?: boolean; preview?: boolean; sameTasks?: boolean; dagProcesses?: number; dagConnections?: number; error?: boolean };
+> & {
+  /** Edits whose export keeps every workflow as written (#410). */
+  editsAsWritten?: number;
+  /** Edits whose export lints and previews wherever the original does (#410). */
+  editsRunning?: number;
+  /** Edits whose export runs as a stub (#410). */
+  editsStub?: number;
+  lint?: boolean;
+  preview?: boolean;
+  sameConfig?: boolean;
+  sameTasks?: boolean;
+  sameFiles?: boolean;
+  dagProcesses?: number;
+  dagConnections?: number;
+  error?: boolean;
+};
 
 const baselineOf = (result: PipelineResult): BaselineEntry => ({
   importNotes: result.importNotes,
@@ -705,7 +886,12 @@ const baselineOf = (result: PipelineResult): BaselineEntry => ({
   secondExportIdentical: result.secondExportIdentical,
   ...(result.lint ? { lint: result.lint.ok } : {}),
   ...(result.preview ? { preview: result.preview.ok } : {}),
+  ...(result.edits ? { editsAsWritten: Object.values(result.edits).filter((edit) => edit.rewritten === 0).length } : {}),
+  ...(result.edits && result.lint ? { editsRunning: Object.values(result.edits).filter((edit) => edit.lint !== false && edit.preview !== false).length } : {}),
+  ...(result.edits && result.stub ? { editsStub: Object.values(result.edits).filter((edit) => edit.stub === true).length } : {}),
+  ...(result.sameConfig !== undefined ? { sameConfig: result.sameConfig && !result.runConfig } : {}),
   ...(result.sameTasks !== undefined ? { sameTasks: result.sameTasks } : {}),
+  ...(result.sameFiles !== undefined ? { sameFiles: result.sameFiles } : {}),
   ...(result.dag ? { dagProcesses: result.dag.processes[0], dagConnections: result.dag.connections[0] } : {}),
   ...(result.error ? { error: true } : {}),
 });
@@ -714,10 +900,10 @@ const baselineOf = (result: PipelineResult): BaselineEntry => ({
 export const improvements = (id: string, now: BaselineEntry, before: BaselineEntry | undefined): string[] => {
   if (!before || now.error) return [];
   const better: string[] = [];
-  for (const key of ["kept", "sameFile", "sameInterface", "dagProcesses", "dagConnections"] as const) if (now[key] !== undefined && (now[key] ?? 0) > (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
+  for (const key of ["kept", "sameFile", "sameInterface", "dagProcesses", "dagConnections", "editsAsWritten", "editsRunning", "editsStub"] as const) if (now[key] !== undefined && (now[key] ?? 0) > (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   for (const key of ["importNotes", "checkErrors", "checkWarnings"] as const) if ((now[key] ?? 0) < (before[key] ?? 0)) better.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   if (now.medianSimilarity > before.medianSimilarity + 0.005) better.push(`${id}: medianSimilarity ${before.medianSimilarity} → ${now.medianSimilarity}`);
-  for (const key of ["secondExportIdentical", "lint", "preview", "sameTasks"] as const) if (before[key] === false && now[key] === true) better.push(`${id}: ${key} holds now`);
+  for (const key of ["secondExportIdentical", "lint", "preview", "sameConfig", "sameTasks", "sameFiles"] as const) if (before[key] === false && now[key] === true) better.push(`${id}: ${key} holds now`);
   return better;
 };
 
@@ -727,12 +913,12 @@ export const regressions = (id: string, now: BaselineEntry, before: BaselineEntr
   const worse: string[] = [];
   if (now.error && !before.error) worse.push(`${id}: the check fails with an error`);
   if (now.error) return worse;
-  const fewer = ["kept", "sameFile", "sameInterface", "dagProcesses", "dagConnections"] as const;
+  const fewer = ["kept", "sameFile", "sameInterface", "dagProcesses", "dagConnections", "editsAsWritten", "editsRunning", "editsStub"] as const;
   for (const key of fewer) if (now[key] !== undefined && before[key] !== undefined && now[key] < before[key]) worse.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   const more = ["importNotes", "checkErrors", "checkWarnings"] as const;
   for (const key of more) if ((now[key] ?? 0) > (before[key] ?? 0)) worse.push(`${id}: ${key} ${before[key]} → ${now[key]}`);
   if (now.medianSimilarity < before.medianSimilarity - 0.005) worse.push(`${id}: medianSimilarity ${before.medianSimilarity} → ${now.medianSimilarity}`);
-  for (const key of ["secondExportIdentical", "lint", "preview", "sameTasks"] as const) {
+  for (const key of ["secondExportIdentical", "lint", "preview", "sameConfig", "sameTasks", "sameFiles"] as const) {
     if (before[key] === true && now[key] === false) worse.push(`${id}: ${key} no longer holds`);
   }
   return worse;
@@ -767,7 +953,8 @@ const main = async () => {
   }
   writeFileSync(join(outDir, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
   writeFileSync(join(outDir, "results.md"), `${table(results)}\n`);
-  process.stdout.write(`\n${table(results)}\n\nDetails: ${join(outDir, "results.json")}\n`);
+  const failures = failuresOf(results);
+  process.stdout.write(`\n${table(results)}\n${failures.length > 0 ? `\nWhat failed, in Nextflow's words:\n${failures.map((line) => `- ${line}`).join("\n")}\n` : ""}\nDetails: ${join(outDir, "results.json")}\n`);
 
   const baseline: Record<string, BaselineEntry> = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : {};
   if (flag("--update-baseline")) {
@@ -780,6 +967,10 @@ const main = async () => {
         ...(entry.lint === undefined && before?.lint !== undefined ? { lint: before.lint } : {}),
         ...(entry.preview === undefined && before?.preview !== undefined ? { preview: before.preview } : {}),
         ...(entry.sameTasks === undefined && before?.sameTasks !== undefined ? { sameTasks: before.sameTasks } : {}),
+        ...(entry.sameConfig === undefined && before?.sameConfig !== undefined ? { sameConfig: before.sameConfig } : {}),
+        ...(entry.sameFiles === undefined && before?.sameFiles !== undefined ? { sameFiles: before.sameFiles } : {}),
+        ...(entry.editsRunning === undefined && before?.editsRunning !== undefined ? { editsRunning: before.editsRunning } : {}),
+        ...(entry.editsStub === undefined && before?.editsStub !== undefined ? { editsStub: before.editsStub } : {}),
         ...(entry.dagProcesses === undefined && before?.dagProcesses !== undefined ? { dagProcesses: before.dagProcesses, dagConnections: before.dagConnections } : {}),
       };
     }
@@ -788,6 +979,8 @@ const main = async () => {
     process.stdout.write(`Baseline written: ${BASELINE}\n`);
     return;
   }
+  // Each pipeline's baseline entry, for a baseline made from a CI job's log (its artifacts may not be at hand).
+  process.stdout.write(`\n${results.map((result) => `BASELINE ${JSON.stringify({ id: result.id, ...baselineOf(result) })}`).join("\n")}\n`);
   const compared = results.map((result) => {
     const now = baselineOf(result);
     const before = baseline[result.id];
@@ -797,6 +990,8 @@ const main = async () => {
       ...(now.lint === undefined ? { lint: undefined } : {}),
       ...(now.preview === undefined ? { preview: undefined } : {}),
       ...(now.sameTasks === undefined ? { sameTasks: undefined } : {}),
+      ...(now.sameFiles === undefined ? { sameFiles: undefined } : {}),
+      ...(now.sameConfig === undefined ? { sameConfig: undefined } : {}),
     };
     // Nextflow's words for what no longer holds.
     const said = (line: string) => {

@@ -74,6 +74,29 @@ describe("inlinedCall", () => {
     );
   });
 
+  it("sets the one emit a call picks, the call on the line after its `=` (as nf-core/ampliseq writes it)", () => {
+    const small = ["workflow PAIR {", "    take:", "    x", "", "    main:", "    A(x)", "    B(x)", "", "    emit:", "    a = A.out.y", "    b = B.out.y", "}"].join("\n");
+    const caller = ["workflow {", "    ch_b =", "        PAIR (", "            channel.of(1)", "        ).b", "    C(ch_b)", "}"].join("\n");
+    expect(inlinedCall(caller, small, "PAIR")).toBe(["workflow {", "    x = channel.of(1)", "    A(x)", "    B(x)", "    ch_b = B.out.y", "    C(ch_b)", "}"].join("\n"));
+  });
+
+  it("calls a step the caller calls too by an alias, and says which", () => {
+    const same = ["workflow MAIN {", "    MAP(x, y)", "    ALIGN(a, b, c)", "}"].join("\n");
+    const aliases = new Map<string, string>();
+    const written = inlinedCall(same, callee, "ALIGN", aliases) ?? "";
+    expect(written).toMatch(/^ {4}MAP\(x, y\)$/m);
+    expect(written).toMatch(/^ {4}MAP_2\(a, b\)$/m);
+    expect(written).toContain("MAP_2.out.versions");
+    expect(written).toContain("QC(MAP_2.out.bam)");
+    expect([...aliases]).toEqual([["MAP_2", "MAP"]]);
+  });
+
+  it("leaves the names a closure sets to the closure", () => {
+    const small = ["workflow LOGS {", "    take:", "    x", "", "    main:", "    ch = x.map { it -> def meta = [:]; [ meta, it ] }", "", "    emit:", "    logs = ch", "}"].join("\n");
+    const caller = ["workflow {", "    ch_in = channel.of(1).map { meta -> meta }", "    LOGS(ch_in)", "    LOGS.out.logs.view()", "}"].join("\n");
+    expect(inlinedCall(caller, small, "LOGS")).toContain("def meta = [:]");
+  });
+
   it("sets what the call's statement set from the emits, in their order", () => {
     const small = ["workflow PAIR {", "    take:", "    x", "", "    main:", "    A(x)", "    B(x)", "", "    emit:", "    a = A.out", "    b = B.out.y", "}"].join("\n");
     const caller = ["workflow {", "    (one, two) = PAIR(channel.of(1))", "    C(one, two)", "}"].join("\n");
@@ -113,14 +136,11 @@ describe("inlinedCall", () => {
   it("leaves a call it can't write out safely", () => {
     const twice = ["workflow MAIN {", "    ALIGN(a, b, c)", "    ALIGN(d, e, f)", "}"].join("\n");
     expect(inlinedCall(twice, callee, "ALIGN")).toBeNull();
-    // A step both call would be called twice in one workflow.
-    const same = ["workflow MAIN {", "    MAP(x, y)", "    ALIGN(a, b, c)", "}"].join("\n");
-    expect(inlinedCall(same, callee, "ALIGN")).toBeNull();
     // Its outputs read as a whole.
     const whole = ["workflow MAIN {", "    ALIGN(a, b, c)", "    D(ALIGN.out)", "}"].join("\n");
     expect(inlinedCall(whole, callee, "ALIGN")).toBeNull();
     // Inside a larger statement.
-    const inside = ["workflow MAIN {", "    x = ALIGN(a, b, c).bam", "}"].join("\n");
+    const inside = ["workflow MAIN {", "    x = ALIGN(a, b, c).bam.map { it }", "}"].join("\n");
     expect(inlinedCall(inside, callee, "ALIGN")).toBeNull();
   });
 });

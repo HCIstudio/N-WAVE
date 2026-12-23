@@ -506,6 +506,20 @@ export const readIncludeItem = (text: string): Array<{ name: string; alias: stri
     .map((names) => ({ name: names[1], alias: names[2] ?? names[1], path: match[2] }));
 };
 
+/**
+ * The includes a top-level item makes: an include's, or those in a block of script code
+ * (`if (params.platform == 'illumina') { include { A as B } … } else { include { C as B } … }`),
+ * the first of each name: the one the default parameters usually pick.
+ */
+export const includesOfItem = (item: TopLevelItem): Array<{ name: string; alias: string; path: string }> => {
+  if (item.kind === "include") return readIncludeItem(item.text);
+  if (item.kind !== "other" || !/\binclude\s*\{/.test(item.text)) return [];
+  const seen = new Set<string>();
+  return [...withoutComments(item.text).matchAll(/\binclude\s*\{[^}]*\}\s*from\s*['"][^'"]+['"]/g)]
+    .flatMap((match) => readIncludeItem(match[0]))
+    .filter((include) => !seen.has(include.alias) && Boolean(seen.add(include.alias)));
+};
+
 const IDENTIFIER = /[A-Za-z_][A-Za-z0-9_]*/g;
 
 /** Variables a statement defines: `x = …`, `(a, b) = …`, `.set { x }`, `.tap { x }`. */
