@@ -131,8 +131,8 @@
     "editsRunning": 9,
     "editsStub": 0,
     "sameConfig": true,
-    "dagProcesses": 72,
-    "dagConnections": 154
+    "dagProcesses": 79,
+    "dagConnections": 180
   },
   "ampliseq-3.2.0": {
     "importNotes": 0,
@@ -149,8 +149,8 @@
     "editsRunning": 9,
     "editsStub": 0,
     "sameConfig": true,
-    "dagProcesses": 73,
-    "dagConnections": 156
+    "dagProcesses": 82,
+    "dagConnections": 191
   },
   "atacseq-2.1.2": {
     "importNotes": 0,
@@ -259,7 +259,7 @@
     "editsStub": 0,
     "sameConfig": true,
     "dagProcesses": 54,
-    "dagConnections": 184
+    "dagConnections": 189
   },
   "methylseq-5.0.0": {
     "importNotes": 0,
@@ -445,6 +445,6 @@
     "editsStub": 0,
     "sameConfig": true,
     "dagProcesses": 67,
-    "dagConnections": 111
+    "dagConnections": 136
   }
 }
