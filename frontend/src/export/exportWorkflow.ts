@@ -67,7 +67,7 @@ export const exportWorkflowProject = async ({
   const catalog = new Set(catalogComponents ?? []);
   /** The project's own copy of a component, unless a node needs the catalog's. */
   const ownCopy = (dir: string): string | undefined => {
-    const content = projectFiles?.[`${dir}/main.nf`];
+    const content = projectFiles?.[`${dir}/main.nf`] ?? projectFiles?.[`${dir}.nf`];
     if (content === undefined || catalog.has(dir)) return undefined;
     return typeof content === "string" ? content : new TextDecoder().decode(content);
   };

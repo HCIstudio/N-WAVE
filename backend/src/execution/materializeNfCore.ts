@@ -4,23 +4,20 @@ import {
   findSubworkflowEntry,
   resolveSubworkflowComponents,
 } from "../nfcore/library";
-import {
-  getReferencedNfCoreModules,
-  getReferencedNfCoreSubworkflows,
-} from "./nextflowScript";
+import type { NfCoreComponents } from "./neededComponents";
 import { findNfCoreSubworkflowDir, resolveNfCoreModuleDir } from "./nfcoreModules";
 
 /**
- * Copy the nf-core modules and subworkflows a script includes (with the
+ * Copy nf-core modules and subworkflows (with the
  * modules and subworkflows those include) into `modules/nf-core/` and
  * `subworkflows/nf-core/` under each target root.
  */
 export const materializeNfCoreModules = (
-  script: string,
+  needed: NfCoreComponents,
   targetRoots: string[]
 ): void => {
-  const moduleNames = new Set(getReferencedNfCoreModules(script));
-  const subworkflowNames = new Set(getReferencedNfCoreSubworkflows(script));
+  const moduleNames = new Set(needed.modules);
+  const subworkflowNames = new Set(needed.subworkflows);
   for (const name of Array.from(subworkflowNames)) {
     const entry = findSubworkflowEntry(`nf-core/subworkflows/${name}`);
     if (!entry) continue;

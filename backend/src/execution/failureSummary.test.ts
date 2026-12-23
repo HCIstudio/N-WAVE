@@ -22,6 +22,29 @@ describe("summarizeFailure", () => {
     );
   });
 
+  it("names the parameters a pipeline finds invalid", () => {
+    expect(
+      summarizeFailure(
+        [
+          "[ERROR] ERROR ~ Validation of pipeline parameters failed!",
+          "",
+          " -- Check 'nextflow/.nextflow.log' file for details",
+          "[FAILED] completed=0 failed=0 cached=0",
+          "The following invalid input values have been detected:",
+          "",
+          "* Missing required parameter(s): input",
+          "* --genome (GRCh99): not in the list",
+          "",
+          " -- Check script 'main.nf' at line: 72 or see 'nextflow/.nextflow.log' file for more details",
+        ].join("\n"),
+      ),
+    ).toBe("Validation of pipeline parameters failed! Missing required parameter(s): input; --genome (GRCh99): not in the list");
+  });
+
+  it("reads newer Nextflow versions' error line", () => {
+    expect(summarizeFailure("[ERROR] Parameter `x` is not declared\n[FAILED] completed=0")).toBe("Parameter `x` is not declared");
+  });
+
   it("falls back to the last line, where error() puts its message", () => {
     const output = "N E X T F L O W\nLaunching `main.nf`\n\ndeliberate failure\n";
     expect(summarizeFailure(output)).toBe("deliberate failure");

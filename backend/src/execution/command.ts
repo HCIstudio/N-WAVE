@@ -2,6 +2,8 @@
 // value interpolated into a command passes through shellQuote or has been
 // validated by the request schema (src/validation/schemas.ts).
 
+import { RUN_PARAMS, type RunParam } from "./runParams";
+
 export const DEFAULT_NEXTFLOW_VERSION = "25.04.4";
 
 export const shellQuote = (value: string): string =>
@@ -86,6 +88,8 @@ interface NextflowRunOptions {
   withModuleConfig: boolean;
   maxCpus: number;
   maxMemory: string;
+  /** The run's parameters the script takes (see runParams.ts); all when unset. */
+  runParams?: readonly RunParam[];
   /** Reuse the tasks of the folder's last run that are unchanged (-resume). */
   resume?: boolean;
   /** Nextflow's log, relative to the run directory. */
@@ -101,6 +105,7 @@ const buildNextflowRunArgs = ({
   withModuleConfig,
   maxCpus,
   maxMemory,
+  runParams = RUN_PARAMS,
   resume = false,
   logFile = DEFAULT_NEXTFLOW_LOG,
 }: NextflowRunOptions): string => {
@@ -113,7 +118,14 @@ const buildNextflowRunArgs = ({
     const paramsFile = pipeline.withParamsFile ? " -params-file params.json" : "";
     return `nextflow ${log} ${configOption}run ${shellQuote(`nf-core/${pipeline.name}`)} -r ${shellQuote(pipeline.version)} -profile ${shellQuote(pipeline.profiles.join(","))}${paramsFile} --outdir results -work-dir nextflow/work${resumeOption}`;
   }
-  return `nextflow ${log} ${configOption}run ./${scriptPath} --outdir results --inputdir inputs --max_cpus ${maxCpus} --max_memory ${shellQuote(maxMemory)} -work-dir nextflow/work${resumeOption}`;
+  const values: Record<RunParam, string> = {
+    outdir: "results",
+    inputdir: "inputs",
+    max_cpus: String(maxCpus),
+    max_memory: shellQuote(maxMemory),
+  };
+  const params = runParams.map((name) => ` --${name} ${values[name]}`).join("");
+  return `nextflow ${log} ${configOption}run ./${scriptPath}${params} -work-dir nextflow/work${resumeOption}`;
 };
 
 /**

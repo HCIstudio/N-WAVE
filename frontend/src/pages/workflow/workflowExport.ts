@@ -184,7 +184,8 @@ export const exportProject = async (source: WorkflowSource): Promise<string> => 
     nextflowVersion: nextflowVersion ? laterNextflowVersion(nextflowVersion, source.settings?.project?.nextflowVersion) : source.settings?.project?.nextflowVersion,
     profiles,
     errorStrategy: source.settings?.errorHandling?.strategy,
-    catalogComponents: catalogComponentsOf(source.nodes),
+    // Code kept as written calls the project's own copies.
+    catalogComponents: kept ? [] : catalogComponentsOf(source.nodes),
   });
   downloadBlob(blob, fileName);
   logActivity("workflow.exported", { kind: "project" });

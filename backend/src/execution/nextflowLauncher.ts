@@ -12,6 +12,7 @@ import {
 } from "./command";
 import { ensureDockerAvailable, resolveContainerMount } from "./docker";
 import { runnerContainerName } from "./runRegistry";
+import type { RunParam } from "./runParams";
 import type { RunProfile } from "./runProfile";
 import { isCommandAvailable, readCommandOutput } from "./shell";
 
@@ -56,6 +57,8 @@ interface LaunchOptions {
   useProcessDocker: boolean;
   maxCpus: number;
   maxMemory: string;
+  /** The run's parameters the script takes (see runParams.ts). */
+  runParams?: readonly RunParam[];
   nextflowVersion: string;
   /** Whether a pipeline needs a newer Nextflow than the one selected. */
   raisedNextflowVersion: boolean;
@@ -98,6 +101,7 @@ const usedLocally = async (options: LaunchOptions): Promise<NextflowLaunch> => {
       withModuleConfig: true,
       maxCpus: options.maxCpus,
       maxMemory: options.maxMemory,
+      runParams: options.runParams,
       resume: options.resume,
       logFile: options.nextflowLog,
     }),
@@ -167,6 +171,7 @@ const usedInContainer = async (
     withModuleConfig: true,
     maxCpus: options.maxCpus,
     maxMemory: options.maxMemory,
+    runParams: options.runParams,
     resume: options.resume,
     logFile: options.nextflowLog,
     // linux/amd64 by default (emulated on ARM hosts): many nextflow/nextflow

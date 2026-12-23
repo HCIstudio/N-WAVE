@@ -120,6 +120,13 @@ describe("buildLocalNextflowCommand", () => {
     ).toContain("-c nwave_modules.config run ./workflow/demo.nf");
   });
 
+  it("passes only the parameters the script takes", () => {
+    const command = (runParams: Array<"outdir" | "max_cpus">) =>
+      buildLocalNextflowCommand({ scriptPath: "workflow/demo.nf", withModuleConfig: false, maxCpus: 2, maxMemory: "4GB", runParams });
+    expect(command(["outdir", "max_cpus"])).toContain("run ./workflow/demo.nf --outdir results --max_cpus 2 -work-dir");
+    expect(command([])).toContain("run ./workflow/demo.nf -work-dir");
+  });
+
   it("resumes with the run's own Nextflow log", () => {
     const command = buildLocalNextflowCommand({
       scriptPath: "workflow/demo.nf",

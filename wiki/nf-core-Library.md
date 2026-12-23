@@ -13,6 +13,9 @@ Installing a subworkflow also installs the modules it includes. Installed compon
 installed; **Remove** takes one out again. In the
 [browser demo](https://hcistudio.github.io/N-WAVE/) they install into this browser.
 
+An imported pipeline that has its own copies of nf-core components needs none of them installed:
+runs and the export use the pipeline's copies.
+
 When a workflow uses components that aren't installed (a template, an example, a workflow from
 another installation), the [workflow check](https://github.com/HCIstudio/N-WAVE/wiki/Running-Workflows)
 next to **Run** shows a package icon and lists them at its top, with **Install them**; their

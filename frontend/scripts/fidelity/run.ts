@@ -159,7 +159,7 @@ const componentFiles = async (id: string): Promise<Record<string, string>> => {
 /** The nf-core files a script needs from the catalog: those the project has no own copy of. */
 const nfCoreFiles = async (script: string, own: Record<string, ProjectFileContent>) => {
   const subworkflowFiles: Record<string, Record<string, string>> = {};
-  const ownFile = (dir: string, file: string) => own[`${dir}/${file}`];
+  const ownFile = (dir: string, file: string) => own[`${dir}/${file}`] ?? own[`${dir}.nf`];
   for (;;) {
     const { unresolved } = resolveNfCoreComponents(script, (name) => {
       const mine = ownFile(`subworkflows/nf-core/${name}`, "main.nf");
@@ -248,7 +248,7 @@ const exportProject = async (name: string, imported: Imported, support: Record<s
     subworkflowFiles,
     nextflowVersion: laterNextflowVersion(settings.nextflow.version, settings.project?.nextflowVersion),
     projectFiles: support,
-    catalogComponents: catalogComponentsOf(imported.nodes),
+    catalogComponents: kept ? [] : catalogComponentsOf(imported.nodes),
   });
 };
 

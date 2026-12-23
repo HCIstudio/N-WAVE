@@ -11,6 +11,7 @@ import {
 import type { PipelineRunRequest } from "../validation/schemas";
 import { buildRunProfileConfig, profileUsesDocker, type RunProfile } from "./runProfile";
 import { materializeNfCoreModules } from "./materializeNfCore";
+import { neededComponents, type OwnComponent } from "./neededComponents";
 import {
   buildExecutionConfig,
   extractNwaveNextflowAssets,
@@ -59,13 +60,14 @@ export const buildScriptRunFiles = (
     profile?: RunProfile;
     /** The project's other scripts (an imported project's own): the components they include are needed too. */
     otherScripts?: string[];
+    /** The imported project's own copies of nf-core components: the run uses those. */
+    ownComponent?: OwnComponent;
   }
 ) => {
   const assets = extractNwaveNextflowAssets(nextflowScript);
   const scanned = [assets.script, ...(options.otherScripts ?? [])].join("\n");
-  const modules = getReferencedNfCoreModules(scanned);
-  const subworkflows = getReferencedNfCoreSubworkflows(scanned);
-  const hasNfCoreModules = modules.length > 0 || subworkflows.length > 0;
+  const hasNfCoreModules =
+    getReferencedNfCoreModules(scanned).length > 0 || getReferencedNfCoreSubworkflows(scanned).length > 0;
   // A run profile chooses the containers; it goes last, so it wins.
   const useProcessDocker = options.profile
     ? profileUsesDocker(options.profile)
@@ -79,10 +81,8 @@ export const buildScriptRunFiles = (
     .join("\n\n")}\n`;
   return {
     script: assets.script,
-    scanned,
     config,
-    modules,
-    subworkflows,
+    components: neededComponents(scanned, options.ownComponent),
     prepared: { hasNfCoreModules, useProcessDocker } as PreparedRun,
   };
 };
@@ -90,13 +90,13 @@ export const buildScriptRunFiles = (
 /**
  * A generated (or imported) script: written with its config, and the
  * nf-core components it uses installed (from the catalog's pinned commit)
- * and copied next to it. `install` reports each install and can stop them.
+ * and copied next to it, but for those the imported project has itself. `install` reports each install and can stop them.
  */
 export const prepareScriptRun = async (
   dirs: RunDirectories,
   scriptPath: string,
   nextflowScript: string,
-  options: { useDocker: boolean; resourceConfig: string; profile?: RunProfile; otherScripts?: string[] },
+  options: { useDocker: boolean; resourceConfig: string; profile?: RunProfile; otherScripts?: string[]; ownComponent?: OwnComponent },
   install: InstallOptions = {}
 ): Promise<PreparedRun> => {
   const run = buildScriptRunFiles(nextflowScript, options);
@@ -104,8 +104,8 @@ export const prepareScriptRun = async (
   fs.writeFileSync(path.join(dirs.main, MODULE_CONFIG_FILE), run.config);
   fs.writeFileSync(path.join(dirs.workflow, MODULE_CONFIG_FILE), run.config);
 
-  await ensureModulesInstalled(run.modules, install);
-  await ensureSubworkflowsInstalled(run.subworkflows, install);
-  materializeNfCoreModules(run.scanned, [dirs.main, dirs.workflow]);
+  await ensureModulesInstalled(run.components.modules, install);
+  await ensureSubworkflowsInstalled(run.components.subworkflows, install);
+  materializeNfCoreModules(run.components, [dirs.main, dirs.workflow]);
   return run.prepared;
 };

@@ -114,7 +114,7 @@ export const extractNextflowConfig = (
 export const getReferencedNfCoreModules = (script: string): string[] => {
   const modules = new Set<string>();
   for (const match of script.matchAll(
-    /from\s+['"]\.\/modules\/nf-core\/([A-Za-z0-9_/-]+)\/main['"]/g,
+    /from\s+['"](?:\.{1,2}\/)+modules\/nf-core\/([A-Za-z0-9_/-]+?)(?:\/main(?:\.nf)?)?['"]/g,
   )) {
     const modulePath = match[1];
     if (
@@ -134,7 +134,7 @@ export const getReferencedNfCoreModules = (script: string): string[] => {
 export const getReferencedNfCoreSubworkflows = (script: string): string[] => {
   const subworkflows = new Set<string>();
   for (const match of script.matchAll(
-    /from\s+['"]\.\/subworkflows\/nf-core\/([A-Za-z0-9_-]+)\/main['"]/g,
+    /from\s+['"](?:\.{1,2}\/)+subworkflows\/nf-core\/([A-Za-z0-9_-]+)(?:\/main(?:\.nf)?)?['"]/g,
   )) {
     subworkflows.add(match[1]);
   }
@@ -417,7 +417,7 @@ export const buildProjectFiles = (
   // A preserved project's other files include components too.
   const { modules, subworkflows, unresolved } = resolveNfCoreComponents(
     [script, ...Object.values(input.preserved?.files ?? {})].join("\n"),
-    (name) => subworkflowFiles[name]?.["main.nf"] ?? textOf(input.projectFiles?.[`subworkflows/nf-core/${name}/main.nf`]),
+    (name) => subworkflowFiles[name]?.["main.nf"] ?? textOf(input.projectFiles?.[`subworkflows/nf-core/${name}/main.nf`] ?? input.projectFiles?.[`subworkflows/nf-core/${name}.nf`]),
   );
   if (unresolved.length > 0) {
     throw new Error(`Missing files for nf-core subworkflow ${unresolved[0]}.`);
@@ -463,7 +463,7 @@ export const buildProjectFiles = (
 
   // The project's own copy of a component stays, unless a node needs the catalog's.
   const catalog = new Set(input.catalogComponents ?? []);
-  const ownCopy = (dir: string) => `${dir}/main.nf` in kept && !catalog.has(dir);
+  const ownCopy = (dir: string) => (`${dir}/main.nf` in kept || `${dir}.nf` in kept) && !catalog.has(dir);
   const writeCatalog = (dir: string, componentFiles: Record<string, string>) => {
     for (const path of Object.keys(files)) if (path.startsWith(`${dir}/`) && path in kept) delete files[path];
     for (const [name, content] of Object.entries(componentFiles)) {

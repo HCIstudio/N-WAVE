@@ -126,7 +126,8 @@ No module files ship with N-WAVE. Installing downloads every file the catalog li
 module (`files.paths`: `main.nf`, `meta.yml`, `environment.yml`, `templates/…`; not
 `tests/`) from `raw.githubusercontent.com` at the catalog's commit. When a run uses a module
 that isn't installed yet, the backend installs it before starting Nextflow, so imported
-workflows work on a fresh install. The Code tab and Export
+workflows work on a fresh install. An imported project's own copies of components are used
+as they are, without installing anything. The Code tab and Export
 Project read an installed module's files, or fetch them from GitHub when it isn't installed.
 
 In the online demo there is no backend: the library installs modules into the browser
