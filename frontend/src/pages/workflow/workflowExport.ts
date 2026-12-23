@@ -167,14 +167,19 @@ export const exportProject = async (source: WorkflowSource): Promise<string> => 
   const kept = importedSource
     ? preservedExport(importedSource, source.nodes, source.edges, generate, nwaveConfigAdditions(profiles, source.settings?.errorHandling?.strategy))
     : null;
+  // One whose scripts can't be written back (a DSL1 pipeline) keeps its nextflow.config as written.
+  const ownConfig = importedSource && !kept && !usesImportedSource(source) ? importedSource.files["nextflow.config"] : undefined;
   const script = kept
     ? kept.script
-    : withProjectConfig(usesImportedSource(source) ? (source.rawSource ?? "") : generate(source.nodes, source.edges), source.settings?.project?.config);
+    : ownConfig !== undefined
+      ? generate(source.nodes, source.edges)
+      : withProjectConfig(usesImportedSource(source) ? (source.rawSource ?? "") : generate(source.nodes, source.edges), source.settings?.project?.config);
   const { fileName, blob } = await exportWorkflowProject({
     projectFiles,
     workflowName: name,
     script,
     ...(kept ? { preserved: kept.preserved } : {}),
+    ...(ownConfig !== undefined ? { ownConfig } : {}),
     nodes: source.nodes,
     nextflowVersion: nextflowVersion ? laterNextflowVersion(nextflowVersion, source.settings?.project?.nextflowVersion) : source.settings?.project?.nextflowVersion,
     profiles,

@@ -418,3 +418,25 @@ describe("collectInputFiles", () => {
     ]);
   });
 });
+
+describe("a project whose scripts can't be written back as written (a DSL1 pipeline)", () => {
+  const own = "params {\n  outdir = './results'\n  preseq_mode = 'c_curve'\n}\nincludeConfig 'conf/base.config'\n";
+
+  it("keeps its nextflow.config as written, with N-WAVE's additions after it, and its README", () => {
+    const files = buildProjectFiles({
+      workflowName: "eager",
+      script: "workflow {\n    channel.fromPath(\"${params.inputdir}/x.txt\").view()\n}\n",
+      inputFiles: [],
+      moduleFiles: {},
+      projectFiles: { "README.md": "# The pipeline's own" },
+      ownConfig: own,
+      errorStrategy: "retry",
+    });
+    const config = String(files["nextflow.config"]);
+    expect(config.startsWith(own.trimEnd())).toBe(true);
+    expect(config).toContain("params.inputdir = \"${projectDir}/inputs\"");
+    expect(config).toContain("process.errorStrategy = 'retry'");
+    expect(config).not.toContain("outdir   = 'results'");
+    expect(files["README.md"]).toBe("# The pipeline's own");
+  });
+});

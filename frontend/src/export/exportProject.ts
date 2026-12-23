@@ -76,6 +76,12 @@ export interface ProjectExportInput {
     /** The project's nextflow.config with N-WAVE's changes; none when it had none. */
     config?: string;
   };
+  /**
+   * An imported project's own nextflow.config, where its scripts can't be written back as written
+   * (a DSL1 pipeline): kept as written in front of what N-WAVE adds, since the code written out
+   * from the canvas reads its parameters as before.
+   */
+  ownConfig?: string;
 }
 
 /**
@@ -255,6 +261,26 @@ export const buildNextflowConfig = (
     "",
   ].join("\n");
 
+/**
+ * An imported project's nextflow.config as written, with what N-WAVE's script needs after it: the
+ * nodes' module settings, the inputs folder where the script reads it, and the execution settings.
+ */
+export const ownProjectConfig = (
+  own: string,
+  generatedConfig: string,
+  script: string,
+  profiles: RunProfile[] = [],
+  errorStrategy?: ErrorStrategy,
+): string => {
+  const additions = nwaveConfigAdditions(profiles, errorStrategy);
+  const extra = [
+    /\bparams\.inputdir\b/.test(script) && !/\binputdir\s*=/.test(own) ? `params.inputdir = "\${projectDir}/inputs"` : "",
+    generatedConfig.trim() ? `// Module settings from the N-WAVE nodes\n${generatedConfig.trim()}` : "",
+    additions ? `// From N-WAVE's execution settings\n${additions}` : "",
+  ].filter(Boolean);
+  return extra.length === 0 ? own : `${own.replace(/\s+$/, "")}\n\n${extra.join("\n\n")}\n`;
+};
+
 /** The README's section on running through the workflow's own profiles. */
 const profilesSection = (
   profiles: RunProfile[],
@@ -427,8 +453,11 @@ export const buildProjectFiles = (
           ...kept,
           ...split.files,
           "main.nf": split.main,
-          "nextflow.config": buildNextflowConfig(config, input.profiles, input.errorStrategy),
-          "README.md": readme,
+          "nextflow.config":
+            input.ownConfig !== undefined
+              ? ownProjectConfig(input.ownConfig, config, script, input.profiles, input.errorStrategy)
+              : buildNextflowConfig(config, input.profiles, input.errorStrategy),
+          ...(input.ownConfig !== undefined && kept["README.md"] ? {} : { "README.md": readme }),
         };
       })();
 
