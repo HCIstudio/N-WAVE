@@ -491,4 +491,77 @@ ${rest}
     // A name the code as written doesn't have can't be placed.
     expect(change("ch_unknown")).toBeNull();
   });
+
+  it("changes the arguments of a call whose output is named, where the step it read is another", () => {
+    const original = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    index = INDEX(transcriptome)
+    quant_ch = QUANT(reads, index)
+
+    emit:
+    quant = quant_ch
+}`;
+    const before = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    index = INDEX(transcriptome)
+    quant_ch_quantify = QUANT(reads, INDEX.out)
+
+    emit:
+    quant = quant_ch_quantify
+}`;
+    const now = before.replace("    index = INDEX(transcriptome)", "    OTHER(transcriptome)").replace("INDEX.out", "OTHER.out");
+    expect(patchWorkflow(original, before, now)).toBe(original.replace("    index = INDEX(transcriptome)", "    OTHER(transcriptome)").replace("(reads, index)", "(reads, OTHER.out)"));
+  });
+
+  it("doesn't take a rename with a changed value for a rename alone", () => {
+    const written = (call: string) => `workflow QUANTIFY {
+    take:
+    reads
+
+    main:
+    // Trimmed first
+    ${call}
+}`;
+    const generated = (call: string) => written(call).replace("    // Trimmed first\n", "");
+    const change = (from: string, to: string) => patchWorkflow(written(from), generated(from), generated(to));
+    expect(change("TRIM(reads, 20)", "CLIP(reads, 20)")).toBe(written("CLIP(reads, 20)"));
+    expect(change("TRIM(reads, 20)", "CLIP(reads, 31)")).toBe(written("CLIP(reads, 31)"));
+    expect(change("TRIM(reads, 'a')", "CLIP(reads, 'b')")).toBe(written("CLIP(reads, 'b')"));
+  });
+
+  it("gives up rather than leave a name read that nothing sets any more", () => {
+    const original = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    index = INDEX(transcriptome)
+    TRIM(reads)
+    log.info "index: ${"$"}{index}"
+}`;
+    const before = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    INDEX(transcriptome)
+    TRIM(reads)
+}`;
+    // The step removed: what else reads its output isn't on the canvas.
+    expect(patchWorkflow(original, before, before.replace("    INDEX(transcriptome)\n", ""))).toBeNull();
+    // Nothing else reads it: the step goes.
+    expect(patchWorkflow(original.replace(/\n    log.info .*/, ""), before, before.replace("    INDEX(transcriptome)\n", ""))).toBe(
+      original.replace(/\n    log.info .*/, "").replace("    index = INDEX(transcriptome)\n", ""),
+    );
+  });
 });

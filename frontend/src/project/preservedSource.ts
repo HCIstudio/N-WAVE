@@ -809,7 +809,18 @@ export const preserveSource = (imported: ImportedSource, nodes: Node<NodeData>[]
   const keyOf = (item: TopLevelItem) => `${item.kind}:${normalized(item.text)}`;
   const codeBefore = new Set(itemsBefore.filter((item) => item.kind === "params" || item.kind === "other" || item.kind === "enable").map(keyOf));
   const newCode = itemsNow.filter((item) => (item.kind === "params" || item.kind === "other" || item.kind === "enable") && !codeBefore.has(keyOf(item)));
-  if (newCode.length > 0) files[main] = withDefinition(files[main], newCode.map((item) => item.text).join("\n"));
+  // A `params { }` block the script has already gets the new lines (Nextflow takes one only).
+  const isParamsBlock = (item: TopLevelItem) => /^params\s*\{/.test(withoutComments(item.text).trim());
+  const paramsBlock = newCode.find(isParamsBlock);
+  const blockBefore = itemsBefore.find(isParamsBlock);
+  const ownBlock = topLevelItems(files[main]).find(isParamsBlock);
+  const separate = paramsBlock && blockBefore && ownBlock ? newCode.filter((item) => item !== paramsBlock) : newCode;
+  if (paramsBlock && blockBefore && ownBlock) {
+    const had = new Set(blockBefore.text.split("\n").map((line) => line.trim()));
+    const added = paramsBlock.text.split("\n").filter((line) => line.trim() !== "" && !had.has(line.trim()));
+    if (added.length > 0) files[main] = replaceItem(files[main], ownBlock, ownBlock.text.replace(/\{[ \t]*\n?/, (open) => `${open.trimEnd()}\n${added.join("\n")}\n`));
+  }
+  if (separate.length > 0) files[main] = withDefinition(files[main], separate.map((item) => item.text).join("\n"));
   // New functions nothing written calls, or the script's new code does: in the main script too.
   const calledInCode = calledNames(newCode.map((item) => item.text).join("\n"));
   const inMain = namesIn(files[main]);

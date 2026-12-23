@@ -175,6 +175,16 @@ describe("preserveSource", () => {
     expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
   });
 
+  it("writes a new parameter into the script's `params { }` block (Nextflow takes one)", () => {
+    const block = "params {\n    input: Path?\n    count: Integer = 1\n}\n\n";
+    const main = MAIN.replace("params.input = null\n\n", block);
+    const source = imported(block + GENERATED, { "main.nf": main });
+    const project = preserve(source, block.replace("params {\n", "params {\n    title = 'x'\n") + GENERATED);
+    expect(project?.script).toContain("params {\n    title = 'x'\n    input: Path?\n    count: Integer = 1\n}\n");
+    expect(project?.script.match(/^params \{/gm)).toHaveLength(1);
+    expect(project?.rewritten).toEqual([]);
+  });
+
   it("keeps a subworkflow as written when the steps that feed it are others, whose names its takes get", () => {
     // N-WAVE names takes after the steps that feed them, and orders them by it: another step, other takes.
     const step = (name: string) => `process ${name} {\n    output:\n    path "x", emit: ids\n    path "y", emit: extra\n    script:\n    "touch x y"\n}\n\n`;

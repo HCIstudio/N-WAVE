@@ -284,6 +284,13 @@ const renamedOnly = (before: string, now: string): Map<string, string> | null =>
   const old = new Set(is);
   const fresh = new Set(was);
   for (const [from, to] of names) if (old.has(from) || fresh.has(to)) return null;
+  // The rest is the same: a number, a string or a sign that changed too is another edit.
+  const withNames = (code: string, inStrings: boolean) => {
+    const masked = maskSource(code);
+    return code.replace(/[A-Za-z_]\w*/g, (name, at: number) => (inStrings || masked.startsWith(name, at) ? (names.get(name) ?? name) : name));
+  };
+  const earlier = withoutComments(before);
+  if (![false, true].some((inStrings) => normalized(withNames(earlier, inStrings)) === normalized(now))) return null;
   return names;
 };
 
@@ -447,7 +454,7 @@ export const patchWorkflow = (original: string, before: string, now: string, dro
   const emitsRenamed = patched === null ? null : withEmitOutputsRenamed(patched, outputRenames);
   const kept = emitsRenamed === null ? null : withoutGone(emitsRenamed, before, now);
   const result = kept === null ? null : withEmits(kept, before, now, takeNames);
-  return result === null || channelsUnread(result, original, now) ? null : result;
+  return result === null || channelsUnread(result, original, now) || channelsUnset(result, original) ? null : result;
 };
 
 /**
@@ -465,6 +472,21 @@ const channelsUnread = (patched: string, original: string, now: string): boolean
   const inPatched = reads(patched);
   const inNow = reads(now);
   return sets.some((name) => !known.has(name) && !inPatched.has(name) && inNow.has(name));
+};
+
+/** Whether the patched code still reads a name whose setting (in the original) it no longer has: Nextflow would refuse it. */
+const channelsUnset = (patched: string, original: string): boolean => {
+  const setIn = (code: string) =>
+    new Set([...maskSource(withoutComments(code)).matchAll(/(?:^|\n)[ \t]*(?:def[ \t]+)?([A-Za-z_]\w*)[ \t]*=(?!=)|\.\s*set\s*\{\s*([A-Za-z_]\w*)\s*\}/g)].map((match) => match[1] ?? match[2]));
+  // The emits' names are set there, not read.
+  const main = (code: string) => {
+    const { emit } = workflowSections(blockBody(code));
+    return emit ? code.replace(emit, "") : code;
+  };
+  const [before, now] = [setIn(main(original)), setIn(main(patched))];
+  const masked = maskSource(withoutComments(patched), { keepInterpolations: true });
+  const read = new Set([...masked.matchAll(/(?<![\w.$])([A-Za-z_]\w*)(?![\w$])(?!\s*(?:=(?!=)|:|->))/g)].map((match) => match[1]));
+  return [...before].some((name) => !now.has(name) && read.has(name));
 };
 
 const OUTPUT_REFERENCE = /(?<![\w.])([A-Z][A-Z0-9_]*)\s*\.\s*out(?:\s*\.\s*([A-Za-z_]\w*))?(?![\w$])/g;
@@ -954,16 +976,17 @@ const patchStatements = (
   const argumentsChanged = (i: number, k: number): boolean => {
     const callIn = (text: string) => {
       const masked = maskSource(blankComments(text));
-      const match = masked.match(/^\s*([A-Z][A-Z0-9_]*)\s*\(/);
+      // (`x = STEP(a, b)` too, where only the arguments differ.)
+      const match = masked.match(/^\s*(?:([A-Za-z_]\w*)\s*=\s*)?([A-Z][A-Z0-9_]*)\s*\(/);
       if (!match) return null;
       const open = match[0].length - 1;
       const close = closing(masked, open);
       if (close === -1 || masked.slice(close + 1).trim() !== "") return null;
-      return { step: match[1], args: argumentsIn(masked, open, close).map(({ start, end }) => text.slice(start, end)) };
+      return { sets: match[1], step: match[2], args: argumentsIn(masked, open, close).map(({ start, end }) => text.slice(start, end)) };
     };
     const from = callIn(was.statements[i].text);
     const to = callIn(is.statements[k].text);
-    if (!from || !to || from.step !== to.step || from.args.length !== to.args.length) return false;
+    if (!from || !to || from.step !== to.step || from.sets !== to.sets || from.args.length !== to.args.length) return false;
     const step = names.get(from.step) ?? from.step;
     const calls = own.statements.flatMap((statement, j) => {
       const text = changedInPlace.get(j) ?? statement.text;
