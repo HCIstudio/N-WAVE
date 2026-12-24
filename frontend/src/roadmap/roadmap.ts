@@ -45,7 +45,7 @@ export interface TodayFeature {
 }
 
 /** The minor version this file was last brought up to date for. */
-export const ROADMAP_UPDATED_FOR = "1.8";
+export const ROADMAP_UPDATED_FOR = "1.9";
 
 /** The issue that plans the releases below, with their order and dependencies. */
 export const ROADMAP_ISSUE = 189;
@@ -86,6 +86,11 @@ export const TODAY: TodayFeature[] = [
     title: "Bring your Nextflow in",
     text: "Import scripts and whole projects, nf-core style pipelines with their if / else branches too, and export them again unchanged.",
     wiki: "Importing-Workflows",
+  },
+  {
+    title: "Find your way in large workflows",
+    text: "Fold subworkflows into one node, hide channel code, find a step and follow its path, or see the pipeline as a metro map.",
+    wiki: "Building-Workflows",
   },
   {
     title: "See a workflow's structure",
@@ -209,9 +214,10 @@ export const RELEASES: RoadmapRelease[] = [
   {
     version: "1.8",
     name: "Large Workflows",
-    status: "in-progress",
+    status: "released",
     milestone: 14,
     goal: "Pipelines with hundreds of steps stay readable: fold their subworkflows, hide channel code, find a step and follow its path.",
+    summary: "Folding, a metro map, and nf-core pipelines in and out as written.",
     why: "A large pipeline should be as easy to understand as its metro map, and still be editable.",
     features: [
       { title: "Fold groups into one node, opened with Step in", issue: 313, status: "released" },
@@ -235,13 +241,13 @@ export const RELEASES: RoadmapRelease[] = [
       { title: "An edited pipeline's export changes only what was edited", issue: 410, status: "released" },
       { title: "Import notes only for the pipeline's own limits", issue: 411, status: "released" },
       { title: "The remaining tested pipelines covered", issue: 412, status: "released" },
-      { title: "Tested on a local installation before the release", issue: 323 },
+      { title: "Tested on a local installation before the release", issue: 323, status: "released" },
     ],
   },
   {
     version: "1.9",
     name: "AI Companion",
-    status: "planned",
+    status: "in-progress",
     milestone: 4,
     goal: "An assistant that explains workflows and failed runs and suggests checked changes, on a local model.",
     why: "Help in plain language, without sending your data away, and without changes you didn't approve.",
