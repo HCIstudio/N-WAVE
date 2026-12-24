@@ -68,8 +68,10 @@ export const addNode = async (page: Page, label: string): Promise<Locator> => {
   await expect(nodes).toHaveCount(before + 1);
   // A node added out of view makes the canvas zoom out to it (after 50 ms,
   // for 300 ms): until that is done the node isn't where it will be, and a
-  // click or double-click on it can miss.
+  // click or double-click on it can miss. On a busy machine the zoom starts
+  // later, so wait for the node to be in view, not only for a moment.
   await page.waitForTimeout(100);
+  await expect(nodes.nth(before)).toBeInViewport({ ratio: 0.99 });
   await canvasSettled(page);
   return nodes.nth(before);
 };

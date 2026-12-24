@@ -18,6 +18,22 @@ describe("the add-node menu", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it("closes before a node's panel that is open", () => {
+    render(<Header onProcessSelect={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add node" }));
+    const panel = document.createElement("div");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("data-floating-panel", "");
+    document.body.append(panel);
+    const closesPanel = vi.fn();
+    document.addEventListener("keydown", closesPanel);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    document.removeEventListener("keydown", closesPanel);
+    panel.remove();
+    expect(screen.queryByText("the menu")).toBeNull();
+    expect(closesPanel).not.toHaveBeenCalled();
+  });
+
   it("stays while Escape closes a dialog opened from it", () => {
     render(<Header onProcessSelect={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Add node" }));

@@ -171,6 +171,7 @@ const Panel: FC<PropsWithChildren<PanelProps>> = ({
       ref={panelRef}
       // A floating, non-modal window.
       role="dialog"
+      data-floating-panel
       aria-label={title}
       className="fixed bg-panel-background rounded-lg shadow-2xl border border-panel-border z-30 text-text flex flex-col"
       style={{

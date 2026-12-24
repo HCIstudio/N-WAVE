@@ -44,7 +44,9 @@ const Header: React.FC<HeaderProps> = ({
     if (!isDropdownOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
+      if (document.querySelector('dialog[open], [role="dialog"]:not([data-floating-panel]), [aria-modal="true"]')) return;
+      // Not the node's panel behind it as well.
+      event.stopPropagation();
       setDropdownOpen(false);
       buttonRef.current?.focus();
     };
