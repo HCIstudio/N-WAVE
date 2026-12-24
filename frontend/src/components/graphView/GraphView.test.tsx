@@ -26,7 +26,7 @@ const rnaseq = Object.values(results as unknown as Record<string, { bioflow: { r
 const analysis: WorkflowAnalysis = {
   script: "",
   owners: new Map(),
-  names: new Map([["MULTIQC", "n-multiqc"]]),
+  names: new Map([["n-multiqc", "MULTIQC"]]),
   lint: { status: "unavailable", reason: "not here" },
   bioflow: { status: "done", result: rnaseq },
 };
@@ -64,6 +64,22 @@ describe("GraphView", () => {
     expect(title.textContent).toContain("Read-only");
     fireEvent.click(within(title).getByRole("button", { name: "Back to the editor" }));
     expect(onBack).toHaveBeenCalled();
+  });
+
+  it("goes to the node of a selected process", () => {
+    const { onShowInEditor } = show();
+    fireEvent.click(node("MULTIQC"));
+    fireEvent.click(screen.getByRole("button", { name: "Show in the editor" }));
+    expect(onShowInEditor).toHaveBeenCalledWith("n-multiqc");
+  });
+
+  it("says why there is nothing to show when the code couldn't be read", () => {
+    const error = { code: "ewlsif", message: "Nextflow's parser found an error in the code.", file: "main.nf" };
+    const result: BioflowResult = { ...rnaseq, steps: [], connections: [], subworkflows: [], specification: null, error, notes: ["The other parser stopped too."] };
+    show({ analysis: { ...analysis, bioflow: { status: "done", result } } });
+    expect(screen.getByText(error.message)).toBeTruthy();
+    expect(screen.getByText("The other parser stopped too.")).toBeTruthy();
+    expect(screen.queryByText(/No processes in the workflow/)).toBeNull();
   });
 
   it("sums up the structure", () => {

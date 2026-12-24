@@ -6,8 +6,8 @@ visualization*, NAR Genomics and Bioinformatics 6(3), lqae092, 2024,
 [doi:10.1093/nargab/lqae092](https://doi.org/10.1093/nargab/lqae092)).
 
 **Analyse** in the bottom bar checks the workflow's code, and the
-[graph views](#graph-views) show its structure. Two tools look at the code N-WAVE writes for
-the canvas, on your own machine:
+[graph views](#graph-views) show its structure. Two tools look at the code that runs, on your
+own machine:
 
 - **nextflow lint**, Nextflow's own checker: errors and warnings, each with its line;
 - **BioFlow-Insight**: the workflow's structure, the conditions steps run under, and errors it
@@ -16,7 +16,8 @@ the canvas, on your own machine:
 ## Using it
 
 1. Open a workflow and click **Analyse** (the magnifier in the bottom bar). The first analysis
-   downloads the tools; later ones take a few seconds.
+   downloads the tools; later ones take a few seconds, or up to a minute for a pipeline with
+   hundreds of steps.
 2. **Code check**: what the tools found. Each problem says which tool found it and where
    (the line of the script, or the nf-core module's file), and **Show** goes to the node whose
    code it is in. The problems are in the workflow check next to **Run** too, and are marked on
@@ -98,8 +99,9 @@ Switch it off in Global Settings → Features → When steps run (`conditions`).
 
 ## What is analysed
 
-The workflow's script as N-WAVE writes it, the nf-core modules and subworkflows it includes,
-and the other files of an imported project. BioFlow-Insight finds:
+The code a run would use: the script N-WAVE writes for the canvas, or an imported project's own
+scripts with what you changed on the canvas, and the nf-core modules and subworkflows they
+include. BioFlow-Insight finds:
 
 | What | For example |
 | --- | --- |
@@ -112,9 +114,14 @@ and the other files of an imported project. BioFlow-Insight finds:
 Nextflow's own parser (the language server, part of BioFlow-Insight) reads the code first.
 When it finds an error, the analysis says so, and BioFlow-Insight's own parser reads the
 structure as far as it can. Like lint, this parser is stricter than the Nextflow that runs
-workflows: code it rejects may still run. Code that includes Nextflow plugins can't be
-checked this way (the analysis has no network to look the plugins up); the analysis says that
-instead.
+workflows: code it rejects may still run. The analysis has no network, so it treats functions
+from Nextflow plugins (`include { … } from 'plugin/…'`) as functions that return nothing.
+
+Neither parser reads every pipeline: older ones often have code Nextflow's parser no longer
+accepts, and BioFlow-Insight's own parser stops at some ways of writing channels. If neither can
+read an imported project, N-WAVE analyses the script it writes for the canvas instead and says
+so. If that can't be read either, you see where the parsers stopped, and there are no graph
+views.
 
 ## Nothing leaves your installation
 
@@ -122,7 +129,7 @@ instead.
   `hcistudio/nwave-bioflow` for BioFlow-Insight and `nextflow/nextflow:25.10.4` for lint.
 - The container has **no network**, a read-only file system and no access to N-WAVE's files:
   the backend hands it the workflow's code and gets the result back.
-- It has a time limit (120 seconds) and at most 2 GB of memory and 2 CPUs.
+- It has a time limit (300 seconds) and at most 2 GB of memory and 2 CPUs.
 - N-WAVE does not use BioFlow-Insight's web service; nothing is sent to it or anywhere else.
 
 The first analysis downloads the images (a few hundred MB each), as the first run downloads
@@ -136,10 +143,10 @@ Set these on the backend (see `latest.yml` or `docker-compose.yml`):
 | --- | --- |
 | `NWAVE_BIOFLOW=off` | No BioFlow-Insight; the analysis says it isn't available |
 | `NWAVE_BIOFLOW_IMAGE` | Another image, e.g. one built from `backend/bioflow` (`nwave-bioflow:dev`) |
-| `NWAVE_BIOFLOW_TIMEOUT` | Its time limit in seconds (default 120) |
+| `NWAVE_BIOFLOW_TIMEOUT` | Its time limit in seconds (default 300) |
 | `NWAVE_LINT=off` | No nextflow lint |
 | `NWAVE_LINT_IMAGE` | The Nextflow image lint runs in (default `nextflow/nextflow:25.10.4`) |
-| `NWAVE_LINT_TIMEOUT` | Its time limit in seconds (default 120) |
+| `NWAVE_LINT_TIMEOUT` | Its time limit in seconds (default 300) |
 
 **Analyse** itself is a feature switch (Global Settings → Features → Workflow analysis).
 Without Docker, or with a tool switched off, the analysis says what isn't available and

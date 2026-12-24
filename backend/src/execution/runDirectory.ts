@@ -71,6 +71,42 @@ export const writeInputFiles = (
   }
 };
 
+/**
+ * An imported project reads its files from its own folder: by `projectDir`, and by plain paths
+ * (`data/*.fastq.gz`), as `nextflow run main.nf` is started there. A run's script is in workflow/
+ * and it starts one folder above, so the project's folders and files are linked there, and the
+ * files of inputs/ in both places. What the run's folder has already stays.
+ */
+export const linkProjectFiles = (dirs: RunDirectories, scriptName: string): void => {
+  const own = new Set([scriptName, "nextflow.config", "work", "inputs"]);
+  for (const entry of fs.readdirSync(dirs.workflow)) {
+    if (own.has(entry) || entry.startsWith("nwave_") || entry.startsWith(".")) continue;
+    link(path.join(dirs.main, entry), path.join(dirs.workflow, entry));
+  }
+  const projectInputs = path.join(dirs.workflow, "inputs");
+  const kept = fs.existsSync(projectInputs) ? fs.readdirSync(projectInputs) : [];
+  // Links of an earlier run in this folder (resumed) to uploads the workflow no longer has.
+  for (const name of kept.splice(0)) {
+    if (fs.existsSync(path.join(projectInputs, name))) kept.push(name);
+    else fs.rmSync(path.join(projectInputs, name), { force: true });
+  }
+  const uploaded = fs.readdirSync(dirs.inputs);
+  if (uploaded.length > 0) fs.mkdirSync(projectInputs, { recursive: true });
+  for (const name of kept) link(path.join(dirs.inputs, name), path.join(projectInputs, name));
+  for (const name of uploaded) link(path.join(projectInputs, name), path.join(dirs.inputs, name));
+};
+
+const link = (at: string, target: string): void => {
+  // lstat: a link that leads nowhere is there too.
+  if (fs.lstatSync(at, { throwIfNoEntry: false })) return;
+  try {
+    fs.symlinkSync(path.relative(path.dirname(at), target), at);
+  } catch {
+    // Folders shared with Windows may not take links.
+    fs.cpSync(target, at, { recursive: true });
+  }
+};
+
 const isSameFile = (file: string, bytes: Buffer): boolean => {
   try {
     return fs.statSync(file).size === bytes.length && fs.readFileSync(file).equals(bytes);

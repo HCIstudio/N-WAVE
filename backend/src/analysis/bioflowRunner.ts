@@ -6,7 +6,7 @@
 //
 //   NWAVE_BIOFLOW=off            no analysis (N-WAVE says it isn't available)
 //   NWAVE_BIOFLOW_IMAGE=…        the image (default hcistudio/nwave-bioflow:<N-WAVE's version>)
-//   NWAVE_BIOFLOW_TIMEOUT=120    time limit in seconds
+//   NWAVE_BIOFLOW_TIMEOUT=300    time limit in seconds
 
 import { randomUUID } from "node:crypto";
 import type { AnalysisProject } from "./bioflowProject";

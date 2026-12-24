@@ -5,6 +5,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { logActivity } from "../activity/activityLog";
+import { readImportedSourceOf } from "../api/projectFiles";
 import type { NodeData } from "../components/nodes/BaseNode";
 import type { WorkflowProblem } from "../pages/workflow/workflowCheck";
 import {
@@ -21,6 +22,9 @@ export const useWorkflowAnalysis = (
   nodes: Node<NodeData>[],
   edges: Edge[],
   workflowName: string,
+  workflowId?: string,
+  /** How the workflow was imported: only an imported project has code of its own to analyse. */
+  sourceFormat?: string,
 ) => {
   const [analysis, setAnalysis] = useState<WorkflowAnalysis | null>(null);
   const [analysedSignature, setAnalysedSignature] = useState<string | null>(
@@ -46,7 +50,8 @@ export const useWorkflowAnalysis = (
     const started = codeSignature(nodes, edges);
     const startedStructure = structureSignature(nodes, edges);
     try {
-      const result = await analyseWorkflow(nodes, edges, workflowName);
+      const importedSource = workflowId && sourceFormat === "nextflow" ? await readImportedSourceOf(workflowId) : null;
+      const result = await analyseWorkflow(nodes, edges, workflowName, workflowId, importedSource);
       if (latest.current !== attempt) return;
       setAnalysis(result);
       setAnalysedSignature(started);
@@ -69,7 +74,7 @@ export const useWorkflowAnalysis = (
     } finally {
       if (latest.current === attempt) setRunning(false);
     }
-  }, [nodes, edges, workflowName]);
+  }, [nodes, edges, workflowName, workflowId, sourceFormat]);
 
   const problems = useMemo(
     () => (analysis && current ? analysisProblems(analysis, nodes) : NONE),

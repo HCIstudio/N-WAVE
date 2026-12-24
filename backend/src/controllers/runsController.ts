@@ -217,12 +217,13 @@ export const getRunTrace = (req: Request, res: Response): void => {
   const id = parseRunId(req, res);
   if (!id) return;
   const dir = findRunDir(id);
-  const file = dir ? findRunReports(dir, id).trace : undefined;
-  if (!file) {
-    res.status(404).json({ message: "This run has no trace" });
+  if (!dir) {
+    res.status(404).json({ message: `Unknown run ${id}` });
     return;
   }
-  res.json({ id, tasks: parseTrace(fs.readFileSync(file, "utf8")) });
+  // A run that ended before its first step has no trace: no tasks.
+  const file = findRunReports(dir, id).trace;
+  res.json({ id, tasks: file ? parseTrace(fs.readFileSync(file, "utf8")) : [] });
 };
 
 /** `{ tasks }`: what each task of a run is doing, from Nextflow's log. */

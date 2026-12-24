@@ -89,6 +89,15 @@ describe("useWorkflowRun", () => {
     );
   });
 
+  it("says when a run ended well without running a step", async () => {
+    streamedRun("N-WAVE run: bee_9\n[-        ] SUM   -\n[-        ] COUNT -\n\nNextflow execution completed successfully\n");
+    await hook.result.current.run(DEFAULT_EXECUTION_SETTINGS);
+    await flush();
+    expect(options.showToast).toHaveBeenCalledWith(expect.stringContaining("none of its steps ran"), "warning");
+    expect(options.showToast).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.executionStatus.status.currentStage).toContain("none of its steps ran");
+  });
+
   it("shows the error notice for a failed run, with its log", async () => {
     streamedRun("N-WAVE run: bee_2\nERROR ~ boom\n");
     await hook.result.current.run(DEFAULT_EXECUTION_SETTINGS);

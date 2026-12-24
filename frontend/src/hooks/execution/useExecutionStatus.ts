@@ -399,8 +399,9 @@ export const useExecutionStatus = ({
   }, []);
 
   // Complete execution (success or failure)
+  // `note` is shown in place of how it went.
   const completeExecution = useCallback(
-    (success: boolean, errorMessage?: string) => {
+    (success: boolean, errorMessage?: string, note?: string) => {
       if (progressUpdateInterval.current) {
         clearInterval(progressUpdateInterval.current);
         progressUpdateInterval.current = undefined;
@@ -443,9 +444,8 @@ export const useExecutionStatus = ({
           completedNodes,
           failedNodes,
           overallProgress: 100,
-          currentStage: success
-            ? "Nextflow execution completed successfully"
-            : "Workflow failed",
+          currentStage:
+            note ?? (success ? "Nextflow execution completed successfully" : "Workflow failed"),
         };
       });
 

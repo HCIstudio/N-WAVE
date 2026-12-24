@@ -249,7 +249,7 @@ const WorkflowPageContent: React.FC = () => {
   // Steps or metro map, chosen in the canvas's bar (metroView.ts).
   const metroOn = useFeature("metroMap");
   const metroMode = useMetroMode();
-  const analysis = useWorkflowAnalysis(nodes, edges, workflowName);
+  const analysis = useWorkflowAnalysis(nodes, edges, workflowName, workflowId, workflow.sourceFormat);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   // When steps run: the analysis's conditions with the Parameters node's values.
   const stepConditions = useStepConditions(analysis, nodes, useFeature("conditions") && analysisOn, useFeature("conditions"));
@@ -881,7 +881,7 @@ const WorkflowPageContent: React.FC = () => {
             onCustomNodeDeleteRequested={customNodes.requestDelete}
           />
         )}
-        <div className="grow relative">
+        <div className="grow relative min-h-0">
           {workflow.isLoading && (
             <div className="absolute inset-0 bg-background/80 flex items-center justify-center z-50">
               <div className="text-text-light text-xl flex items-center gap-2">

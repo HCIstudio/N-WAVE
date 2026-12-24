@@ -38,7 +38,7 @@ docker run --rm -i --network none --read-only --tmpfs /tmp \
 - No network: everything the analysis uses is in the image.
 - Nothing of N-WAVE's is mounted; the project exists only in the container's
   `/tmp` while it runs. Nothing is sent to a service outside the installation.
-- A time limit (`NWAVE_BIOFLOW_TIMEOUT`, in seconds, 120 by default).
+- A time limit (`NWAVE_BIOFLOW_TIMEOUT`, in seconds, 300 by default).
 
 Without the image (or with `NWAVE_BIOFLOW=off`), N-WAVE works as before and
 says the analysis isn't available.
@@ -121,10 +121,14 @@ What `analyse.py` works around (N-WAVE keeps this list; it doesn't change their 
 - `get_all_nextflow_files()` starts BioFlow-Insight's own parser again when
   Nextflow's parser was used, so `analyse.py` doesn't call it.
 - A process chosen with a ternary (`(params.flag ? A : B) | C`) isn't found.
-- Nextflow's parser rejects scripts that include plugins (`from 'plugin/nf-schema'`):
-  it can't look them up without network. `analyse.py` then says the code
-  couldn't be checked (a note, not an error) and BioFlow-Insight's own parser
-  reads the structure.
+- Nextflow's parser refuses a whole file for one name it can't find: a plugin's
+  function (it looks plugins up on the network), a class in the project's
+  `lib/`, a class inside another (`groovy.json.JsonGenerator.Options`), and some
+  of Nextflow's own classes. It reads a copy with functions of the same names
+  in place of plugin includes, and `Object` in place of those classes
+  (`ParserCopy`); the code in the result is the project's.
+- The language server crashes on some valid code (nf-core/sarek). When
+  BioFlow-Insight's own parser stops too, the notes say where.
 - The emit of a subworkflow that sets its channel again inside an `if` block
   (`.set { ch_trim_reads }` in nf-core/fastq_trim_fastp_fastqc) isn't
   followed (`frontend/scripts/bioflow/knownDifferences.json`).

@@ -3,13 +3,11 @@
  "tool": {
   "name": "BioFlow-Insight",
   "version": "3.0.1",
-  "engine": "bioflow"
+  "engine": "nls"
  },
  "dsl": "DSL2",
  "error": null,
- "notes": [
-  "Nextflow's parser couldn't check the code: it includes plugins (nf-schema), which the analysis can't read without network. BioFlow-Insight's own parser read the structure."
- ],
+ "notes": [],
  "steps": [
   {
    "id": "A",
@@ -41,7 +39,7 @@
     "id": "op1",
     "kind": "operation",
     "subworkflow": null,
-    "code": "channel.fromList(samplesheetToList(params.input, \"schema.json\"))"
+    "code": "input"
    }
   ],
   "edges": [

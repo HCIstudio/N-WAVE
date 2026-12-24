@@ -147,6 +147,58 @@ export const ownComponentSource =
     return file ? fs.readFileSync(file, "utf8") : undefined;
   };
 
+/** The scripts and configs of the project's own components in `folders`, by path (their tests aside). */
+export const ownComponentFiles = (workflowId: string, folders: string[]): Record<string, string> => {
+  const files: Record<string, string> = {};
+  if (folders.length === 0 || !isValidWorkflowId(workflowId)) return files;
+  for (const { path: file } of listProjectFiles(workflowId)) {
+    if (!/\.(nf|config)$/.test(file)) continue;
+    const used = folders.some((folder) => file === `${folder}.nf` || (file.startsWith(`${folder}/`) && !file.startsWith(`${folder}/tests/`)));
+    const full = used ? projectFilePath(workflowId, file) : null;
+    if (full) files[file] = fs.readFileSync(full, "utf8");
+  }
+  return files;
+};
+
+const INCLUDE_SOURCE = /\bfrom\s+['"](\.{1,2}\/[^'"]+)['"]/g;
+
+/**
+ * The project's stored scripts that `scripts` include by their paths, and what those include, by
+ * path, as Nextflow finds them (`./x`, `./x.nf` or `./x/main.nf`). Not those of `catalogComponents`.
+ */
+export const includedFiles = (workflowId: string, scripts: Record<string, string>, catalogComponents: string[] = []): Record<string, string> => {
+  const found: Record<string, string> = {};
+  if (!isValidWorkflowId(workflowId)) return found;
+  const stored = new Set(listProjectFiles(workflowId).map((entry) => entry.path));
+  const queue = Object.entries(scripts).filter(([file]) => file.endsWith(".nf"));
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    const [from, source] = next;
+    for (const match of source.matchAll(INCLUDE_SOURCE)) {
+      const target = path.posix.join(path.posix.dirname(from), match[1] ?? "");
+      const file = [target, `${target}.nf`, `${target}/main.nf`].find((candidate) => candidate in scripts || stored.has(candidate));
+      if (!file || file in scripts || file in found) continue;
+      if (catalogComponents.some((folder) => file.startsWith(`${folder}/`) || file === `${folder}.nf`)) continue;
+      const full = projectFilePath(workflowId, file);
+      if (!full) continue;
+      const text = fs.readFileSync(full, "utf8");
+      found[file] = text;
+      if (file.endsWith(".nf")) queue.push([file, text]);
+    }
+  }
+  return found;
+};
+
+/** The project's Groovy classes, which Nextflow adds to every script (`lib/Utils.groovy`), by path. */
+export const libFiles = (workflowId: string): Record<string, string> => {
+  const files: Record<string, string> = {};
+  if (!isValidWorkflowId(workflowId)) return files;
+  for (const { path: file } of listProjectFiles(workflowId)) {
+    const full = /^lib\/.+\.groovy$/.test(file) ? projectFilePath(workflowId, file) : null;
+    if (full) files[file] = fs.readFileSync(full, "utf8");
+  }
+  return files;
+};
+
 /**
  * Copy a workflow's project files next to a run's script. A file the run
  * has already (N-WAVE's own) stays, except with `ownComponents`: then the

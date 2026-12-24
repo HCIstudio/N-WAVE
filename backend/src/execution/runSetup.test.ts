@@ -11,6 +11,7 @@ import {
 import { MODULE_CONFIG_FILE, preparePipelineRun, prepareScriptRun } from "./prepareRun";
 import {
   createRunDirectories,
+  linkProjectFiles,
   moveNextflowMetadata,
   openRunDirectories,
   restoreNextflowMetadata,
@@ -114,6 +115,32 @@ describe("run directories", () => {
     expect(fs.readFileSync(path.join(dirs.inputs, "notes.txt"), "utf8")).toBe("text");
   });
 
+  it("lets an imported project read its files by the paths it has in its folder", () => {
+    const dirs = createRunDirectories(root, "flow_links");
+    const write = (file: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dirs.workflow, file)), { recursive: true });
+      fs.writeFileSync(path.join(dirs.workflow, file), text);
+    };
+    for (const file of ["flow.nf", "nextflow.config", "nwave_modules.config", "data/reads.txt", "sheet.csv", "inputs/own.txt", "results/old.txt"]) {
+      write(file, file);
+    }
+    writeInputFiles(dirs.inputs, { "up.txt": "uploaded" });
+    linkProjectFiles(dirs, "flow.nf");
+    const read = (...file: string[]) => fs.readFileSync(path.join(dirs.main, ...file), "utf8");
+    // Started from the run's folder, as plain paths; and by projectDir (workflow/).
+    expect([read("data", "reads.txt"), read("sheet.csv"), read("inputs", "own.txt")]).toEqual(["data/reads.txt", "sheet.csv", "inputs/own.txt"]);
+    expect([read("workflow", "inputs", "own.txt"), read("workflow", "inputs", "up.txt")]).toEqual(["inputs/own.txt", "uploaded"]);
+    // The run's own files stay as they are.
+    expect(fs.readdirSync(dirs.main).sort()).toEqual(["data", "inputs", "nextflow", "results", "sheet.csv", "workflow"]);
+    expect(fs.readdirSync(dirs.results)).toEqual([]);
+
+    // Resumed after the upload was dropped: its link goes, and linking again changes nothing else.
+    writeInputFiles(dirs.inputs, {});
+    linkProjectFiles(dirs, "flow.nf");
+    expect(fs.readdirSync(path.join(dirs.workflow, "inputs"))).toEqual(["own.txt"]);
+    expect(read("inputs", "own.txt")).toBe("inputs/own.txt");
+  });
+
   it("moves Nextflow's metadata into nextflow/", () => {
     const dirs = createRunDirectories(root, "flow_2");
     fs.mkdirSync(path.join(dirs.main, ".nextflow"));
@@ -208,9 +235,13 @@ describe("run folders in the Docker setup", () => {
   it("must be inside the results volume", () => {
     expect(() => assertRunDirInContainerResults("/app/results/demo_2")).not.toThrow();
     expect(() => assertRunDirInContainerResults("/app/results/project/demo")).not.toThrow();
-    expect(() => assertRunDirInContainerResults("/data/out/demo")).toThrow(
+    expect(() => assertRunDirInContainerResults("/data/out/demo", true)).toThrow(
       'In the Docker setup, runs are written inside /app/results, but this run\'s folder is /data/out/demo. Set Output Directory in the execution settings to "results" or a folder inside it.',
     );
-    expect(() => assertRunDirInContainerResults("/app/results-old/demo")).toThrow();
+    expect(() => assertRunDirInContainerResults("/app/results-old/demo", true)).toThrow();
+  });
+
+  it("asks for Nextflow when the backend runs outside a container without it", () => {
+    expect(() => assertRunDirInContainerResults("/home/me/N-WAVE/backend/results/demo", false)).toThrow("no Nextflow is installed");
   });
 });

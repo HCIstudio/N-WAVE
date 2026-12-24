@@ -95,6 +95,12 @@ describe("/api/workflows/:id/project-files", () => {
     await request(app).get(`/api/workflows/${id}/project-files/assets/missing.png`).expect(404);
   });
 
+  it("has none for a built-in demo", async () => {
+    const res = await request(createApp()).get("/api/workflows/builtin%3Ademo-basic/project-files");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ files: [], bytes: 0 });
+  });
+
   it("removes one file, and the folders it leaves empty", async () => {
     const id = await create();
     await put(id, "bin/greet.sh", "echo hi").expect(204);

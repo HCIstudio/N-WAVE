@@ -1,0 +1,98 @@
+{
+ "schema": "n-wave-bioflow/1",
+ "tool": {
+  "name": "BioFlow-Insight",
+  "version": "3.0.1",
+  "engine": "nls"
+ },
+ "dsl": "DSL2",
+ "error": null,
+ "notes": [],
+ "steps": [
+  {
+   "id": "ALIGN",
+   "name": "ALIGN",
+   "process": "ALIGN",
+   "file": "main.nf",
+   "subworkflow": null,
+   "code": "process ALIGN {\n    input:\n    val sample\n\n    output:\n    stdout\n\n    script:\n    \"\"\"\n    echo ${sample} ${task.ext.LABEL}\n    \"\"\"\n}",
+   "conditions": [
+    "Checks.paired(params)"
+   ]
+  },
+  {
+   "id": "CHECK",
+   "name": "CHECK",
+   "process": "CHECK",
+   "file": "main.nf",
+   "subworkflow": null,
+   "code": "process CHECK {\n    input:\n    val sample\n\n    output:\n    val sample\n\n    exec:\n    if (!sample) throw new nextflow.exception.ProcessFailedException(\"No sample\")\n}",
+   "conditions": []
+  }
+ ],
+ "connections": [
+  {
+   "from": "CHECK",
+   "to": "ALIGN"
+  }
+ ],
+ "subworkflows": [],
+ "conditions": [
+  {
+   "condition": "Checks.paired(params)",
+   "steps": [
+    "ALIGN"
+   ]
+  }
+ ],
+ "groups": {
+  "condition": [],
+  "dominator": [],
+  "parallel": []
+ },
+ "specification": {
+  "nodes": [
+   {
+    "id": "ALIGN",
+    "kind": "step",
+    "subworkflow": null,
+    "code": ""
+   },
+   {
+    "id": "CHECK",
+    "kind": "step",
+    "subworkflow": null,
+    "code": ""
+   },
+   {
+    "id": "op1",
+    "kind": "operation",
+    "subworkflow": null,
+    "code": "input"
+   }
+  ],
+  "edges": [
+   {
+    "from": "CHECK",
+    "to": "ALIGN",
+    "label": ""
+   },
+   {
+    "from": "op1",
+    "to": "CHECK",
+    "label": ""
+   }
+  ]
+ },
+ "metrics": {
+  "steps": 2,
+  "processes": 2,
+  "connections": 1,
+  "subworkflow_calls": 0,
+  "subworkflow_depth": 0,
+  "conditions": 1,
+  "conditional_steps": 1,
+  "files": 1,
+  "lines": 43
+ }
+}

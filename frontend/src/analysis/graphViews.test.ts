@@ -6,6 +6,7 @@ import {
   criticalPath,
   type GraphModel,
   graphModel,
+  partsOf,
   layoutGraph,
   type Rect,
   reachOf,
@@ -147,5 +148,19 @@ describe("graph views", () => {
     };
     expect(criticalPath(loop).length).toBeGreaterThan(0);
     expect(layoutGraph(shownGraph(loop, new Set())).nodes.size).toBe(loop.nodes.length);
+  });
+});
+
+describe("the parts of a workflow", () => {
+  it("are the outermost subworkflows, or those inside one that holds most of it", () => {
+    const cluster = (id: string, parent: string | null) => ({ id, name: id, workflow: id, parent });
+    const step = (id: string, subworkflow: string | null) => ({ id, kind: "step" as const, label: id, subworkflow, code: "", conditions: [] });
+    const model: GraphModel = {
+      kind: "dependencies",
+      clusters: [cluster("SETUP", null), cluster("NFCORE_X", null), cluster("X", "NFCORE_X"), cluster("QC", "X"), cluster("ALIGN", "X"), cluster("STATS", "ALIGN")],
+      nodes: [step("s", "SETUP"), step("report", "X"), step("qc1", "QC"), step("qc2", "QC"), step("a1", "ALIGN"), step("a2", "STATS")],
+      edges: [],
+    };
+    expect([...partsOf(model)].sort()).toEqual(["ALIGN", "QC", "SETUP"]);
   });
 });

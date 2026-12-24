@@ -438,7 +438,8 @@ const ExecutionSettingsComponent: React.FC<ExecutionSettingsProps> = ({
                 <option value="22.10.8">22.10.8</option>
               </select>
               <p className={HINT}>
-                The Nextflow runs use. A pipeline that needs a newer one runs with that.
+                The Nextflow runs use. A pipeline that needs a newer one runs with that. Where N-WAVE uses a Nextflow
+                installed on the computer, the default is the installed one.
               </p>
             </div>
 

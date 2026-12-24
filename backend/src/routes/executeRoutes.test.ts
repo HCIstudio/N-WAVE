@@ -174,7 +174,9 @@ describe("run results", () => {
   });
 
   it("lists and serves the run's execution report, timeline and trace", async () => {
-    await request(app).get("/api/execute/runs/rnaseq_1/trace").expect(404);
+    const none = await request(app).get("/api/execute/runs/rnaseq_1/trace").expect(200);
+    expect(none.body.tasks).toEqual([]);
+    await request(app).get("/api/execute/runs/unknown_1/trace").expect(404);
     expect((await request(app).get("/api/execute/runs/rnaseq_1/reports").expect(200)).body).toEqual({
       report: false,
       timeline: false,

@@ -13,7 +13,7 @@ import { importNextflowProject } from "../../workflows/importNextflowWorkflow";
 import { IMPORTED_SOURCE_PATH } from "../../project/preservedSource";
 import { useFeature } from "../../settings/useFeatures";
 import { saveProjectFiles } from "../../api/projectFiles";
-import { type ImportProject, readFolder, readProject, readZip } from "../../workflows/import/readProject";
+import { type ImportProject, inputsNoNodeHolds, looksLikeNextflow, readFolder, readProject, readZip } from "../../workflows/import/readProject";
 
 interface ImportForm {
   name: string;
@@ -33,8 +33,9 @@ const FIELD =
   "w-full rounded-md border border-gray-600 bg-accent p-2 text-text focus:border-nextflow-green focus:outline-hidden";
 const BUTTON = "rounded-md border border-accent px-3 py-2 text-sm text-text hover:bg-accent";
 
-/** A zip by its content (`PK\x03\x04`), whatever its name. */
-const isZip = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+/** A zip by its content (`PK\x03\x04`, or `PK\x05\x06` when it is empty), whatever its name. */
+const isZip = (bytes: Uint8Array) =>
+  bytes[0] === 0x50 && bytes[1] === 0x4b && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06));
 
 const ImportWorkflowDialog: React.FC<{
   isOpen: boolean;
@@ -115,6 +116,13 @@ const ImportWorkflowDialog: React.FC<{
       onError("Nextflow source is required for import.");
       return;
     }
+    const isDawModel = !form.project && looksLikeDawModel(form.source);
+    if (!isDawModel && !looksLikeNextflow(form.source)) {
+      onError(
+        "Nothing to import: this is neither a Nextflow script (no process, workflow or include in it) nor a DAW model.",
+      );
+      return;
+    }
     setIsImporting(true);
     try {
       // Read into a canvas in the browser, then saved like any new workflow.
@@ -124,7 +132,6 @@ const ImportWorkflowDialog: React.FC<{
         description: form.description.trim() || undefined,
         sourceKey: form.fileName || undefined,
       };
-      const isDawModel = !form.project && looksLikeDawModel(form.source);
       const project = isDawModel
         ? { draft: await importDawWorkflow({ ...named, source: form.source }), importedSource: null }
         : await importNextflowProject({
@@ -154,6 +161,7 @@ const ImportWorkflowDialog: React.FC<{
       // With what the import keeps to write the project back as written (its own scripts, the canvas as imported).
       const support: Record<string, Uint8Array> = {
         ...(form.project?.support ?? {}),
+        ...inputsNoNodeHolds(form.project?.inputs ?? {}, draft.nodes),
         ...(project.importedSource ? { [IMPORTED_SOURCE_PATH]: new TextEncoder().encode(JSON.stringify(project.importedSource)) } : {}),
       };
       if (Object.keys(support).length > 0) {

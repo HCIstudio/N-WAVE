@@ -10,7 +10,7 @@
 import type { Node } from "@xyflow/react";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { getNodeParameters } from "../registry/params";
-import { type BioflowResult, nodesOfSteps } from "./bioflow";
+import { type BioflowResult, nodeByName, nodesOfSteps } from "./bioflow";
 
 type Value = string | number | boolean | null;
 /** A value, or unknown (can't be told before the run). */
@@ -204,9 +204,7 @@ export interface NodeConditions {
  * analysed script.
  */
 export const conditionsByNode = (result: BioflowResult, names: Map<string, string>): Map<string, string[]> => {
-  const byName = new Map<string, string>();
-  for (const [nodeId, name] of names) if (!byName.has(name)) byName.set(name, nodeId);
-  const nodeOf = nodesOfSteps(result, byName);
+  const nodeOf = nodesOfSteps(result, nodeByName(names));
   const perNode = new Map<string, string[][]>();
   for (const step of result.steps) {
     const nodeId = nodeOf.get(step.id);

@@ -1,4 +1,4 @@
-// Includes a plugin, which the analysis (without network) can't read.
+// Includes a plugin, which the parser would look up on the network.
 include { samplesheetToList } from 'plugin/nf-schema'
 
 process A {

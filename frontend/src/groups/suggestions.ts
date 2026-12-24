@@ -2,7 +2,7 @@
 // the workflow (#19), as the canvas nodes of their steps.
 
 import type { Node } from "@xyflow/react";
-import { type BioflowResult, nodesOfSteps } from "../analysis/bioflow";
+import { type BioflowResult, nodeByName, nodesOfSteps } from "../analysis/bioflow";
 import { groupOf, isGroupable } from "./groups";
 
 export type SuggestionKind = "condition" | "dominator" | "parallel";
@@ -30,9 +30,7 @@ export const groupSuggestions = (
   names: Map<string, string>,
   nodes: Node[],
 ): GroupSuggestion[] => {
-  const byName = new Map<string, string>();
-  for (const [nodeId, name] of names) if (!byName.has(name)) byName.set(name, nodeId);
-  const nodeOfStep = nodesOfSteps(result, byName);
+  const nodeOfStep = nodesOfSteps(result, nodeByName(names));
   const groupable = new Map(nodes.filter(isGroupable).map((node) => [node.id, node]));
   const order = nodes.map((node) => node.id);
 

@@ -114,6 +114,10 @@ export const WorkflowContext = createContext<IWorkflowContext | undefined>(
   undefined
 );
 
+/** Whether a change is the user's: selecting a node, or React Flow measuring it as it shows, isn't worth saving. */
+const isEdit = (change: NodeChange): boolean =>
+  change.type === "dimensions" ? change.resizing !== undefined : change.type !== "select";
+
 /**
  * Access the workflow context. Throws if used outside a WorkflowProvider, which
  * lets consumers use the value without null checks or non-null assertions.
@@ -155,7 +159,7 @@ export const WorkflowProvider: FC<PropsWithChildren> = ({ children }) => {
         );
         return applyNodeChanges([...own, ...moved], nds);
       });
-      setIsDirty(true);
+      if (folds.length > 0 || own.some(isEdit)) setIsDirty(true);
     },
     []
   );

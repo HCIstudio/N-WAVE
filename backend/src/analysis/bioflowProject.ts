@@ -8,6 +8,14 @@ import path from "node:path";
 import { materializeNfCoreModules } from "../execution/materializeNfCore";
 import { neededComponents } from "../execution/neededComponents";
 import { ensureModulesInstalled, ensureSubworkflowsInstalled } from "../nfcore/library";
+import { includedFiles, libFiles, ownComponentFiles, ownComponentSource } from "../workflows/projectFiles";
+
+/** The imported project the script belongs to: its own copies of nf-core components are read, not the library's. */
+export interface AnalysedWorkflow {
+  workflowId: string;
+  /** Component folders the canvas takes from the library all the same. */
+  catalogComponents?: string[];
+}
 
 export interface AnalysisProject {
   entry: string;
@@ -44,16 +52,21 @@ const readTree = (root: string, files: Record<string, string>, folder = ""): voi
 };
 
 /**
- * Build the project for `nextflowScript`. nf-core components it includes are
- * installed first when missing (from the catalog's pinned commit, as for a
+ * Build the project for `nextflowScript`. nf-core components it includes, and
+ * the workflow's project has no copy of, are installed first when missing (from the catalog's pinned commit, as for a
  * run): that is the backend downloading them, never the analysis itself.
  */
 export const buildAnalysisProject = async (
   nextflowScript: string,
-  extraFiles: Record<string, string> = {}
+  extraFiles: Record<string, string> = {},
+  workflow?: AnalysedWorkflow
 ): Promise<AnalysisProject> => {
   const script = blankNwaveConfig(nextflowScript);
-  const components = neededComponents(script, (folder) => extraFiles[`${folder}/main.nf`] ?? extraFiles[`${folder}.nf`]);
+  const ownSource = workflow ? ownComponentSource(workflow.workflowId, workflow.catalogComponents) : () => undefined;
+  const components = neededComponents(
+    [script, ...Object.entries(extraFiles).flatMap(([file, content]) => (file.endsWith(".nf") ? [content] : []))].join("\n"),
+    (folder) => extraFiles[`${folder}/main.nf`] ?? extraFiles[`${folder}.nf`] ?? ownSource(folder)
+  );
   await ensureModulesInstalled(components.modules);
   await ensureSubworkflowsInstalled(components.subworkflows);
 
@@ -62,11 +75,15 @@ export const buildAnalysisProject = async (
     materializeNfCoreModules(components, [folder]);
     const files: Record<string, string> = {};
     readTree(folder, files);
+    // The project's own components, and the classes its scripts may use (lib/).
+    if (workflow) Object.assign(files, ownComponentFiles(workflow.workflowId, components.own), libFiles(workflow.workflowId));
     for (const [file, content] of Object.entries(extraFiles)) {
       if (!isProjectPath(file)) throw new Error(`Not a file inside the project: ${file}`);
       if (file !== "main.nf") files[file] = content;
     }
     files["main.nf"] = script;
+    // Scripts as written include the project's files by their paths, components beside them too.
+    if (workflow) Object.assign(files, includedFiles(workflow.workflowId, files, workflow.catalogComponents));
     return { entry: "main.nf", files };
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });

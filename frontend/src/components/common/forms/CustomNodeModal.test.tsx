@@ -154,19 +154,26 @@ describe("CustomNodeModal", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it("needs at least one file input", async () => {
-    const { user } = setup();
-    await replaceSource(
-      user,
-      'process ONLY_VALUES {\n  input:\n  val name\n  output:\n  path "o.txt", emit: o\n}',
-    );
+  it("saves a process without file inputs or outputs", async () => {
+    const { user, onSaved } = setup();
+    await replaceSource(user, 'process ONLY_VALUES {\n  input:\n  val name\n  script:\n  "echo $name"\n}');
 
     expect(screen.getByText("No file inputs inferred.")).toBeTruthy();
+    expect(screen.getByText("No outputs inferred.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save Node" }));
-    expect(
-      screen.getByText("Add at least one file input."),
-    ).toBeTruthy();
-    expect(persistCustomNode).not.toHaveBeenCalled();
+    expect(savedNode(onSaved)).toMatchObject({ processName: "ONLY_VALUES", inputs: [{ name: "name" }], outputs: [] });
+  });
+
+  it("shows the node's own ports when it opens after it was closed", async () => {
+    const source = 'process SECOND {\n  input:\n  path a\n  output:\n  path "b.txt", emit: b\n  script:\n  "cat $a > b.txt"\n}';
+    const parsed = parseCustomNodeSource(source);
+    const node = createStoredCustomNode({ label: "SECOND", description: "", icon: "Code", source }, parsed, parsed);
+    const props = { onClose: vi.fn(), onSaved: vi.fn() };
+    const view = render(<CustomNodeModal isOpen={false} {...props} />);
+    view.rerender(<CustomNodeModal isOpen node={node} {...props} />);
+    // Not the example process's (input_file, max_lines).
+    expect(section("File Inputs").getByDisplayValue("a")).toBeTruthy();
+    expect(screen.getByText("No settings inferred.")).toBeTruthy();
   });
 
   it("names definitions the code declares but the node lacks", async () => {
@@ -226,14 +233,12 @@ describe("CustomNodeModal", () => {
   it("adds and removes file inputs and outputs", async () => {
     const { user } = setup();
     const files = section("File Inputs");
-    expect((files.getByLabelText("Remove file input 1") as HTMLButtonElement).disabled).toBe(true);
     await user.click(files.getByRole("button", { name: "Add file input" }));
     expect(files.getByText("File Input 2")).toBeTruthy();
     await user.click(files.getByLabelText("Remove file input 2"));
     expect(files.queryByText("File Input 2")).toBeNull();
 
     const outputs = section("Outputs");
-    expect((outputs.getByLabelText("Remove output 1") as HTMLButtonElement).disabled).toBe(true);
     await user.click(outputs.getByRole("button", { name: "Add output" }));
     expect(outputs.getByText("Output 2")).toBeTruthy();
     await user.click(outputs.getByLabelText("Remove output 1"));
