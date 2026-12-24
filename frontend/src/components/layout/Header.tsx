@@ -44,7 +44,7 @@ const Header: React.FC<HeaderProps> = ({
     if (!isDropdownOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      if (document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
       setDropdownOpen(false);
       buttonRef.current?.focus();
     };
