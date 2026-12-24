@@ -129,7 +129,7 @@ Each run has a folder in the output directory, named by the naming pattern, for 
 | In the run folder | What it holds |
 | --- | --- |
 | `results/` | The published outputs: Display Output files, and each nf-core node's `<node name>/` folder. |
-| `inputs/` | The uploaded files and samplesheets. |
+| `inputs/` | The uploaded files and samplesheets. The files of an imported project are in `workflow/`, with links to them next to it, so the plain paths in its code work. |
 | `workflow/` | The script and config that ran. |
 | `nextflow/` | Nextflow's work folders (the run cache) and its log. |
 | `nwave_reports/<run>/` | Nextflow's execution report, timeline and trace (`execution_trace.txt`, tab separated) of each run, also of resumed ones. |
