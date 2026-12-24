@@ -28,6 +28,8 @@ import { type EndedRun, notifyRunEnded } from "../../notifications/runNotificati
 import {
   buildRunRequest,
   findRunProblem,
+  NOTHING_RAN,
+  nothingRan,
   readRecordedOutcome,
   readRunOutcome,
   type RunOutcome,
@@ -240,7 +242,13 @@ export const useWorkflowRun = ({
     if (outcome.kind === "cancelled") return;
 
     const failed = outcome.kind === "failed";
-    executionStatus.completeExecution(!failed, failed ? text : undefined);
+    const idle = !failed && nothingRan(text);
+    executionStatus.completeExecution(!failed, failed ? text : undefined, idle ? NOTHING_RAN : undefined);
+    if (idle) {
+      showToast(NOTHING_RAN, "warning");
+      setError(null);
+      return;
+    }
     if (!failed) {
       showToast(
         "Workflow executed successfully. Its results are listed in the run panel.",

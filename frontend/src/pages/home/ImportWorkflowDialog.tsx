@@ -13,7 +13,7 @@ import { importNextflowProject } from "../../workflows/importNextflowWorkflow";
 import { IMPORTED_SOURCE_PATH } from "../../project/preservedSource";
 import { useFeature } from "../../settings/useFeatures";
 import { saveProjectFiles } from "../../api/projectFiles";
-import { type ImportProject, looksLikeNextflow, readFolder, readProject, readZip } from "../../workflows/import/readProject";
+import { type ImportProject, inputsNoNodeHolds, looksLikeNextflow, readFolder, readProject, readZip } from "../../workflows/import/readProject";
 
 interface ImportForm {
   name: string;
@@ -161,6 +161,7 @@ const ImportWorkflowDialog: React.FC<{
       // With what the import keeps to write the project back as written (its own scripts, the canvas as imported).
       const support: Record<string, Uint8Array> = {
         ...(form.project?.support ?? {}),
+        ...inputsNoNodeHolds(form.project?.inputs ?? {}, draft.nodes),
         ...(project.importedSource ? { [IMPORTED_SOURCE_PATH]: new TextEncoder().encode(JSON.stringify(project.importedSource)) } : {}),
       };
       if (Object.keys(support).length > 0) {

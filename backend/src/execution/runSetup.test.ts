@@ -11,6 +11,7 @@ import {
 import { MODULE_CONFIG_FILE, preparePipelineRun, prepareScriptRun } from "./prepareRun";
 import {
   createRunDirectories,
+  linkProjectFiles,
   moveNextflowMetadata,
   openRunDirectories,
   restoreNextflowMetadata,
@@ -112,6 +113,32 @@ describe("run directories", () => {
     expect(written.equals(gzip)).toBe(true);
     expect(zlib.gunzipSync(written).toString()).toBe("@read1\nACGT\n+\nIIII\n");
     expect(fs.readFileSync(path.join(dirs.inputs, "notes.txt"), "utf8")).toBe("text");
+  });
+
+  it("lets an imported project read its files by the paths it has in its folder", () => {
+    const dirs = createRunDirectories(root, "flow_links");
+    const write = (file: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dirs.workflow, file)), { recursive: true });
+      fs.writeFileSync(path.join(dirs.workflow, file), text);
+    };
+    for (const file of ["flow.nf", "nextflow.config", "nwave_modules.config", "data/reads.txt", "sheet.csv", "inputs/own.txt", "results/old.txt"]) {
+      write(file, file);
+    }
+    writeInputFiles(dirs.inputs, { "up.txt": "uploaded" });
+    linkProjectFiles(dirs, "flow.nf");
+    const read = (...file: string[]) => fs.readFileSync(path.join(dirs.main, ...file), "utf8");
+    // Started from the run's folder, as plain paths; and by projectDir (workflow/).
+    expect([read("data", "reads.txt"), read("sheet.csv"), read("inputs", "own.txt")]).toEqual(["data/reads.txt", "sheet.csv", "inputs/own.txt"]);
+    expect([read("workflow", "inputs", "own.txt"), read("workflow", "inputs", "up.txt")]).toEqual(["inputs/own.txt", "uploaded"]);
+    // The run's own files stay as they are.
+    expect(fs.readdirSync(dirs.main).sort()).toEqual(["data", "inputs", "nextflow", "results", "sheet.csv", "workflow"]);
+    expect(fs.readdirSync(dirs.results)).toEqual([]);
+
+    // Resumed after the upload was dropped: its link goes, and linking again changes nothing else.
+    writeInputFiles(dirs.inputs, {});
+    linkProjectFiles(dirs, "flow.nf");
+    expect(fs.readdirSync(path.join(dirs.workflow, "inputs"))).toEqual(["own.txt"]);
+    expect(read("inputs", "own.txt")).toBe("inputs/own.txt");
   });
 
   it("moves Nextflow's metadata into nextflow/", () => {

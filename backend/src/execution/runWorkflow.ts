@@ -36,6 +36,7 @@ import {
 } from "./resources";
 import {
   createRunDirectories,
+  linkProjectFiles,
   moveNextflowMetadata,
   openRunDirectories,
   restoreNextflowMetadata,
@@ -76,6 +77,8 @@ export interface WorkflowRunRequest {
   projectScripts?: Record<string, string>;
   /** Run with the project's own nextflow.config (N-WAVE's config comes after it, so it wins). */
   projectConfig?: boolean;
+  /** The script is the project's own code as written. */
+  asWritten?: boolean;
 }
 
 /** Headers for the streamed run output. */
@@ -281,14 +284,16 @@ export const runNextflowWorkflow = async (
     }
     // An imported project's other files (lib/, bin/, assets/, …) next to the
     // script, where its code finds them (projectDir).
+    let copied = 0;
     if (!pipeline && request.workflowId) {
-      const copied = copyProjectFilesInto(request.workflowId, dirs.workflow, {
+      copied = copyProjectFilesInto(request.workflowId, dirs.workflow, {
         ownComponents: true,
         catalogComponents: request.catalogComponents ?? [],
         withConfig: request.projectConfig === true,
       });
       if (copied > 0) send(`N-WAVE: added ${copied} file${copied === 1 ? "" : "s"} of the imported project (lib/, bin/, assets/, …)\n`);
     }
+    if (request.asWritten || copied > 0) linkProjectFiles(dirs, `${name}.nf`);
     if (resumed) restoreNextflowMetadata(dirs);
 
     const selectedNextflowVersion =

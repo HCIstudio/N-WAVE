@@ -243,6 +243,16 @@ export const readRunOutcome = (output: string): RunOutcome => {
 };
 
 /**
+ * Whether a run ended well without running a step: Nextflow lists its processes without a task
+ * (`[-        ] FASTQC -`). Its channels were empty, mostly because a path matched no file.
+ */
+export const nothingRan = (output: string): boolean =>
+  /^\[-\s+\] \S/m.test(output) && !/\[(?:[0-9a-f]{2}\/[0-9a-f]{6}|skipped)/.test(output);
+
+export const NOTHING_RAN =
+  "The run ended without an error, but none of its steps ran: the channels they read were empty. Check the input files and the paths in the parameters.";
+
+/**
  * How a run went that this page followed instead of starting: its recorded
  * status decides, its log says why.
  */

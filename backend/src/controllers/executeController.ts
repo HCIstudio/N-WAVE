@@ -114,6 +114,7 @@ export const executeProcess = async (req: Request, res: Response): Promise<void>
         catalogComponents,
         projectScripts,
         projectConfig,
+        asWritten,
       },
       res
     );

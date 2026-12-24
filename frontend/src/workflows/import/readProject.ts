@@ -5,7 +5,7 @@
 // workflow keeps for its runs and its export.
 
 import { resolvedConfig } from "../../project/projectConfig";
-import { encodeFileContent, type FileContent } from "../../utils/fileContent";
+import { encodeFileContent, type FileContent, fileBytes } from "../../utils/fileContent";
 
 export interface ImportProject {
   /** The main script's path among the files (`main.nf`). */
@@ -115,6 +115,20 @@ export const readProject = (entries: Record<string, string | Uint8Array>): Impor
     support[relative] = bytes;
   }
   return { path: main, source: files[main], files, config: files["nextflow.config"] === undefined ? "" : resolvedConfig(files), inputs, support, skipped };
+};
+
+/**
+ * The files of a project's inputs/ folder that no node holds, by path from the project folder: kept
+ * with its other files, since its code reads them itself (`params.reads = 'inputs/*.fastq.gz'`).
+ */
+export const inputsNoNodeHolds = (
+  inputs: Record<string, FileContent>,
+  nodes: Array<{ data: { files?: Array<{ name: string }>; samplesheetFileName?: string } }>,
+): Record<string, Uint8Array> => {
+  const held = new Set(nodes.flatMap(({ data }) => [...(data.files ?? []).map((file) => file.name), data.samplesheetFileName]));
+  return Object.fromEntries(
+    Object.entries(inputs).flatMap(([name, content]) => (held.has(name) ? [] : [[`inputs/${name}`, fileBytes(content)]])),
+  );
 };
 
 /** Whether a text can be a Nextflow script: it has a process, a workflow or an include. */
