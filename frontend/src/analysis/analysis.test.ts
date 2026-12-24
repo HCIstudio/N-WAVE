@@ -9,7 +9,7 @@ const node = (id: string, data: Partial<NodeData> = {}): Node<NodeData> =>
   ({ id, type: "process", position: { x: 0, y: 0 }, data: { label: id, ...data } }) as Node<NodeData>;
 const nodes = [node("qc"), node("fastqc", { nwaveNfCoreModuleId: "nf-core/fastqc" }), node("sub", { nwaveNfCoreModuleId: "nf-core/subworkflows/bam_stats_samtools" })];
 
-const bioflow = (error: BioflowResult["error"]) => ({ status: "done", result: { error } as BioflowResult }) as const;
+const bioflow = (error: BioflowResult["error"]) => ({ status: "done", result: { error, steps: [], subworkflows: [] } as unknown as BioflowResult }) as const;
 
 const analysis = (overrides: Partial<WorkflowAnalysis>): WorkflowAnalysis => ({
   script: "",

@@ -77,6 +77,13 @@ export const nodesForSteps = (
   return nodesOfSteps(result, byName);
 };
 
+/** The nodes by their name in the script (`names`: each node's name); the first where two have the same. */
+export const nodeByName = (names: Map<string, string>): Map<string, string> => {
+  const byName = new Map<string, string>();
+  for (const [nodeId, name] of names) if (!byName.has(name)) byName.set(name, nodeId);
+  return byName;
+};
+
 /**
  * Each step's canvas node, by the nodes' names in the script: the outermost
  * of its subworkflows that is a node (an nf-core subworkflow node), else the

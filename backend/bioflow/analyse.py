@@ -121,16 +121,96 @@ def include_aliases(source: str) -> dict[str, list[str]]:
     return aliases
 
 
-PLUGIN_INCLUDE = re.compile(r"""from\s+['"]plugin/([\w.-]+)['"]""")
+PLUGIN_BLOCK = re.compile(r"""^([ \t]*)include\s*\{([^}]*)\}\s*from\s+['"]plugin/[\w.-]+['"][ \t]*;?""", re.MULTILINE)
+# A class by its full name (`new groovy.json.JsonGenerator.Options()`), not a variable's fields (`task.ext.X`).
+FULL_CLASS = re.compile(r"(?<![\w.$'\"/])((?:groovyx?|nextflow|javax?|org|com|net|io)\.(?:[a-z]\w*\.)*[A-Z]\w*(?:\.[A-Z]\w*)*)(?![\w.]*['\"/])\b")
 
 
-def plugins_included(project: Path) -> list[str]:
-    """The plugins the project's scripts include (`from 'plugin/nf-schema'`)."""
-    plugins = set()
-    for script in project.rglob("*.nf"):
-        with contextlib.suppress(OSError):
-            plugins.update(PLUGIN_INCLUDE.findall(script.read_text()))
-    return sorted(plugins)
+def plugin_stubs(match: re.Match) -> str:
+    """Functions with the names a plugin include brings in, in its place."""
+    names = []
+    for item in re.split(r"[;\n]", re.sub(r"//[^\n]*", "", match.group(2))):
+        parts = item.split()
+        if parts:
+            names.append(parts[-1])
+    arguments = ", ".join(f"arg{index} = null" for index in range(1, 9))
+    return "\n".join(f"{match.group(1)}def {name}({arguments}) {{ return null }}" for name in names)
+
+
+def class_exists(name: str) -> bool:
+    """Whether Nextflow's parser finds the class: not one inside another (`a.b.C.D`), nor one the package doesn't bundle."""
+    import jpype
+
+    if name.rsplit(".", 2)[-2][0].isupper():
+        return False
+    try:
+        jpype.JClass(name)
+    except Exception:
+        return False
+    return True
+
+
+class ParserCopy:
+    """
+    The project as Nextflow's bundled parser can read it, in a folder of its
+    own. The parser looks plugins up on the network, which the analysis
+    doesn't have, and knows neither all of Nextflow's classes nor those in the
+    project's lib/ folder; one it can't find makes it refuse the whole file.
+    So the copy has functions of the same names in place of plugin includes,
+    and `Object` in place of those classes. Neither says anything about steps
+    or channels. `original()` gives a step's code back as the project has it.
+    """
+
+    def __init__(self, project: Path, folder: Path) -> None:
+        import jpype
+        from src.nextflow.language_server import Language_Server
+
+        if not jpype.isJVMStarted():
+            Language_Server()
+        lib = sorted(path.stem for path in project.glob("lib/**/*.groovy") if path.stem.isidentifier())
+        self.lib_class = re.compile(rf"(?<![\w.$'\"/])(?:{'|'.join(lib)})(\.\w+\s*\(|\s*\()") if lib else None
+        # Changed lines and calls (`Object.paired(` for `Checks.paired(`), and how the project has them.
+        self.lines: dict[str, str] = {}
+        self.calls: dict[str, str] = {}
+        known: dict[str, bool] = {}
+
+        def full_class(match: re.Match) -> str:
+            name = match.group(1)
+            if name not in known:
+                known[name] = class_exists(name)
+            return name if known[name] else "Object"
+
+        def lib_call(match: re.Match) -> str:
+            changed = f"Object{match.group(1)}"
+            if match.group(1).startswith("."):
+                self.calls[changed] = match.group(0)
+            return changed
+
+        for script in project.rglob("*.nf"):
+            source = script.read_text()
+            adapted = []
+            for line in source.split("\n"):
+                changed = FULL_CLASS.sub(full_class, line)
+                if self.lib_class:
+                    changed = self.lib_class.sub(lib_call, changed)
+                if changed != line:
+                    self.lines[changed] = line
+                adapted.append(changed)
+            target = folder / script.relative_to(project)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(PLUGIN_BLOCK.sub(plugin_stubs, "\n".join(adapted)))
+
+    def original(self, code: str) -> str:
+        lines = []
+        for line in code.split("\n"):
+            if line in self.lines:
+                line = self.lines[line]
+            else:
+                # Part of a line: a condition, a channel operation.
+                for changed, written in self.calls.items():
+                    line = line.replace(changed, written)
+            lines.append(line)
+        return "\n".join(lines)
 
 
 ADDRESS = re.compile(r"\dx\w+")
@@ -164,10 +244,12 @@ class LiveObjects:
 
 
 class Analysis:
-    def __init__(self, workflow, project: Path, main_file: str):
+    def __init__(self, workflow, project: Path, main_file: str, original=lambda code: code):
         self.workflow = workflow
         self.get_object = LiveObjects()
         self.project = project
+        # Code as the project has it (ParserCopy.original).
+        self.original = original
         self.main_file = main_file
         self.subworkflow_ids: list[dict] = []
         self.doc_steps: list[dict] = []
@@ -183,7 +265,7 @@ class Analysis:
             for node in level["nodes"]:
                 process = self.get_object(node["id"])
                 alias = str(process.get_alias())
-                code = process.get_code()
+                code = self.original(process.get_code())
                 step_id = ".".join([*path, alias])
                 while step_id in self.step_ids.values():
                     step_id += "_"
@@ -212,7 +294,9 @@ class Analysis:
                 if alias == name:
                     alias = self.call_alias(name, parent_file)
                 sub_id = ".".join([*path, alias])
-                doc["subworkflows"].append({"id": sub_id, "name": alias, "workflow": name, "file": file, "parent": parent})
+                # Calls of one subworkflow whose aliases are lost (call_alias) are one here.
+                if all(known["id"] != sub_id for known in doc["subworkflows"]):
+                    doc["subworkflows"].append({"id": sub_id, "name": alias, "workflow": name, "file": file, "parent": parent})
                 self.subworkflow_ids.append({"id": sub_id, "path": [*path, alias], "workflow_path": [*path, name]})
                 visit(sub, [*path, alias], sub_id, file)
 
@@ -295,7 +379,7 @@ class Analysis:
             ids[key] = op_id
             code = ""
             with contextlib.suppress(Exception):
-                code = str(element.get_code()).strip()
+                code = self.original(str(element.get_code()).strip())
             nodes.append({"id": op_id, "kind": "operation", "subworkflow": subworkflow, "code": code})
             return op_id
 
@@ -337,7 +421,7 @@ class Analysis:
         conditions = self.workflow.get_most_influential_conditions(True)
         by_condition: dict[str, set[str]] = {}
         for condition, elements in conditions.items():
-            value = str(condition.get_value()).strip()
+            value = self.original(str(condition.get_value()).strip())
             steps = {step for step in (self.step_of(element) for element in elements) if step}
             if value and steps:
                 by_condition.setdefault(value, set()).update(steps)
@@ -405,7 +489,11 @@ def analyse(project: Path, entry: str) -> dict:
 
     # BioFlow-Insight prints (its citation, progress) and writes a results
     # folder; neither may reach N-WAVE's output or the project.
-    with tempfile.TemporaryDirectory(prefix="bioflow-") as results, contextlib.redirect_stdout(sys.stderr):
+    with (
+        tempfile.TemporaryDirectory(prefix="bioflow-") as results,
+        tempfile.TemporaryDirectory(prefix="parser-") as parser_folder,
+        contextlib.redirect_stdout(sys.stderr),
+    ):
         from src.workflow import Workflow  # bioflow-insight's package is called `src`
 
         cwd = os.getcwd()
@@ -429,34 +517,34 @@ def analyse(project: Path, entry: str) -> dict:
                 doc = base_document(engine)
                 doc["dsl"] = dsl
                 analysis = Analysis(workflow, project, entry)
+                read_from = project
                 try:
                     if engine == "nls":
+                        read_from = Path(parser_folder).resolve()
+                        copied = ParserCopy(project, read_from)
+                        workflow = Workflow(str(read_from / entry), display_info=False, output_dir=results)
+                        analysis = Analysis(workflow, project, entry, copied.original)
                         workflow.initialise_with_language_server()
                     else:
                         workflow.initialise_with_bioflow()
                     graph = workflow.get_process_dependency_graph_dico()
                     analysis.read_graph(graph, doc)
                 except Exception as error:
-                    doc["error"] = parser_error or read_error(error, project)
+                    found = read_error(error, read_from)
                     if engine != engines[-1]:
-                        parser_error = read_error(error, project)
+                        parser_error = found
                         continue
+                    if parser_error:
+                        # Neither parser read it: the first one's error, and where the second stopped.
+                        where = f" in {found['file']}" if found["file"] else ""
+                        notes.append(f"BioFlow-Insight's own parser couldn't read the code either{where}: {found['message']}")
+                    doc["error"] = parser_error or found
                     break
                 if parser_error:
-                    plugins = plugins_included(project)
-                    if parser_error["code"] == "ewlsif" and plugins:
-                        # Not an error in the code: the bundled parser can't
-                        # read plugins (it has no network to look them up).
-                        notes.append(
-                            "Nextflow's parser couldn't check the code: it includes plugins "
-                            f"({', '.join(plugins)}), which the analysis can't read without network. "
-                            "BioFlow-Insight's own parser read the structure."
-                        )
-                    else:
-                        # The code has an error Nextflow's parser found; the
-                        # structure comes from BioFlow-Insight's own parser.
-                        doc["error"] = parser_error
-                        notes.append("Nextflow's parser found an error, so BioFlow-Insight's own parser read the structure.")
+                    # The code has an error Nextflow's parser found; the
+                    # structure comes from BioFlow-Insight's own parser.
+                    doc["error"] = parser_error
+                    notes.append("Nextflow's parser found an error, so BioFlow-Insight's own parser read the structure.")
                 try:
                     analysis.read_conditions(doc)
                 except Exception as error:

@@ -134,6 +134,24 @@ const chainOf = (cluster: string | null, byId: Map<string, GraphCluster>): strin
   return chain;
 };
 
+/**
+ * The subworkflows to collapse to see the workflow as its parts: the outermost
+ * ones, but not those most of it is in (a pipeline's `NFCORE_RNASEQ` › `RNASEQ`):
+ * of those, the ones inside.
+ */
+export const partsOf = (model: GraphModel): Set<string> => {
+  const byId = new Map(model.clusters.map((cluster) => [cluster.id, cluster]));
+  const holds = new Map<string, number>();
+  for (const node of model.nodes) for (const id of chainOf(node.subworkflow, byId)) holds.set(id, (holds.get(id) ?? 0) + 1);
+  const wraps = (id: string) => (holds.get(id) ?? 0) > model.nodes.length / 2 && model.clusters.some((cluster) => cluster.parent === id);
+  return new Set(
+    model.clusters.filter(({ id, parent }) => !wraps(id) && chainOf(parent, byId).every(wraps)).map((cluster) => cluster.id),
+  );
+};
+
+/** A graph with more nodes than this opens as its parts. */
+export const LARGE_GRAPH = 60;
+
 /** The graph as drawn when `collapsed` clusters are each one box. */
 export const shownGraph = (model: GraphModel, collapsed: ReadonlySet<string>): ShownGraph => {
   const byId = new Map(model.clusters.map((cluster) => [cluster.id, cluster]));

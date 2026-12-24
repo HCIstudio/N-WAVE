@@ -1,6 +1,6 @@
 // A read-only view of the workflow's code, in place of the editor: the
 // specification graph or the process dependency graph, from BioFlow-Insight's
-// analysis of the generated code (analysis/graphViews.ts). Drawn as a
+// analysis of the code (analysis/graphViews.ts). Drawn as a
 // blueprint with a title block, so it can't be mistaken for the editor, with
 // a side panel of what the structure tells. Opening it analyses the workflow
 // when its analysis isn't current.
@@ -22,13 +22,15 @@ import { Loader, Minimize2, Maximize2, PanelRightClose, PanelRightOpen, RefreshC
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { logActivity } from "../../activity/activityLog";
-import { nodesOfSteps, BIOFLOW_PAPER_URL } from "../../analysis/bioflow";
+import { BIOFLOW_PAPER_URL, nodeByName, nodesOfSteps } from "../../analysis/bioflow";
 import {
   CLUSTER_PREFIX,
   type GraphKind,
   type GraphModel,
   graphModel,
+  LARGE_GRAPH,
   layoutGraph,
+  partsOf,
   reachOf,
   shownGraph,
   structureInsight,
@@ -84,7 +86,7 @@ const TitleBlock: React.FC<{ kind: GraphKind; onBack: () => void; status?: React
     </span>
     <span className="blueprint-subtitle">Read-only · not the editor</span>
     <p className="blueprint-help">
-      {GRAPH_VIEWS[kind].help} Drawn from the workflow&apos;s generated code by{" "}
+      {GRAPH_VIEWS[kind].help} Drawn from the workflow&apos;s code by{" "}
       <a href={BIOFLOW_PAPER_URL} target="_blank" rel="noreferrer" className="underline">
         BioFlow-Insight
       </a>
@@ -203,6 +205,19 @@ const GraphView: React.FC<GraphViewProps> = ({ kind, analysis, unavailable, onBa
       </Message>
     );
   }
+  if (model.nodes.length === 0 && result.bioflow.result.error) {
+    return (
+      <Message kind={kind} onBack={onBack}>
+        <p className="font-semibold">BioFlow-Insight couldn&apos;t read the workflow</p>
+        <p className="mt-1 text-sky-100/90">{result.bioflow.result.error.message}</p>
+        {result.bioflow.result.notes.map((note) => (
+          <p key={note} className="mt-1 text-sky-100/90">
+            {note}
+          </p>
+        ))}
+      </Message>
+    );
+  }
   if (model.nodes.length === 0) {
     return (
       <Message kind={kind} onBack={onBack}>
@@ -211,7 +226,7 @@ const GraphView: React.FC<GraphViewProps> = ({ kind, analysis, unavailable, onBa
       </Message>
     );
   }
-  const stepNodes = nodesOfSteps(result.bioflow.result, result.names);
+  const stepNodes = nodesOfSteps(result.bioflow.result, nodeByName(result.names));
   return (
     <ReactFlowProvider key={kind}>
       <DrawnGraph
@@ -254,7 +269,7 @@ const DrawnGraph: React.FC<{
   const { fitView, setViewport } = useReactFlow();
   const paneWidth = useStore((store) => store.width);
   const paneHeight = useStore((store) => store.height);
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => (model.nodes.length > LARGE_GRAPH ? partsOf(model) : new Set()));
   const [selected, setSelected] = useState<string | null>(null);
   const [showPath, setShowPath] = useState(false);
   const [insightOpen, setInsightOpen] = useState(true);
@@ -281,7 +296,9 @@ const DrawnGraph: React.FC<{
       return;
     }
     const zoom = Math.max(fit, READABLE_ZOOM);
-    void setViewport({ x: 40 - left * zoom, y: paneHeight / 2 - ((top + bottom) / 2) * zoom, zoom });
+    // Its first box, not the middle of the whole: a long graph is empty there.
+    const first = [...layout.nodes.values()].reduce((found, rect) => (rect.x < found.x ? rect : found));
+    void setViewport({ x: 40 - left * zoom, y: paneHeight / 2 - (first.y + first.height / 2) * zoom, zoom });
   }, [layout, paneWidth, paneHeight, fitView, setViewport]);
 
   const labelOf = (id: string) => {
@@ -506,7 +523,7 @@ const DrawnGraph: React.FC<{
                 <button
                   type="button"
                   onClick={() => {
-                    setCollapsed(new Set(model.clusters.filter((c) => c.parent === null).map((c) => c.id)));
+                    setCollapsed(partsOf(model));
                     setSelected(null);
                   }}
                   className="flex items-center gap-1 rounded-sm border border-sky-200/50 bg-[#10345e]/90 px-2 py-1 text-xs text-sky-50 hover:bg-[#10345e]"

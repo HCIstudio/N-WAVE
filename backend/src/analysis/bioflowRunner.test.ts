@@ -13,12 +13,12 @@ import {
 } from "./bioflowRunner";
 
 describe("readBioflowConfig", () => {
-  it("uses the image of N-WAVE's version, 120 s and on by default", () => {
+  it("uses the image of N-WAVE's version, 300 s and on by default", () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
     expect(readBioflowConfig({})).toEqual({
       enabled: true,
       image: `${BIOFLOW_IMAGE_REPOSITORY}:${version}`,
-      timeoutSeconds: 120,
+      timeoutSeconds: 300,
     });
   });
 
@@ -26,7 +26,7 @@ describe("readBioflowConfig", () => {
     expect(
       readBioflowConfig({ NWAVE_BIOFLOW: "off", NWAVE_BIOFLOW_IMAGE: "local/bioflow:dev", NWAVE_BIOFLOW_TIMEOUT: "30" })
     ).toEqual({ enabled: false, image: "local/bioflow:dev", timeoutSeconds: 30 });
-    expect(readBioflowConfig({ NWAVE_BIOFLOW_TIMEOUT: "soon" }).timeoutSeconds).toBe(120);
+    expect(readBioflowConfig({ NWAVE_BIOFLOW_TIMEOUT: "soon" }).timeoutSeconds).toBe(300);
   });
 });
 

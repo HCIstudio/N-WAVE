@@ -8,7 +8,7 @@ import path from "node:path";
 import { materializeNfCoreModules } from "../execution/materializeNfCore";
 import { neededComponents } from "../execution/neededComponents";
 import { ensureModulesInstalled, ensureSubworkflowsInstalled } from "../nfcore/library";
-import { ownComponentFiles, ownComponentSource } from "../workflows/projectFiles";
+import { includedFiles, libFiles, ownComponentFiles, ownComponentSource } from "../workflows/projectFiles";
 
 /** The imported project the script belongs to: its own copies of nf-core components are read, not the library's. */
 export interface AnalysedWorkflow {
@@ -64,7 +64,7 @@ export const buildAnalysisProject = async (
   const script = blankNwaveConfig(nextflowScript);
   const ownSource = workflow ? ownComponentSource(workflow.workflowId, workflow.catalogComponents) : () => undefined;
   const components = neededComponents(
-    script,
+    [script, ...Object.entries(extraFiles).flatMap(([file, content]) => (file.endsWith(".nf") ? [content] : []))].join("\n"),
     (folder) => extraFiles[`${folder}/main.nf`] ?? extraFiles[`${folder}.nf`] ?? ownSource(folder)
   );
   await ensureModulesInstalled(components.modules);
@@ -75,12 +75,15 @@ export const buildAnalysisProject = async (
     materializeNfCoreModules(components, [folder]);
     const files: Record<string, string> = {};
     readTree(folder, files);
-    if (workflow) Object.assign(files, ownComponentFiles(workflow.workflowId, components.own));
+    // The project's own components, and the classes its scripts may use (lib/).
+    if (workflow) Object.assign(files, ownComponentFiles(workflow.workflowId, components.own), libFiles(workflow.workflowId));
     for (const [file, content] of Object.entries(extraFiles)) {
       if (!isProjectPath(file)) throw new Error(`Not a file inside the project: ${file}`);
       if (file !== "main.nf") files[file] = content;
     }
     files["main.nf"] = script;
+    // Scripts as written include the project's files by their paths, components beside them too.
+    if (workflow) Object.assign(files, includedFiles(workflow.workflowId, files, workflow.catalogComponents));
     return { entry: "main.nf", files };
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });

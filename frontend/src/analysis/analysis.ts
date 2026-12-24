@@ -6,12 +6,13 @@
 import type { Edge, Node } from "@xyflow/react";
 import api, { isDemoMode } from "../api";
 import type { NodeData } from "../components/nodes/BaseNode";
-import { generateNextflowScriptWithNames } from "../generators/core/generateNextflowScript";
+import { generateNextflowScript, generateNextflowScriptWithNames } from "../generators/core/generateNextflowScript";
 import type { WorkflowProblem } from "../pages/workflow/workflowCheck";
 import { catalogComponentsOf } from "../project/projectComponents";
+import { type ImportedSource, preserveSource } from "../project/preservedSource";
 import { getApiErrorMessage } from "../utils/errors";
 import { VIEW_ONLY_KEYS } from "../groups/folding";
-import type { BioflowResult } from "./bioflow";
+import { type BioflowResult, nodeByName, nodesOfSteps } from "./bioflow";
 import { analysisKeyText, DEMO_NOT_RECORDED, sha256Hex } from "./demoAnalysis";
 import { type LineOwners, lineOwners } from "./scriptLines";
 
@@ -44,23 +45,37 @@ export interface WorkflowAnalysis extends AnalysisResponse {
   /** The script that was analysed, and which node wrote each of its lines. */
   script: string;
   owners: LineOwners;
-  /** The node each name in the script is (process, call or channel name). */
+  /** The name each node has in the generated script (its process, call or channel), by node id. */
   names: Map<string, string>;
 }
 
-/** Generate the workflow's script and analyse it. Throws when it can't be sent. */
+const FROM_CANVAS =
+  "BioFlow-Insight couldn't read the project's own code, so the structure is that of the script N-WAVE writes from the canvas.";
+
+/**
+ * Analyse the workflow's code: the script generated from the canvas or, for an
+ * imported project (`importedSource`), the project as written with what was
+ * edited, as runs and the export have it. Throws when it can't be sent.
+ */
 export const analyseWorkflow = async (
   nodes: Node<NodeData>[],
   edges: Edge[],
   workflowName: string,
   workflowId?: string,
+  importedSource: ImportedSource | null = null,
 ): Promise<WorkflowAnalysis> => {
-  const { script, names } = generateNextflowScriptWithNames(
+  const { script: generated, names } = generateNextflowScriptWithNames(
     nodes,
     edges,
     workflowName || "workflow",
     "results",
   );
+  const written = importedSource
+    ? preserveSource(importedSource, nodes, edges, (canvasNodes, canvasEdges) =>
+        generateNextflowScript(canvasNodes, canvasEdges, workflowName || "workflow", "results"),
+      )
+    : null;
+  const script = written?.script ?? generated;
   const owners = lineOwners(script, names, nodes);
   if (isDemoMode) {
     // The built-in examples, analysed when the demo was built.
@@ -79,9 +94,27 @@ export const analyseWorkflow = async (
     const { data } = await api.post<AnalysisResponse>(
       "/analysis",
       // The backend reads an imported project's own nf-core components from the saved workflow.
-      { nextflowScript: script, workflowId, catalogComponents: catalogComponentsOf(nodes) },
+      {
+        nextflowScript: script,
+        workflowId,
+        ...(written ? { files: written.files } : { catalogComponents: catalogComponentsOf(nodes) }),
+      },
       { timeout: 10 * 60_000 },
     );
+    // BioFlow-Insight can't read every way to write Nextflow: the script N-WAVE writes is plainer.
+    if (written && data.bioflow.status === "done" && data.bioflow.result.error && data.bioflow.result.steps.length === 0) {
+      const { data: plain } = await api
+        .post<{ result: BioflowResult }>(
+          "/analysis/bioflow",
+          { nextflowScript: generated, workflowId, catalogComponents: catalogComponentsOf(nodes) },
+          { timeout: 10 * 60_000 },
+        )
+        .catch(() => ({ data: null }));
+      if (plain && plain.result.steps.length > 0) {
+        const result = { ...plain.result, error: null, notes: [FROM_CANVAS, ...plain.result.notes] };
+        return { ...data, bioflow: { status: "done", result }, script, owners, names };
+      }
+    }
     return { ...data, script, owners, names };
   } catch (caught) {
     throw new Error(
@@ -92,15 +125,28 @@ export const analyseWorkflow = async (
 
 const nfCoreFile = /^(modules|subworkflows)\/nf-core\/(.+)\/main\.nf$/;
 
-/** The node a file of the analysed project belongs to: an nf-core component's file → its node. */
+/**
+ * The node a file of the analysed project belongs to: an nf-core component's
+ * file → its node; a file with one step's process → that step's node.
+ */
 const nodeOfFile = (
-  file: string,
   nodes: Node<NodeData>[],
-): string | undefined => {
-  const match = nfCoreFile.exec(file);
-  if (!match) return undefined;
-  const id = `nf-core/${match[1] === "subworkflows" ? "subworkflows/" : ""}${match[2]}`;
-  return nodes.find((node) => node.data.nwaveNfCoreModuleId === id)?.id;
+  bioflow: BioflowResult | null,
+  names: Map<string, string>,
+) => {
+  const nodeOfStep = bioflow ? nodesOfSteps(bioflow, nodeByName(names)) : new Map<string, string>();
+  const nodesIn = new Map<string, Set<string>>();
+  for (const step of bioflow?.steps ?? []) {
+    const nodeId = nodeOfStep.get(step.id);
+    if (step.file && nodeId) nodesIn.set(step.file, (nodesIn.get(step.file) ?? new Set()).add(nodeId));
+  }
+  return (file: string): string | undefined => {
+    const match = nfCoreFile.exec(file);
+    const id = match && `nf-core/${match[1] === "subworkflows" ? "subworkflows/" : ""}${match[2]}`;
+    const component = id ? nodes.find((node) => node.data.nwaveNfCoreModuleId === id)?.id : undefined;
+    const found = nodesIn.get(file);
+    return component ?? (found?.size === 1 ? [...found][0] : undefined);
+  };
 };
 
 /**
@@ -112,12 +158,14 @@ export const analysisProblems = (
   nodes: Node<NodeData>[],
 ): WorkflowProblem[] => {
   const problems: WorkflowProblem[] = [];
+  const bioflow = analysis.bioflow.status === "done" ? analysis.bioflow.result : null;
+  const nodeOf = nodeOfFile(nodes, bioflow, analysis.names);
   if (analysis.lint.status === "done") {
     for (const found of analysis.lint.result.problems) {
       const nodeId =
         found.file === "main.nf"
           ? analysis.owners.get(found.line)
-          : nodeOfFile(found.file, nodes);
+          : nodeOf(found.file);
       const where =
         found.file === "main.nf"
           ? `line ${found.line}`
@@ -138,7 +186,7 @@ export const analysisProblems = (
     if (error.code === "ewlsif" && lintFoundErrors) return problems;
     const nodeId =
       error.file && error.file !== "main.nf"
-        ? nodeOfFile(error.file, nodes)
+        ? nodeOf(error.file)
         : undefined;
     problems.push({
       id: `bioflow:${error.code}`,

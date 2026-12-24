@@ -55,8 +55,8 @@ describe("buildLintDockerArgs", () => {
 });
 
 describe("readLintConfig", () => {
-  it("defaults to the pinned image, 120 s, on", () => {
-    expect(readLintConfig({})).toEqual({ enabled: true, image: DEFAULT_LINT_IMAGE, timeoutSeconds: 120 });
+  it("defaults to the pinned image, 300 s, on", () => {
+    expect(readLintConfig({})).toEqual({ enabled: true, image: DEFAULT_LINT_IMAGE, timeoutSeconds: 300 });
     expect(readLintConfig({ NWAVE_LINT: "off", NWAVE_LINT_IMAGE: "nf:2", NWAVE_LINT_TIMEOUT: "9" })).toEqual({
       enabled: false,
       image: "nf:2",

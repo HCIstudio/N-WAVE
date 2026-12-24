@@ -114,7 +114,7 @@ export const readToolConfig = (env: NodeJS.ProcessEnv, prefix: string, defaultIm
   return {
     enabled: !["off", "false", "no", "0"].includes((env[prefix] ?? "").trim().toLowerCase()),
     image: env[`${prefix}_IMAGE`]?.trim() || defaultImage,
-    timeoutSeconds: Number.isFinite(timeout) && timeout > 0 ? timeout : 120,
+    timeoutSeconds: Number.isFinite(timeout) && timeout > 0 ? timeout : 300,
   };
 };
 

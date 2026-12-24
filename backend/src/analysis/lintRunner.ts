@@ -6,7 +6,7 @@
 //
 //   NWAVE_LINT=off               no lint
 //   NWAVE_LINT_IMAGE=…           the image (default nextflow/nextflow:25.10.4)
-//   NWAVE_LINT_TIMEOUT=120       time limit in seconds
+//   NWAVE_LINT_TIMEOUT=300       time limit in seconds
 
 import { randomUUID } from "node:crypto";
 import type { AnalysisProject } from "./bioflowProject";
