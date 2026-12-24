@@ -27,6 +27,7 @@ const AnalysisProgress: React.FC<{ progress: Progress; tone?: "panel" | "bluepri
     <div role="status" aria-label="Analysing the workflow" className="space-y-2 text-sm">
       <div
         role="progressbar"
+        aria-label="Progress of the analysis"
         aria-valuemin={0}
         aria-valuemax={stages.length}
         aria-valuenow={current}

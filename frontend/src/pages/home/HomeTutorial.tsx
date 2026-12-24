@@ -24,8 +24,8 @@ export const HOME_TUTORIAL_STEPS: HomeStep[] = [
   {
     text: (
       <>
-        Welcome to <strong>N-WAVE</strong>: build Nextflow workflows on a canvas, run them, and take them
-        out as code. New here? The <strong>first course</strong> (3 minutes) shows you around this page and
+        Welcome to <strong>N-WAVE</strong>: build Nextflow workflows on a canvas, run them, and export them
+        as Nextflow projects. New here? The <strong>first course</strong> (3 minutes) shows you around this page and
         ends with a workflow of your own; the next ones go on from there.
       </>
     ),

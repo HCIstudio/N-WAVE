@@ -40,6 +40,8 @@ interface WorkflowExecutionErrorNotificationProps {
   onShowStep?: () => void;
   /** Open the full log at a line the explanation went by. */
   onShowEvidence?: (line: number) => void;
+  /** The run panel is open: it explains the failure, so the notice starts folded. */
+  panelOpen?: boolean;
 }
 
 const WorkflowExecutionErrorNotification: React.FC<
@@ -55,14 +57,17 @@ const WorkflowExecutionErrorNotification: React.FC<
   stepLabel,
   onShowStep,
   onShowEvidence,
+  panelOpen = false,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(true);
+  const explainedBeside = panelOpen && Boolean(explanation);
+  const [isExpanded, setIsExpanded] = useState(!explainedBeside);
   const [isSlideIn, setIsSlideIn] = useState(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it appears; opening the panel later leaves it as it is.
   useEffect(() => {
     if (isVisible) {
       setIsSlideIn(true);
-      setIsExpanded(true);
+      setIsExpanded(!explainedBeside);
     } else {
       setIsSlideIn(false);
     }
@@ -159,7 +164,7 @@ const WorkflowExecutionErrorNotification: React.FC<
 
   return (
     <div
-      className={`fixed top-4 left-1/2 transform -translate-x-1/2 z-40 transition-all duration-300 ease-out w-full max-w-2xl ${
+      className={`fixed top-4 left-1/2 transform -translate-x-1/2 z-[55] transition-all duration-300 ease-out w-full max-w-2xl ${
         isSlideIn ? "translate-y-0" : "-translate-y-full"
       }`}
     >
@@ -171,7 +176,7 @@ const WorkflowExecutionErrorNotification: React.FC<
               {getErrorIcon(error.message)}
               <div className="flex-1">
                 <h3 className="font-semibold text-text text-sm">
-                  Workflow Execution Failed
+                  Workflow Execution Failed{explanation && !isExpanded ? `: ${explanation.title}` : ""}
                 </h3>
               </div>
             </div>
@@ -203,19 +208,23 @@ const WorkflowExecutionErrorNotification: React.FC<
 
           {/* Expandable Content */}
           <div
+            inert={!isExpanded}
             className={`overflow-hidden transition-all duration-300 ease-out ${
               isExpanded ? "max-h-[70vh] overflow-y-auto opacity-100 mt-3" : "max-h-0 opacity-0"
             }`}
           >
             <div className="space-y-3">
-              <div className="bg-background border border-red-500/50 rounded-sm p-3">
-                <p className="text-text text-sm leading-relaxed">
-                  {error.message}
-                </p>
-              </div>
+              {/* Not when it only repeats the title above the explanation. */}
+              {!(explanation && error.message === "Workflow execution failed") && (
+                <div className="bg-background border border-red-500/50 rounded-sm p-3">
+                  <p className="text-text text-sm leading-relaxed">
+                    {error.message}
+                  </p>
+                </div>
+              )}
 
               {/* Output Section */}
-              {error.output && (
+              {error.output && !explanation && (
                 <div className="space-y-2">
                   <h4 className="font-medium text-text text-sm flex items-center space-x-2">
                     <Terminal className="w-3 h-3" />
@@ -342,7 +351,7 @@ const WorkflowExecutionErrorNotification: React.FC<
           </div>
 
           {/* Run again: resuming reuses the steps that finished. */}
-          <div className="flex justify-start gap-2 pt-3 border-t border-panel-border mt-3">
+          <div className={`flex justify-start gap-2 border-t border-panel-border ${isExpanded ? "mt-3 pt-3" : "mt-2 pt-2 [&>button]:py-1"}`}>
             {onResume && (
               <button
                 type="button"

@@ -58,7 +58,7 @@ export const NODE_KINDS: Record<NodeKind, NodeKindStyle> = {
     label: "nf-core steps",
     short: "nf-core",
     description: "Tested tools from nf-core: modules, subworkflows and pipelines",
-    color: "#00A878",
+    color: "#008560",
     text: "#ffffff",
     shape: "solid",
   },

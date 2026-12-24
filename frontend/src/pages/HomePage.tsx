@@ -570,7 +570,7 @@ const HomePage: React.FC = () => {
             </h2>
             <p className="mt-1 line-clamp-3 min-h-[3.75rem] text-sm leading-5 text-text-light">
               {wf.description || (
-                <span className="text-gray-500 italic">No description</span>
+                <span className="text-text-light italic">No description</span>
               )}
             </p>
             <div className="mt-auto flex items-end justify-between gap-2 pt-3">
@@ -626,7 +626,7 @@ const HomePage: React.FC = () => {
   return (
     <PageLayout>
       <div className="min-h-screen flex flex-col">
-        <div className="flex-1 p-8">
+        <main className="flex-1 p-8">
           {/* The title and the buttons share the top row; the legend has a
               row of its own below, so however long it gets it never pushes
               the buttons down. */}
@@ -742,7 +742,7 @@ const HomePage: React.FC = () => {
               onStopAll={runsOverview.stopAll}
             />
           </NeedsInstall>
-        </div>
+        </main>
         {actionError && (
           <Toast
             message={actionError}

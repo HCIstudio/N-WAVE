@@ -19,7 +19,7 @@ const NoteNode = ({ data, selected }: NodeProps<Node<NodeData>>) => (
     {data.label && data.label !== "Note" && (
       <p className="mb-1 font-semibold">{data.label}</p>
     )}
-    <p className="whitespace-pre-line leading-snug">
+    <p className="whitespace-pre-line leading-snug [overflow-wrap:anywhere]">
       {typeof data.noteText === "string" && data.noteText.trim()
         ? data.noteText
         : "Double-click to write a note."}

@@ -100,7 +100,8 @@ const Term: React.FC<{ id: GlossaryId; children?: React.ReactNode }> = ({ id, ch
             hide();
           }
         }}
-        className="inline-flex shrink-0 items-center rounded-full text-text-light hover:text-nextflow-green focus:outline-hidden focus-visible:ring-2 focus-visible:ring-nextflow-green"
+        // 24px to press, taking the room of its 14px icon.
+        className="-m-[5px] inline-flex shrink-0 items-center rounded-full p-[5px] text-text-light hover:text-nextflow-green focus:outline-hidden focus-visible:ring-2 focus-visible:ring-nextflow-green"
       >
         <Info className="h-3.5 w-3.5" aria-hidden />
       </button>
@@ -114,6 +115,7 @@ const Term: React.FC<{ id: GlossaryId; children?: React.ReactNode }> = ({ id, ch
             onMouseLeave={hideSoon}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
+                event.stopPropagation();
                 hide();
                 buttonRef.current?.focus();
               }

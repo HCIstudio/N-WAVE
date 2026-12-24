@@ -12,6 +12,7 @@ import {
   Container,
   Hourglass,
 } from "lucide-react";
+import { useModalDialog } from "../../hooks/ui/useModalDialog";
 import { ConfirmDialog } from "../common";
 import ExportDialog, { type ExportActions } from "./ExportDialog";
 import { useBarPlacement } from "./useBarPlacement";
@@ -147,30 +148,11 @@ const BottomBar: React.FC<BottomBarProps> = ({
   }, [showExecutionSettings, settingsChanged, settingsSaved]);
 
   // Escape closes the settings as a click outside does: it asks first when
-  // there are unsaved changes. Not while a dialog on top of them (such as
-  // that question) is open: Escape is that dialog's.
-  useEffect(() => {
-    if (!showExecutionSettings || showConfirmDialog) return;
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const inOtherDialog = (event.target as Element | null)?.closest?.("dialog");
-      if (inOtherDialog) return;
-      if (settingsChanged && !settingsSaved) {
-        setShowConfirmDialog(true);
-        return;
-      }
-      setShowExecutionSettings(false);
-    };
-    document.addEventListener("keydown", handleEscape);
-    return () => document.removeEventListener("keydown", handleEscape);
-  }, [showExecutionSettings, showConfirmDialog, settingsChanged, settingsSaved]);
-
-  // Opened, the focus goes into the settings, so Tab moves through them and
-  // not through the canvas behind.
-  useEffect(() => {
-    const modal = modalRef.current;
-    if (showExecutionSettings && modal && !modal.contains(document.activeElement)) modal.focus();
-  }, [showExecutionSettings]);
+  // there are unsaved changes.
+  useModalDialog(modalRef, showExecutionSettings, () => {
+    if (settingsChanged && !settingsSaved) setShowConfirmDialog(true);
+    else setShowExecutionSettings(false);
+  });
 
   const handleNameDoubleClick = () => {
     setTempName(nameForEditing(workflowName));
@@ -390,7 +372,7 @@ const BottomBar: React.FC<BottomBarProps> = ({
         ref={barRef}
         data-canvas-overlay
         // In the bottom row between the canvas controls and Runs, or one row up when it doesn't fit.
-        className={`absolute max-w-[calc(100vw-2rem)] bg-background text-text rounded-lg border border-accent flex items-center justify-between p-1 space-x-2 shadow-lg z-10 ${
+        className={`absolute max-w-[calc(100vw-2rem)] bg-background text-text rounded-lg border border-accent flex items-center justify-between p-1 space-x-2 shadow-lg z-[9] ${
           placement.row === "bottom" ? "bottom-4 -translate-x-1/2" : "bottom-[4.25rem] right-4"
         }`}
         style={placement.row === "bottom" ? { left: placement.center || "50%" } : undefined}

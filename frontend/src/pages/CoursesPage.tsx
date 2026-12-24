@@ -28,7 +28,7 @@ const CourseCard: React.FC<{
 }> = ({ info, done, onStart, starting, locked }) => (
   <li
     aria-label={info.title}
-    className={`flex flex-col rounded-lg border border-panel-border bg-panel-background p-4 ${locked ? "opacity-60" : ""}`}
+    className={`flex flex-col rounded-lg border border-panel-border bg-panel-background p-4 ${locked ? "border-dashed bg-transparent" : ""}`}
   >
     <div className="flex items-start justify-between gap-2">
       <h3 className="font-semibold text-text">{info.title}</h3>

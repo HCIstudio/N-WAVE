@@ -192,7 +192,7 @@ const BaseNode = ({
   const nodeClasses = [
     "group",
     "min-w-[120px]", // Ensure a minimum width
-    "bg-[#fcfcfc]", // Corresponds to --color-node-background, a light grey
+    "on-light bg-[#fcfcfc]", // Corresponds to --color-node-background, a light grey
     "rounded-lg",
     "flex",
     "flex-col",

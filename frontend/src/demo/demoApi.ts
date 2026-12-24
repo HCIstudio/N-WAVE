@@ -157,7 +157,7 @@ const readDemoRunDefaults = (): unknown => {
 };
 
 const EXECUTION_DISABLED_MESSAGE =
-  "Workflow execution is disabled in the hosted demo. Download the Docker version to run workflows for real. You can still build, edit, import and inspect the generated Nextflow script here.";
+  "Workflows can't run in the hosted demo. To run them, install N-WAVE with Docker. Here you can build, edit, import and export workflows and read the generated Nextflow script.";
 
 const demoApi = {
   get<T = unknown>(
