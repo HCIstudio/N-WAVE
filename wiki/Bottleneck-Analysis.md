@@ -89,6 +89,9 @@ A run's model takes what its tasks shared from its limits. Runs made before N-WA
 executor (before 1.6.4) ran as many tasks at once as the computer had CPUs; their trace shows it,
 and their model takes the computer's CPUs.
 
+The change it states is against its own prediction for the run's settings, not against the
+measured time, so the model's error doesn't look like a gain.
+
 The model takes milliseconds, so the prediction follows the sliders. It was fitted to the run
 it came from: settings more than twice or less than half of that run's are marked **Less
 certain**. **Execution Settings → Resources** shows the same prediction for the workflow's

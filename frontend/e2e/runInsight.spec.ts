@@ -178,7 +178,7 @@ test.describe("a recorded run in the demo", () => {
     const result = whatIf.getByTestId("what-if-result");
     await expect(result).toContainText("Predicted 3 min 30 s");
     await whatIf.getByRole("slider", { name: /Maximum CPU Cores/ }).fill("2");
-    await expect(result).toContainText("% slower than the 3 min 39 s measured");
+    await expect(result).toContainText("% slower than the 3 min 30 s predicted");
     await whatIf.getByRole("slider", { name: /Maximum CPU Cores/ }).fill("16");
     await expect(result).toContainText("Less certain");
 

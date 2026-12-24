@@ -323,9 +323,16 @@ export const buildRunModel = ({ trace, nodeOf, edges, labelOf }: RunModelInput):
   for (const from of byNode.keys()) {
     for (const to of downstreamSteps(from)) inputsOf.set(to, [...(inputsOf.get(to) ?? []), from]);
   }
+  // Steps with the same name on the canvas (two Filter nodes) say their process too.
+  const labels = [...byNode.keys()].map(labelOf);
+  const nameOf = (id: string, process: string): string => {
+    const label = labelOf(id);
+    if (labels.filter((other) => other === label).length < 2) return label;
+    return `${label} › ${process.split(":").pop()}`;
+  };
   return [...byNode.entries()].map(([id, tasks]) => ({
     id,
-    label: labelOf(id),
+    label: nameOf(id, tasks[0].process),
     tasks: tasks.length,
     cpuSeconds: tasks.reduce((sum, task) => sum + ((task.realtime ?? 0) / 1000) * ((task.cpu ?? 0) / 100), 0),
     taskSeconds: tasks.reduce((sum, task) => sum + ((task.complete as number) - (task.start as number)) / 1000, 0),

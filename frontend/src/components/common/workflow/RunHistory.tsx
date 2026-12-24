@@ -94,6 +94,8 @@ export const RunLog: React.FC<{ text: string; label?: string; highlight?: LogHig
         ref={ref}
         role="log"
         aria-label={label}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a long log scrolls with the keyboard too.
+        tabIndex={0}
         onScroll={(event) => {
           const element = event.currentTarget;
           atBottom.current =

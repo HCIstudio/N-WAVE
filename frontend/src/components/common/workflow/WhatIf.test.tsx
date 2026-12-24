@@ -85,10 +85,11 @@ describe("what if", () => {
     render(<WhatIf model={model} resources={measured} measured={measuredRuntime(model)} />);
     const result = screen.getByTestId("what-if-result");
     const before = result.textContent;
-    expect(before).toContain("Predicted 3 min 30 s");
+    // Nothing changed yet: no gain or loss, whatever the model's error.
+    expect(before).toContain("Predicted 3 min 30 s with the run's own settings; it took 3 min 39 s.");
     fireEvent.change(screen.getByRole("slider", { name: /Maximum CPU Cores/ }), { target: { value: "2" } });
     expect(result.textContent).not.toBe(before);
-    expect(result.textContent).toMatch(/% slower than the 3 min 39 s measured/);
+    expect(result.textContent).toMatch(/% slower than the 3 min 30 s predicted with the run's own settings \(it took 3 min 39 s\)/);
     // Measured on Demo 3: the model overrates what CPUs change, and says so.
     expect(result.textContent).toContain("The model overrates what CPUs change");
     fireEvent.change(screen.getByRole("slider", { name: /Maximum CPU Cores/ }), { target: { value: "16" } });
