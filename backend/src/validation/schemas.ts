@@ -6,6 +6,11 @@ import { runProfileSchema } from "../execution/runProfile";
 // unchecked. Graph contents (nodes/edges) stay loosely typed on purpose: their
 // shape is owned by the frontend and evolves with it.
 
+/** The message for a missing value; a wrong type keeps zod's own message. */
+const required = (message: string) => ({
+  error: (issue: { input?: unknown }) => (issue.input === undefined ? message : undefined),
+});
+
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 10_000;
 const MAX_NODES = 2_000;
@@ -14,7 +19,7 @@ const MAX_SCRIPT_LENGTH = 5_000_000;
 const MAX_INPUT_FILES = 1_000;
 
 /** Any JSON object; used for React Flow nodes/edges and settings blobs. */
-const jsonObject = z.record(z.unknown());
+const jsonObject = z.record(z.string(), z.unknown());
 
 const workflowName = z.string().trim().max(MAX_NAME_LENGTH);
 const workflowDescription = z.string().max(MAX_DESCRIPTION_LENGTH);
@@ -220,7 +225,7 @@ export const workflowCacheQuerySchema = z.object({
 
 export const cancelExecutionSchema = z.object({
   executionId: z
-    .string({ required_error: "Execution ID is required" })
+    .string(required("Execution ID is required"))
     .min(1, "Execution ID is required")
     .max(512),
 });
@@ -289,7 +294,7 @@ export const saveCustomNodeSchema = z.object({
     .object(
       {
         id: z
-          .string({ required_error: "Custom node id is required" })
+          .string(required("Custom node id is required"))
           .trim()
           .min(1, "Custom node id is required")
           .regex(
@@ -313,14 +318,14 @@ export const saveCustomNodeSchema = z.object({
         outputs: z.array(customNodePortSchema).max(500).optional(),
         arguments: z.array(customNodeArgumentSchema).max(500).optional(),
       },
-      { required_error: "Custom node payload is required" }
+      required("Custom node payload is required")
     )
     .passthrough(),
 });
 
 export const installNfCoreModuleSchema = z.object({
   id: z
-    .string({ required_error: "Module id is required" })
+    .string(required("Module id is required"))
     .trim()
     .min(1, "Module id is required")
     .max(MAX_NAME_LENGTH),
@@ -328,7 +333,7 @@ export const installNfCoreModuleSchema = z.object({
 
 export const nfCoreModuleSourceQuerySchema = z.object({
   id: z
-    .string({ required_error: "Module id is required" })
+    .string(required("Module id is required"))
     .regex(
       /^nf-core\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/,
       'must look like "nf-core/fastqc"'

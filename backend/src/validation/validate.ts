@@ -1,12 +1,16 @@
 import type { Request, Response } from "express";
-import type { ZodError, ZodType, ZodTypeDef } from "zod";
+import type { ZodError, ZodType } from "zod";
+
+/** An issue's message; for a refused record key (a file name, a parameter name), what is wrong with the key. */
+const issueMessage = (issue: ZodError["issues"][number]): string =>
+  (issue.code === "invalid_key" && issue.issues[0]?.message) || issue.message;
 
 /** Flatten zod issues into `path: message` strings for the API response. */
 export const formatZodIssues = (error: ZodError): string[] =>
   error.issues.map((issue) =>
     issue.path.length > 0
-      ? `${issue.path.join(".")}: ${issue.message}`
-      : issue.message
+      ? `${issue.path.join(".")}: ${issueMessage(issue)}`
+      : issueMessage(issue)
   );
 
 /**
@@ -14,7 +18,7 @@ export const formatZodIssues = (error: ZodError): string[] =>
  * returns null, so callers can `if (!body) return;`.
  */
 export const parseBody = <T>(
-  schema: ZodType<T, ZodTypeDef, unknown>,
+  schema: ZodType<T>,
   req: Request,
   res: Response
 ): T | null => {
@@ -24,7 +28,7 @@ export const parseBody = <T>(
   res.status(400).json({
     message: "Invalid request body",
     // `error` keeps the single-message field the API has always returned.
-    error: result.error.issues[0]?.message ?? "Invalid request body",
+    error: result.error.issues[0] ? issueMessage(result.error.issues[0]) : "Invalid request body",
     details: formatZodIssues(result.error),
   });
   return null;
