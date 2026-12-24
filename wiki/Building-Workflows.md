@@ -242,8 +242,8 @@ browser demo they are greyed out and say so.
 **Connected in code** (orange dashed lines): code in a node can call a step or read another
 node's output that the canvas doesn't connect to it, for example an imported
 `if (params.trim) { TRIM(ch_reads) }`. N-WAVE finds these in the code it writes for the
-canvas, draws them dashed, and says so in the workflow check (a warning on the node whose code
-makes them). What the canvas already shows another way isn't one: channel code that N-WAVE
+canvas, draws them dashed, and says so in the workflow check (a note, not a problem:
+the code runs as it is). What the canvas already shows another way isn't one: channel code that N-WAVE
 writes into the step it feeds, the line that joins a channel set in an if/else's arms, a named
 argument (`sort: true`), a closure's parameters and a Nextflow function such as `file()`. They work without a server, in the browser demo too, and follow the
 **Connection hints** switch (Global Settings → Features).
@@ -371,11 +371,13 @@ carries a red (problem) or yellow (warning) mark.
   without Docker.
 - **Warnings don't**, for example unconnected nodes or a run that asks for more than the
   server allows.
+- **Notes** say something worth knowing, such as a connection that is only in the code. They
+  don't count as problems and mark no step.
 
 **Check again** asks the server again, for example after starting Docker.
 
 A large workflow can have many findings, often the same kind on different steps. Above five,
-the list comes in sections, each with its number of errors and warnings; click one to see its
+the list comes in sections, each with its number of errors, warnings and notes; click one to see its
 findings:
 
 - **By kind**: "Inputs to connect", "Not connected", "Connections made in code", and so on.

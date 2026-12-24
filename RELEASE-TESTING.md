@@ -271,7 +271,7 @@ or has an issue that is explicitly moved to a later release.
 - [ ] An imported nf-core style pipeline analyses, including its nf-core modules.
 - [ ] With no network for the containers (unplug, or a firewall): the analysis still works.
 - [ ] `NWAVE_BIOFLOW=off` and `NWAVE_LINT=off`: the panel says which tool isn't available.
-- [ ] **Canvas views**: connections made in code show as dashed lines with a warning.
+- [ ] **Canvas views**: connections made in code show as dashed lines with a note.
       Channel code nothing connects to says why under its name ("Makes no channel: runs on
       its own", "Nothing reads this channel", "Read in the settings of …").
       A large import (nf-core chipseq) zooms and pans smoothly; group names zoomed far out

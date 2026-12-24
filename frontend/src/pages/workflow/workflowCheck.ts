@@ -18,7 +18,8 @@ import { contractedEdges, groupOf, groupTitle, loopingSteps } from "../../groups
 import { nestingOf } from "../../groups/nesting";
 import { isPlaceholder } from "../../metamodel/placeholder";
 
-export type ProblemLevel = "error" | "warning";
+/** "note": something to know, no fault; it marks no step and counts as no problem. */
+export type ProblemLevel = "error" | "warning" | "note";
 
 export interface WorkflowProblem {
   /** Stable while the problem lasts (a list key). */

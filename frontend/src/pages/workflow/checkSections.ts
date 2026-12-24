@@ -11,6 +11,7 @@ export interface CheckSection {
   problems: WorkflowProblem[];
   errors: number;
   warnings: number;
+  notes: number;
 }
 
 /** Each kind's title, by the key its findings' ids start with (after the node's id for a node's). */
@@ -55,8 +56,8 @@ export const kindOf = (problem: WorkflowProblem): { key: string; title: string }
 };
 
 const section = (key: string, title: string, problems: WorkflowProblem[]): CheckSection => {
-  const errors = problems.filter((problem) => problem.level === "error").length;
-  return { key, title, problems, errors, warnings: problems.length - errors };
+  const count = (level: WorkflowProblem["level"]) => problems.filter((problem) => problem.level === level).length;
+  return { key, title, problems, errors: count("error"), warnings: count("warning"), notes: count("note") };
 };
 
 /** Sections in the order their first finding comes (errors come first), each in the list's order. */

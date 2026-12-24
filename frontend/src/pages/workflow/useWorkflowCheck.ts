@@ -83,13 +83,10 @@ export const useWorkflowCheck = ({ nodes, edges, settings, missingNfCoreComponen
     const own = connectedInCode(checkWorkflow(nodes, edges, { missingNfCoreComponents, settings, ...server }), analysisProblems).filter(
       (problem) => hintsOn || !problem.id.startsWith("fit:"),
     );
-    // Errors first, the check's own before the analysis's.
-    return [
-      ...own.filter((problem) => problem.level === "error"),
-      ...analysisProblems.filter((problem) => problem.level === "error"),
-      ...own.filter((problem) => problem.level !== "error"),
-      ...analysisProblems.filter((problem) => problem.level !== "error"),
-    ];
+    // Errors first, then warnings, then notes; the check's own before the analysis's.
+    return (["error", "warning", "note"] as const).flatMap((level) =>
+      [...own, ...analysisProblems].filter((problem) => problem.level === level),
+    );
   }, [nodes, edges, missingNfCoreComponents, settings, server, mode, hintsOn, analysisProblems]);
 
   // Verbose mode: the check's result, each time it changes.
@@ -108,7 +105,8 @@ export const useWorkflowCheck = ({ nodes, edges, settings, missingNfCoreComponen
   const nodeProblemsKey = useMemo(() => {
     const byNode: Record<string, NodeProblem[]> = {};
     for (const { nodeId, level, message } of problems) {
-      if (nodeId) byNode[nodeId] = [...(byNode[nodeId] ?? []), { level, message }];
+      // A note marks no step.
+      if (nodeId && level !== "note") byNode[nodeId] = [...(byNode[nodeId] ?? []), { level, message }];
     }
     return JSON.stringify(byNode);
   }, [problems]);

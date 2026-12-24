@@ -251,7 +251,7 @@ describe("a step that code calls", () => {
     const step = node("step", "process", { inputs: [{ name: "reads" }] });
     const own = checkWorkflow([step], [], context());
     expect(own.map((problem) => problem.id)).toContain("step:unconnected");
-    const dashed = { id: "code:caller->step", level: "warning" as const, message: "", nodeId: "caller" };
+    const dashed = { id: "code:caller->step", level: "note" as const, message: "", nodeId: "caller" };
     expect(connectedInCode(own, [dashed]).map((problem) => problem.id)).not.toContain("step:unconnected");
   });
 });

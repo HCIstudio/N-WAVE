@@ -20,9 +20,11 @@ test.describe("canvas views", () => {
     await page.getByRole("button", { name: "Import", exact: true }).click();
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
 
-    // TRIM is called in the channel code: dashed, with a warning.
+    // TRIM is called in the channel code: dashed, with a note, which is no problem.
     await expect(page.locator('[data-derived="code"]')).toHaveCount(1);
-    await page.getByRole("button", { name: /Workflow check/ }).click();
+    const check = page.getByRole("button", { name: /^Workflow check/ });
+    await expect(check).toHaveAttribute("aria-label", /No problems found \(1 note\)|warning.*\(1 note\)/);
+    await check.click();
     await expect(
       page.getByText(/“TRIM”, which the canvas doesn.t connect to it/),
     ).toBeVisible();

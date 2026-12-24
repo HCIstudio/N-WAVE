@@ -32,6 +32,20 @@ describe("WorkflowCheckButton", () => {
     ).toBeTruthy();
   });
 
+  it("lists notes without counting them as problems", () => {
+    show([
+      { id: "code:a->b", level: "note", message: "A connection made in code." },
+      { id: "code:a->c", level: "note", message: "Another one." },
+    ]);
+    const button = screen.getByRole("button", { name: "Workflow check: No problems found (2 notes)" });
+    expect(button.textContent).toBe("");
+    fireEvent.click(button);
+    const list = screen.getByRole("region", { name: "Workflow check" });
+    expect(list.textContent).toContain("Nothing to fix");
+    expect(list.textContent).toContain("A connection made in code.");
+    expect(screen.getAllByLabelText("Note")).toHaveLength(2);
+  });
+
   it("lists them, shows a problem's node and closes", () => {
     const { onShowNode } = show();
     fireEvent.click(screen.getByRole("button", { name: /^Workflow check/ }));
