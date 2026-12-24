@@ -186,3 +186,9 @@ export const median = (values: number[]): number => {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
+
+/**
+ * Nextflow stopped because it couldn't read a config file from the web (nf-core's pipelines include
+ * theirs from GitHub). Says nothing about the workflow, so it is worth another try.
+ */
+export const isConfigDownloadFailure = (output: string): boolean => /Cannot read config file include: https?:\/\//.test(output);
