@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildProjectFiles } from "../../export/exportProject";
 import { generateNextflowScript } from "../../generators/core/generateNextflowScript";
 import { importNextflowScript } from "./importScript";
-import { MAX_SUPPORT_FILE_BYTES, readFolder, readProject, readZip } from "./readProject";
+import { MAX_SUPPORT_FILE_BYTES, looksLikeNextflow, readFolder, readProject, readZip } from "./readProject";
 
 const SCRIPT = [
   "process COUNT {",
@@ -19,6 +19,15 @@ const SCRIPT = [
 ].join("\n");
 
 describe("reading a project to import", () => {
+  it("knows a script from other text", () => {
+    for (const script of [SCRIPT, "workflow {}", "workflow NAMED {\n}", "include { A } from './a'", "process Ä {}"]) {
+      expect(looksLikeNextflow(script)).toBe(true);
+    }
+    for (const text of ["", "def f(x) { x }", '{"process": 1}', "The process {is} explained in the workflow chapter."]) {
+      expect(looksLikeNextflow(text)).toBe(false);
+    }
+  });
+
   it("finds main.nf in the project folder, with the other .nf files and nextflow.config", () => {
     const project = readProject({
       "My_Project/main.nf": "workflow {\n}",

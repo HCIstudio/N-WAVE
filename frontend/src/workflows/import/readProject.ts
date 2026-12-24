@@ -117,6 +117,10 @@ export const readProject = (entries: Record<string, string | Uint8Array>): Impor
   return { path: main, source: files[main], files, config: files["nextflow.config"] === undefined ? "" : resolvedConfig(files), inputs, support, skipped };
 };
 
+/** Whether a text can be a Nextflow script: it has a process, a workflow or an include. */
+export const looksLikeNextflow = (source: string): boolean =>
+  /(^|[\s;}])(process\s+[^\s{]+\s*\{|workflow(\s+[^\s{]+)?\s*\{|include\s*\{)/.test(source);
+
 /** The files of a zip a project import reads, by path. */
 export const readZip = async (bytes: Uint8Array): Promise<Record<string, Uint8Array>> => {
   const { unzipSync } = await import("fflate");

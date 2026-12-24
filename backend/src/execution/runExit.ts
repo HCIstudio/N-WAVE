@@ -35,7 +35,7 @@ export const describeRunExit = (
         `\nN-WAVE resource problem: the run was stopped after its time limit of ${minutes} minute${minutes === 1 ? "" : "s"}. Raise Execution Timeout in the execution settings (0 uses the server default, NWAVE_EXECUTION_TIMEOUT).\n` +
         `Nextflow execution failed with exit code: ${code ?? "timeout"}\n`,
       status: "failed",
-      summary: `Stopped after the time limit of ${minutes} minutes.`,
+      summary: `Stopped after the time limit of ${minutes} minute${minutes === 1 ? "" : "s"}.`,
     };
   }
   if (code !== 0) {

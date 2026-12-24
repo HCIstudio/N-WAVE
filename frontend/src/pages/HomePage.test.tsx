@@ -666,6 +666,17 @@ describe("HomePage", () => {
       ).toBe(helloSource);
     });
 
+    it("refuses a file that is no workflow", async () => {
+      const { user } = await setup([]);
+      const dialog = await openImport(user);
+      await user.click(dialog.getByLabelText("Nextflow Source"));
+      await user.paste("The process is described in the workflow chapter.");
+      await user.click(dialog.getByRole("button", { name: "Import" }));
+
+      expect(await screen.findByText(/Nothing to import: this is neither a Nextflow script/)).toBeTruthy();
+      expect(post).not.toHaveBeenCalled();
+    });
+
     it("clears the form when cancelled", async () => {
       const { user } = await setup([]);
       let dialog = await openImport(user);
