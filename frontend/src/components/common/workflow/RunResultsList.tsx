@@ -6,6 +6,7 @@ import {
   runResultUrl,
 } from "../../../api/runs";
 import { getErrorMessage } from "../../../utils/errors";
+import { resultName } from "../../../utils/resultNames";
 
 /** Reports worth a direct link: MultiQC and Nextflow's run reports. */
 export const keyReports = (files: RunResultFile[]): RunResultFile[] =>
@@ -62,9 +63,10 @@ const RunResultsList: React.FC<{ runId: string; label: string }> = ({
               href={runResultUrl(runId, file.path)}
               target="_blank"
               rel="noreferrer"
+              title={file.path}
               className="text-nextflow-green underline underline-offset-2"
             >
-              {file.path}
+              {resultName(file.path)}
             </a>
           </li>
         ))}
@@ -80,9 +82,10 @@ const RunResultsList: React.FC<{ runId: string; label: string }> = ({
                 href={runResultUrl(runId, file.path)}
                 target="_blank"
                 rel="noreferrer"
+                title={file.path}
                 className="hover:underline"
               >
-                {file.path}
+                {resultName(file.path)}
               </a>
             </li>
           ))}

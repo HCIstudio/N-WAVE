@@ -58,8 +58,8 @@ Click **Run Workflow** (the green ▶ in the bottom bar). The run panel opens an
 step; the first run takes longer because N-WAVE downloads Nextflow. When it says
 *Workflow Complete*, double-click **Display Output**: it shows the lines that contain your word.
 
-The browser demo can't run workflows (a run there stops with a notice). Click **Export
-Project** instead to download the workflow as a project you can run anywhere with Nextflow.
+The browser demo can't run workflows (a run there stops with a notice). Use
+**Export** → **Download project** instead to download the workflow as a project you can run anywhere with Nextflow.
 
 ## 7. Look behind the scenes (1 minute)
 

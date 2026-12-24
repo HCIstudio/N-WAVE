@@ -148,7 +148,7 @@ describe("ExecutionStatusPanel", () => {
       "The path is relative to another folder.",
     );
     expect(card.querySelector('a[href$="How-N-WAVE-Explains-Things#missing-input"]')).not.toBeNull();
-    act(() => (card.querySelector('[aria-label="Show line 2 in the log"]') as HTMLButtonElement).click());
+    act(() => (card.querySelector('[aria-label="Show in log: line 2"]') as HTMLButtonElement).click());
     expect(onShowLogLine).toHaveBeenCalledWith(1);
 
     render({ status: failed, tab: "log", output, failure, logHighlight: { line: 1 } });

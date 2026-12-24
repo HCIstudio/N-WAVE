@@ -1,4 +1,5 @@
 import type React from "react";
+import { resultName } from "../../../utils/resultNames";
 import { useEffect, useState } from "react";
 import {
   getTaskFileText,
@@ -111,9 +112,10 @@ const TaskResults: React.FC<{
                 href={taskFileUrl(runId, task.hash, file.path)}
                 target="_blank"
                 rel="noreferrer"
+                title={file.path}
                 className="truncate text-sky-300 underline underline-offset-2 hover:text-sky-200"
               >
-                {file.path}
+                {resultName(file.path)}
               </a>
               <span className="shrink-0 text-text-light">
                 {formatSize(file.size)}
@@ -134,7 +136,7 @@ const TaskResults: React.FC<{
       {preview && (
         <figure>
           <figcaption className="mb-1 text-xs text-text-light">
-            {preview.path}
+            {resultName(preview.path)}
           </figcaption>
           <pre
             role="document"

@@ -364,6 +364,7 @@ const ExecutionStatusPanel: React.FC<ExecutionStatusPanelProps> = ({
       <section
         aria-label="Run panel"
         data-canvas-overlay
+        data-run-panel
         // Unfolded above the Runs bar (and the bottom bar's line).
         className={`on-light fixed right-4 z-50 flex flex-col overflow-hidden rounded-lg border border-gray-600 bg-[#fcfcfc] shadow-lg ${
           maximized

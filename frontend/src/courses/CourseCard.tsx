@@ -87,7 +87,8 @@ const CourseCard: React.FC<{ course: CourseState }> = ({ course }) => {
         graphView ? "bottom-20 left-4" : page === "workflow" ? (step.dock === "right" ? "right-4 top-20" : "left-4 top-28") : "bottom-4 right-4",
       )}
     >
-      <div className="w-80 rounded-md border border-l-4 border-panel-border border-l-orange-500 bg-panel-background p-4 text-text shadow-[0_12px_40px_rgba(0,0,0,0.6)] ring-1 ring-orange-500/60">
+      {/* Beside an open dialog (up to 900px wide, in the middle), it is as narrow as the room there. */}
+      <div className="w-80 [body:has([aria-modal=true])_&]:w-[clamp(12rem,calc((100vw-900px)/2-2rem),20rem)] rounded-md border border-l-4 border-panel-border border-l-orange-500 bg-panel-background p-4 text-text shadow-[0_12px_40px_rgba(0,0,0,0.6)] ring-1 ring-orange-500/60">
         <div className="flex items-baseline justify-between gap-2">
           <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-orange-300">
             <GraduationCap className="h-3.5 w-3.5" aria-hidden />

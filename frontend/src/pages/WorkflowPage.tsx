@@ -1000,7 +1000,8 @@ const WorkflowPageContent: React.FC = () => {
               role="toolbar"
               aria-label="Selected steps"
               data-canvas-overlay
-              className="absolute left-1/2 top-3 z-[9] flex -translate-x-1/2 items-center gap-2 rounded-md border border-panel-border bg-panel-background px-3 py-1.5 text-sm text-text shadow-sm"
+              // Under verbose mode's marker, which is at the top while it records.
+              className="absolute left-1/2 top-3 z-[9] flex -translate-x-1/2 [body:has([data-recording-marker])_&]:top-12 items-center gap-2 rounded-md border border-panel-border bg-panel-background px-3 py-1.5 text-sm text-text shadow-sm"
             >
               {grouping.selection.length} {grouping.selection.length === 1 ? "step" : "steps"} selected
               <button

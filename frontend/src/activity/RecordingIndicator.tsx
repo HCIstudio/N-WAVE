@@ -26,6 +26,7 @@ const RecordingIndicator: React.FC = () => {
   return (
     <section
       aria-label="Verbose mode recording"
+      data-recording-marker
       className="fixed left-1/2 top-2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-panel-border bg-panel-background px-3 py-1 text-xs text-text shadow-lg"
     >
       <span className="flex items-center gap-1.5" title="Verbose mode records what happens in N-WAVE (Global Settings)">

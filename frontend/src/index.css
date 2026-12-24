@@ -88,8 +88,9 @@
   }
 }
 
-/* Light surfaces (the run panel) on the dark page: the green as text is darker there. */
+/* Light surfaces (the run panel) on the dark page: the green and the quiet text are darker there. */
 .on-light {
+  --color-text-light: #4b5563;
   --text-color-nextflow-green: #007f5c;
 }
 
