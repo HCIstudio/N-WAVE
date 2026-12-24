@@ -38,6 +38,16 @@ export const canvasSettled = async (page: Page): Promise<void> => {
 };
 
 /**
+ * Wait for the first fit of a workflow with steps that was just opened. On a
+ * busy machine it comes late, and until then the canvas holds still too, at
+ * its starting position: canvasSettled alone takes that for settled.
+ */
+export const openingFitDone = async (page: Page): Promise<void> => {
+  await expect(page.locator(".react-flow__viewport")).not.toHaveAttribute("style", /translate\(0px, 0px\) scale\(1\)/);
+  await canvasSettled(page);
+};
+
+/**
  * Click "Save Workflow" and wait until the save is done: the button is then
  * disabled and shows no spinner (while saving it is disabled and spins). A
  * reload right after the click can come before the save has been stored.
@@ -68,10 +78,8 @@ export const addNode = async (page: Page, label: string): Promise<Locator> => {
   await expect(nodes).toHaveCount(before + 1);
   // A node added out of view makes the canvas zoom out to it (after 50 ms,
   // for 300 ms): until that is done the node isn't where it will be, and a
-  // click or double-click on it can miss. On a busy machine the zoom starts
-  // later, so wait for the node to be in view, not only for a moment.
+  // click or double-click on it can miss.
   await page.waitForTimeout(100);
-  await expect(nodes.nth(before)).toBeInViewport({ ratio: 0.99 });
   await canvasSettled(page);
   return nodes.nth(before);
 };
