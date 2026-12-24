@@ -135,6 +135,19 @@ const componentDirOf = (file: string, dirs: Set<string>): string | null => {
 };
 
 /**
+ * The main.nf of an nf-core component (`modules/nf-core/fastqc`) that the workflow's project has
+ * its own copy of, and that a run takes from there: not one of `catalogComponents`.
+ */
+export const ownComponentSource =
+  (workflowId: string, catalogComponents: string[] = []) =>
+  (folder: string): string | undefined => {
+    if (!isValidWorkflowId(workflowId) || catalogComponents.includes(folder)) return undefined;
+    // Older pipelines have some as one file (`bam_stats_samtools.nf`).
+    const file = projectFilePath(workflowId, `${folder}/main.nf`) ?? projectFilePath(workflowId, `${folder}.nf`);
+    return file ? fs.readFileSync(file, "utf8") : undefined;
+  };
+
+/**
  * Copy a workflow's project files next to a run's script. A file the run
  * has already (N-WAVE's own) stays, except with `ownComponents`: then the
  * project's copy of an nf-core module or subworkflow takes the place of the

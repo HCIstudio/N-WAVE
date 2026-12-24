@@ -175,6 +175,35 @@ describe("preserveSource", () => {
     expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
   });
 
+  it("writes a new parameter into the script's `params { }` block (Nextflow takes one)", () => {
+    const block = "params {\n    input: Path?\n    count: Integer = 1\n}\n\n";
+    const main = MAIN.replace("params.input = null\n\n", block);
+    const source = imported(block + GENERATED, { "main.nf": main });
+    const project = preserve(source, block.replace("params {\n", "params {\n    title = 'x'\n") + GENERATED);
+    expect(project?.script).toContain("params {\n    title = 'x'\n    input: Path?\n    count: Integer = 1\n}\n");
+    expect(project?.script.match(/^params \{/gm)).toHaveLength(1);
+    expect(project?.rewritten).toEqual([]);
+  });
+
+  it("keeps a subworkflow as written when the steps that feed it are others, whose names its takes get", () => {
+    // N-WAVE names takes after the steps that feed them, and orders them by it: another step, other takes.
+    const step = (name: string) => `process ${name} {\n    output:\n    path "x", emit: ids\n    path "y", emit: extra\n    script:\n    "touch x y"\n}\n\n`;
+    const fed = (name: string, takes: string[]) => {
+      const [ids, extra] = [`ch_${name.toLowerCase()}_ids`, `ch_${name.toLowerCase()}_extra`];
+      return (step(name) + GENERATED)
+        .replace("    take:\n    ch_input\n", `    take:\n${takes.map((take) => `    ch_${name.toLowerCase()}_${take}`).join("\n")}\n`)
+        .replace("    RUNINFO(ch_input)\n", `    RUNINFO(${ids})\n    ch_seen = ${extra}.view()\n`)
+        .replace("    FETCH(params.input)\n", `    ${name}()\n    FETCH(${takes.map((take) => `${name}.out.${take}`).join(", ")})\n`);
+    };
+    const written = FETCH.replace("    ids     // channel: ids\n", "    ids     // channel: ids\n    extra\n").replace("    RUNINFO ( ids )\n", "    RUNINFO ( ids )\n    seen = extra.view()\n");
+    const main = `include { LIST } from './modules/local/list'\n${MAIN.replace("    FETCH ( params.input )\n", "    LIST ()\n    FETCH ( LIST.out.ids, LIST.out.extra )\n")}`;
+    const source = imported(fed("LIST", ["ids", "extra"]), { "main.nf": main, "subworkflows/local/fetch/main.nf": written, "modules/local/list.nf": step("LIST") });
+    const project = preserve(source, fed("SEARCH", ["extra", "ids"]));
+    expect(project?.rewritten).toEqual([]);
+    expect(project?.files["subworkflows/local/fetch/main.nf"]).toBe(written);
+    expect(project?.script).toMatch(/FETCH \( SEARCH\.out\.ids, SEARCH\.out\.extra \)/);
+  });
+
   it("keeps a renamed group's subworkflow as written, included by the new name from where it was", () => {
     const renamed = GENERATED.replace("workflow FETCH {", "workflow FETCH_ALL {").replace(/FETCH\(params\.input\)/, "FETCH_ALL(params.input)").replace("FETCH.out.tsv", "FETCH_ALL.out.tsv");
     const project = preserve(imported(), renamed);
@@ -270,6 +299,41 @@ workflow {
     expect(copy).toContain("include { RUNINFO } from '../../modules/local/runinfo'");
     expect(project?.files["subworkflows/local/outer/main.nf"]).toContain("include { FETCH_AGAIN } from '../fetch_again/main'");
     expect(project?.files["subworkflows/local/outer/main.nf"]).not.toContain("FETCH as FETCH_AGAIN");
+  });
+
+  describe("never includes from a file that includes the one written (Nextflow refuses a circle)", () => {
+    it("writes a function an edited subworkflow now calls into its file", () => {
+      const helpers = "def filesOf(item) {\n    unwrap(item)\n}\n\ndef unwrap(item) {\n    item instanceof List ? item[1] : item\n}\n\n";
+      const project = preserve(imported(), helpers + GENERATED.replace("    RUNINFO(ch_input)\n", "    ch_files = ch_input.map { filesOf(it) }\n    RUNINFO(ch_files)\n"));
+      const fetch = project?.files["subworkflows/local/fetch/main.nf"] ?? "";
+      expect(fetch).toContain("def filesOf(item) {");
+      expect(fetch).toContain("def unwrap(item) {");
+      expect(fetch).not.toMatch(/from '[^']*main'/);
+      expect(withoutNwaveParts(project?.script ?? "")).toBe(MAIN.trimEnd());
+    });
+
+    it("copies a function of the main script, and a process into a module", () => {
+      const source = imported(GENERATED, {
+        "main.nf": `${MAIN}\ndef tidy(name) {\n    name.trim()\n}\n\nprocess COUNT {\n    input:\n    val id\n    script:\n    "echo $id"\n}\n`,
+      });
+      const project = preserve(source, GENERATED.replace("    RUNINFO(ch_input)\n", "    RUNINFO(ch_input)\n    COUNT(ch_input.map { tidy(it) })\n"));
+      const fetch = project?.files["subworkflows/local/fetch/main.nf"] ?? "";
+      expect(fetch).toContain("def tidy(name) {");
+      expect(fetch).toContain("include { COUNT } from '../../../modules/local/count/main'");
+      expect(project?.files["modules/local/count/main.nf"]).toContain("process COUNT {");
+    });
+
+    it("writes a new workflow of a one-file script's steps into that file", () => {
+      const process = (name: string) => `process ${name} {\n    input:\n    val id\n    output:\n    val id, emit: id\n    script:\n    "true"\n}\n`;
+      const steps = `${process("ONE")}\n${process("TWO")}\n`;
+      const script = `${steps}workflow {\n    ONE(params.input)\n    TWO(ONE.out.id)\n}\n`;
+      const source: ImportedSource = { version: 1, main: "main.nf", files: { "main.nf": script }, groups: {}, canvas: canvas(script) };
+      const project = preserve(source, `${steps}workflow PAIR {\n    take:\n    ch_input\n\n    main:\n    ONE(ch_input)\n    TWO(ONE.out.id)\n}\n\nworkflow {\n    PAIR(params.input)\n}\n`);
+      expect(Object.keys(project?.files ?? {})).toEqual([]);
+      expect(project?.script).toContain("workflow PAIR {");
+      expect(project?.script).toContain("    PAIR(params.input)");
+      expect(project?.script).not.toContain("include {");
+    });
   });
 
   it("can't keep a project whose main script is in a folder", () => {

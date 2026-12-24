@@ -71,7 +71,7 @@ const codeOnly = (code: string): string => {
 };
 
 /** The code with each name of `renames` replaced, outside strings (but in their interpolations) and comments; not after a `.`. */
-const renamedNames = (code: string, renames: Map<string, string>): string => {
+export const renamedNames = (code: string, renames: Map<string, string>): string => {
   if (renames.size === 0) return code;
   const masked = codeOnly(code);
   let out = "";

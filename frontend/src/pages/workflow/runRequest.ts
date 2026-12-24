@@ -203,8 +203,9 @@ export const buildRunRequest = ({
     ...(Object.keys(fileEncoding).length > 0 ? { fileEncoding } : {}),
     // Keeps the run in this workflow's history.
     ...(workflowId ? { workflowId } : {}),
-    // nf-core components the nodes need in N-WAVE's catalog version, not the project's own copy.
-    ...(workflowId && catalogComponentsOf(nodes).length > 0 ? { catalogComponents: catalogComponentsOf(nodes) } : {}),
+    // nf-core components the nodes need in N-WAVE's catalog version, not the project's own copy
+    // (which code kept as written calls).
+    ...(workflowId && !preserved && catalogComponentsOf(nodes).length > 0 ? { catalogComponents: catalogComponentsOf(nodes) } : {}),
     ...(workflowId && resume ? { resume: true } : {}),
     ...(runProfile ? { runProfile } : {}),
   };

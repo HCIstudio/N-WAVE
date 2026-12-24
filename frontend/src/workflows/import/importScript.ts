@@ -1595,29 +1595,35 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
                 });
                 return;
               }
-              // The whole tuple as one expression (a channel of them): written back as it is.
-              if (vals.length === 1) whole.add(vals[0].name);
+              // The whole tuple as one expression (a channel of them): written back as it is, as
+              // its first value (`PRIDEPY_DOWNLOADFILE(ch_files)` for `tuple val(meta), val(name), val(accession)`).
+              if (vals.length > 0) whole.add(vals[0].name);
             }
-            for (const item of vals) setValue(values, expressions, item.name, argument);
+            const one = whole.has(vals[0]?.name ?? "") ? vals.slice(0, 1) : vals;
+            for (const item of one) setValue(values, expressions, item.name, argument);
             // A variable: the channel it is, if the value can't be written as code (keepWritableExpressions).
             // (Not one made by operators, `x.mix(y).collect()`: followed to its sources, it would lose them.)
             const variable = argument.trim();
-            const sources = vals.length === 1 && /^[A-Za-z_]\w*$/.test(variable) && !glue.has(variable) && !reshaped.has(variable) ? resolveArgument(variable) : null;
+            const sources = one.length === 1 && /^[A-Za-z_]\w*$/.test(variable) && !glue.has(variable) && !reshaped.has(variable) ? resolveArgument(variable) : null;
             const itself = sources?.every((source) => source.via === variable || source.port === variable);
             // Channel code (`ch_reads.fastqdl` from a branch, `ch.map { … }.collect()`): connected through
             // a node with that code, as a file input is.
             // A variable an arm set by channel code (`labels = a.mix(b).collect()`) where this arm reads it: that code.
-            const armCode = vals.length === 1 && reshaped.has(variable) && reshapedCode.has(variable) && currentSources(variable).every((source) => !source.when) ? reshapedCode.get(variable) : undefined;
+            const armCode = one.length === 1 && reshaped.has(variable) && reshapedCode.has(variable) && currentSources(variable).every((source) => !source.when) ? reshapedCode.get(variable) : undefined;
             const split =
-              vals.length === 1 && armCode !== undefined
+              one.length === 1 && armCode !== undefined
                 ? argumentOperator(stepName, vals[0].name, armCode)
-                : vals.length === 1 && !sources && !/^[A-Za-z_]\w*$/.test(variable) && !/^\s*["']/.test(variable) && readsWorkflowChannel(variable)
+                : one.length === 1 && !sources && !/^[A-Za-z_]\w*$/.test(variable) && !/^\s*["']/.test(variable) && readsWorkflowChannel(variable)
                   ? argumentOperator(stepName, vals[0].name, variable)
                   : null;
             if (split) {
               valueSources.set(`${node.id}|${vals[0].name}`, split);
               connectedValues.add(`${node.id}|${vals[0].name}`);
-            } else if (sources && sources.length > 0 && itself) valueSources.set(`${node.id}|${vals[0].name}`, sources);
+            } else if (sources && sources.length > 0 && itself) {
+              valueSources.set(`${node.id}|${vals[0].name}`, sources);
+              // A channel of whole tuples, one per sample, as a file input's: connected.
+              if (whole.has(vals[0].name)) connectedValues.add(`${node.id}|${vals[0].name}`);
+            }
             // Set in an if/else arm: read by its name, it would be one arm's value only.
             else if (branchSources.has(variable) || reshaped.has(variable)) setInArms.add(`${node.id}|${vals[0].name}`);
             return;

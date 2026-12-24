@@ -144,7 +144,7 @@ const escapeRegExp = (value: string): string =>
 export const getReferencedNfCoreModules = (script: string): string[] => {
   const modules = new Set<string>();
   const includePattern =
-    /from\s+['"]\.\/modules\/nf-core\/([A-Za-z0-9_/-]+)\/main['"]/g;
+    /from\s+['"](?:\.{1,2}\/)+modules\/nf-core\/([A-Za-z0-9_/-]+?)(?:\/main(?:\.nf)?)?['"]/g;
 
   for (const match of script.matchAll(includePattern)) {
     const moduleName = match[1];
@@ -170,7 +170,7 @@ export const getReferencedNfCoreModules = (script: string): string[] => {
 export const getReferencedNfCoreSubworkflows = (script: string): string[] => {
   const subworkflows = new Set<string>();
   for (const match of script.matchAll(
-    /from\s+['"]\.\/subworkflows\/nf-core\/([^'"]+?)\/main['"]/g
+    /from\s+['"](?:\.{1,2}\/)+subworkflows\/nf-core\/([^'"]+?)(?:\/main(?:\.nf)?)?['"]/g
   )) {
     const name = match[1] ?? "";
     if (!/^[A-Za-z0-9_-]+$/.test(name)) {

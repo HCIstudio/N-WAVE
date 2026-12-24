@@ -112,11 +112,25 @@ export const edgeWhenChain = (edge: Pick<Edge, "data">, nodes: AnyNode[]): Branc
   const chain: BranchMembership[] = [];
   for (const membership of [when, ...edgeWhenAfter(edge, nodes)]) {
     const branch = byId(nodes, membership.id);
-    for (const entry of [membership, ...(branch ? branchChain(branch, nodes) : [])]) {
-      if (!chain.some((known) => known.id === entry.id)) chain.push(entry);
-    }
+    chain.push(membership, ...(branch ? branchChain(branch, nodes) : []));
   }
-  return chain;
+  return innermostFirst(chain, nodes);
+};
+
+/**
+ * Memberships in the order data leaves them, each branch once: one nested in another comes before
+ * it (two `if`s in a row in an outer one: both, then the outer one); otherwise as they are.
+ */
+export const innermostFirst = (memberships: BranchMembership[], nodes: AnyNode[]): BranchMembership[] => {
+  const ordered: BranchMembership[] = [];
+  for (const membership of memberships) {
+    if (ordered.some((known) => known.id === membership.id)) continue;
+    const branch = byId(nodes, membership.id);
+    const outer = new Set(branch ? branchChain(branch, nodes).map((entry) => entry.id) : []);
+    const at = ordered.findIndex((known) => outer.has(known.id));
+    ordered.splice(at === -1 ? ordered.length : at, 0, membership);
+  }
+  return ordered;
 };
 
 /** The branches a node is in, innermost first (a branch in an arm of another nests). */

@@ -254,6 +254,7 @@ export const generateNfCoreModuleNode =
       resolveChannelNameForEdge,
       channelNameMap,
       sanitizeVarName: context.sanitizeVarName,
+      uniqueChannelName: context.uniqueChannelName,
       shapeOf: context.shapeOf,
     });
 
@@ -371,6 +372,7 @@ function buildNfCoreInputChannels({
   resolveChannelNameForEdge,
   channelNameMap,
   sanitizeVarName,
+  uniqueChannelName,
   shapeOf,
 }: {
   adapter: NfCoreModuleAdapter;
@@ -380,6 +382,7 @@ function buildNfCoreInputChannels({
   resolveChannelNameForEdge: NodeGenerationContext["resolveChannelNameForEdge"];
   channelNameMap: Map<string, string>;
   sanitizeVarName: (name: string) => string;
+  uniqueChannelName?: (name: string) => string;
   shapeOf?: NodeGenerationContext["shapeOf"];
 }): Array<{ name: string; definition?: string }> | null {
   if (!adapter.inputGroups || adapter.inputGroups.length === 0) {
@@ -396,7 +399,7 @@ function buildNfCoreInputChannels({
           processName,
           handle: input.handle,
           upstream,
-          sanitizeVarName,
+          sanitizeVarName: (name) => (uniqueChannelName ?? String)(sanitizeVarName(name)),
         });
       })
       .filter(
@@ -415,6 +418,7 @@ function buildNfCoreInputChannels({
     incomingEdges,
     resolveUpstream: (edge) => resolveChannelNameForEdge(edge, channelNameMap),
     sanitizeVarName,
+    uniqueChannelName,
     shapeOf,
   });
 }

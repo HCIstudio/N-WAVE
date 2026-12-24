@@ -441,4 +441,127 @@ ${rest}
     expect(patched).toContain("ch_trimmed = TRIM ( ch_file ).reads");
     expect(patched).not.toMatch(/TRIM\.ch_/);
   });
+
+  it("gives up rather than add a channel the step it was for doesn't read", () => {
+    const original = ["workflow W {", "    take:", "    ch_file", "", "    main:", "    COUNT ( ch_file.map { file -> [ [ id: 'x' ], file ] } )", "", "    emit:", "    file = ch_file", "}"].join("\n");
+    const was = ["workflow W {", "    take:", "    ch_file", "", "    main:", "    ch_count_in = ch_file.map { file -> [ [ id: 'x' ], file ] }", "    COUNT(ch_count_in)", "", "    emit:", "    file = ch_file", "}"].join("\n");
+    // Named like the one before it: the call reads the same as it did.
+    expect(patchWorkflow(original, was, was.replace("    COUNT(", "    ch_count_in = ch_file.filter { it }\n    COUNT("))).toBeNull();
+    // By a name of its own, the call as written reads it.
+    const patched = patchWorkflow(original, was, was.replace("    COUNT(ch_count_in)", "    ch_count_in_2 = ch_file.filter { it }\n    COUNT(ch_count_in_2)")) as string;
+    expect(patched).toContain("    ch_count_in_2 = ch_file.filter { it }");
+    expect(patched).toContain("    COUNT ( ch_count_in_2 )");
+  });
+
+  it("changes an argument of a call the original reads on from in the same statement", () => {
+    const original = `workflow INPUT_CHECK {
+    take:
+    samplesheet // file: /path/to/samplesheet.csv
+    input_path
+
+    main:
+    /*
+     * Check samplesheet is valid
+     */
+    SAMPLESHEET_CHECK ( samplesheet, input_path )
+        .csv
+        .splitCsv ( header:true, sep:',' )
+        .map { it -> [ it[0], it[1] ] }
+        .set { ch_sample }
+
+    emit:
+    ch_sample // [ sample, file ]
+}`;
+    const before = `workflow INPUT_CHECK {
+    take:
+    ch_input_path
+
+    main:
+    SAMPLESHEET_CHECK(ch_input, ch_input_path)
+    SAMPLESHEET_CHECK.out.csv
+        .splitCsv ( header:true, sep:',' )
+        .map { it -> [ it[0], it[1] ] }
+        .set { ch_sample_input_check }
+
+    emit:
+    ch_sample = ch_sample_input_check
+}`;
+    const change = (argument: string) => patchWorkflow(original, before, before.replace("CHECK(ch_input,", `CHECK(${argument},`));
+    expect(change("'sheet.csv'")).toBe(original.replace("( samplesheet,", "( 'sheet.csv',"));
+    // A name the code as written doesn't have can't be placed.
+    expect(change("ch_unknown")).toBeNull();
+  });
+
+  it("changes the arguments of a call whose output is named, where the step it read is another", () => {
+    const original = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    index = INDEX(transcriptome)
+    quant_ch = QUANT(reads, index)
+
+    emit:
+    quant = quant_ch
+}`;
+    const before = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    index = INDEX(transcriptome)
+    quant_ch_quantify = QUANT(reads, INDEX.out)
+
+    emit:
+    quant = quant_ch_quantify
+}`;
+    const now = before.replace("    index = INDEX(transcriptome)", "    OTHER(transcriptome)").replace("INDEX.out", "OTHER.out");
+    expect(patchWorkflow(original, before, now)).toBe(original.replace("    index = INDEX(transcriptome)", "    OTHER(transcriptome)").replace("(reads, index)", "(reads, OTHER.out)"));
+  });
+
+  it("doesn't take a rename with a changed value for a rename alone", () => {
+    const written = (call: string) => `workflow QUANTIFY {
+    take:
+    reads
+
+    main:
+    // Trimmed first
+    ${call}
+}`;
+    const generated = (call: string) => written(call).replace("    // Trimmed first\n", "");
+    const change = (from: string, to: string) => patchWorkflow(written(from), generated(from), generated(to));
+    expect(change("TRIM(reads, 20)", "CLIP(reads, 20)")).toBe(written("CLIP(reads, 20)"));
+    expect(change("TRIM(reads, 20)", "CLIP(reads, 31)")).toBe(written("CLIP(reads, 31)"));
+    expect(change("TRIM(reads, 'a')", "CLIP(reads, 'b')")).toBe(written("CLIP(reads, 'b')"));
+  });
+
+  it("gives up rather than leave a name read that nothing sets any more", () => {
+    const original = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    index = INDEX(transcriptome)
+    TRIM(reads)
+    log.info "index: ${"$"}{index}"
+}`;
+    const before = `workflow QUANTIFY {
+    take:
+    reads
+    transcriptome
+
+    main:
+    INDEX(transcriptome)
+    TRIM(reads)
+}`;
+    // The step removed: what else reads its output isn't on the canvas.
+    expect(patchWorkflow(original, before, before.replace("    INDEX(transcriptome)\n", ""))).toBeNull();
+    // Nothing else reads it: the step goes.
+    expect(patchWorkflow(original.replace(/\n    log.info .*/, ""), before, before.replace("    INDEX(transcriptome)\n", ""))).toBe(
+      original.replace(/\n    log.info .*/, "").replace("    index = INDEX(transcriptome)\n", ""),
+    );
+  });
 });

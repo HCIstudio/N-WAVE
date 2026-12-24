@@ -3,7 +3,9 @@ import type {
   NfCoreModuleInputGroup,
   NfCoreValueInput,
 } from "../registry/nfcore/inputChannels";
+import { buildNfCoreManifest } from "../registry/nfcore/manifest";
 import {
+  buildNfCoreSubworkflowManifest,
   createNodeDefinitionFromNfCoreSubworkflowManifest,
   type NfCoreSubworkflowCatalogEntry,
 } from "../registry/nfcore/subworkflow";
@@ -103,14 +105,15 @@ export const refreshInstalledNfCoreNodes = async (): Promise<number> => {
 // replaces only those and leaves custom nodes registered.
 const registeredNfCoreIds = new Set<string>();
 
+const definitionOf = (manifest: NfCoreAdapterManifest) =>
+  manifest.kind === "subworkflow"
+    ? createNodeDefinitionFromNfCoreSubworkflowManifest(manifest)
+    : createNodeDefinitionFromNfCoreManifest(manifest);
+
 const syncNfCoreNodeDefinitions = (manifests: NfCoreAdapterManifest[]) => {
   unregisterDynamicNodeDefinitions(Array.from(registeredNfCoreIds));
   registeredNfCoreIds.clear();
-  const definitions = manifests.map((manifest) =>
-    manifest.kind === "subworkflow"
-      ? createNodeDefinitionFromNfCoreSubworkflowManifest(manifest)
-      : createNodeDefinitionFromNfCoreManifest(manifest)
-  );
+  const definitions = manifests.map(definitionOf);
   for (const definition of definitions) {
     registeredNfCoreIds.add(definition.id);
   }
@@ -120,6 +123,22 @@ const syncNfCoreNodeDefinitions = (manifests: NfCoreAdapterManifest[]) => {
 export const getNfCoreCatalog = async (): Promise<NfCoreCatalogResponse> => {
   const response = await api.get<NfCoreCatalogResponse>("/nfcore/catalog");
   return response.data;
+};
+
+/**
+ * Register the components an imported project has its own copy of, so its nodes work without
+ * installing them: from the catalog, and not offered in the node menu. Returns the ids registered,
+ * for unregisterDynamicNodeDefinitions.
+ */
+export const registerProjectNfCoreNodes = async (ids: string[]): Promise<string[]> => {
+  const { modules, subworkflows = [] } = await getNfCoreCatalog();
+  const wanted = new Set(ids);
+  const definitions = [
+    ...modules.filter((entry) => wanted.has(entry.id)).map((entry) => buildNfCoreManifest(entry)),
+    ...subworkflows.filter((entry) => wanted.has(entry.id)).map((entry) => buildNfCoreSubworkflowManifest(entry)),
+  ].map((manifest) => ({ ...definitionOf(manifest), hiddenFromPalette: true }));
+  registerDynamicNodeDefinitions(definitions);
+  return definitions.map((definition) => definition.id);
 };
 
 /**

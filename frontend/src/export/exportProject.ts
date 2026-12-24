@@ -76,6 +76,12 @@ export interface ProjectExportInput {
     /** The project's nextflow.config with N-WAVE's changes; none when it had none. */
     config?: string;
   };
+  /**
+   * An imported project's own nextflow.config, where its scripts can't be written back as written
+   * (a DSL1 pipeline): kept as written in front of what N-WAVE adds, since the code written out
+   * from the canvas reads its parameters as before.
+   */
+  ownConfig?: string;
 }
 
 /**
@@ -108,7 +114,7 @@ export const extractNextflowConfig = (
 export const getReferencedNfCoreModules = (script: string): string[] => {
   const modules = new Set<string>();
   for (const match of script.matchAll(
-    /from\s+['"]\.\/modules\/nf-core\/([A-Za-z0-9_/-]+)\/main['"]/g,
+    /from\s+['"](?:\.{1,2}\/)+modules\/nf-core\/([A-Za-z0-9_/-]+?)(?:\/main(?:\.nf)?)?['"]/g,
   )) {
     const modulePath = match[1];
     if (
@@ -128,7 +134,7 @@ export const getReferencedNfCoreModules = (script: string): string[] => {
 export const getReferencedNfCoreSubworkflows = (script: string): string[] => {
   const subworkflows = new Set<string>();
   for (const match of script.matchAll(
-    /from\s+['"]\.\/subworkflows\/nf-core\/([A-Za-z0-9_-]+)\/main['"]/g,
+    /from\s+['"](?:\.{1,2}\/)+subworkflows\/nf-core\/([A-Za-z0-9_-]+)(?:\/main(?:\.nf)?)?['"]/g,
   )) {
     subworkflows.add(match[1]);
   }
@@ -254,6 +260,26 @@ export const buildNextflowConfig = (
     buildProfilesBlock(profiles),
     "",
   ].join("\n");
+
+/**
+ * An imported project's nextflow.config as written, with what N-WAVE's script needs after it: the
+ * nodes' module settings, the inputs folder where the script reads it, and the execution settings.
+ */
+export const ownProjectConfig = (
+  own: string,
+  generatedConfig: string,
+  script: string,
+  profiles: RunProfile[] = [],
+  errorStrategy?: ErrorStrategy,
+): string => {
+  const additions = nwaveConfigAdditions(profiles, errorStrategy);
+  const extra = [
+    /\bparams\.inputdir\b/.test(script) && !/\binputdir\s*=/.test(own) ? `params.inputdir = "\${projectDir}/inputs"` : "",
+    generatedConfig.trim() ? `// Module settings from the N-WAVE nodes\n${generatedConfig.trim()}` : "",
+    additions ? `// From N-WAVE's execution settings\n${additions}` : "",
+  ].filter(Boolean);
+  return extra.length === 0 ? own : `${own.replace(/\s+$/, "")}\n\n${extra.join("\n\n")}\n`;
+};
 
 /** The README's section on running through the workflow's own profiles. */
 const profilesSection = (
@@ -391,7 +417,7 @@ export const buildProjectFiles = (
   // A preserved project's other files include components too.
   const { modules, subworkflows, unresolved } = resolveNfCoreComponents(
     [script, ...Object.values(input.preserved?.files ?? {})].join("\n"),
-    (name) => subworkflowFiles[name]?.["main.nf"] ?? textOf(input.projectFiles?.[`subworkflows/nf-core/${name}/main.nf`]),
+    (name) => subworkflowFiles[name]?.["main.nf"] ?? textOf(input.projectFiles?.[`subworkflows/nf-core/${name}/main.nf`] ?? input.projectFiles?.[`subworkflows/nf-core/${name}.nf`]),
   );
   if (unresolved.length > 0) {
     throw new Error(`Missing files for nf-core subworkflow ${unresolved[0]}.`);
@@ -427,14 +453,17 @@ export const buildProjectFiles = (
           ...kept,
           ...split.files,
           "main.nf": split.main,
-          "nextflow.config": buildNextflowConfig(config, input.profiles, input.errorStrategy),
-          "README.md": readme,
+          "nextflow.config":
+            input.ownConfig !== undefined
+              ? ownProjectConfig(input.ownConfig, config, script, input.profiles, input.errorStrategy)
+              : buildNextflowConfig(config, input.profiles, input.errorStrategy),
+          ...(input.ownConfig !== undefined && kept["README.md"] ? {} : { "README.md": readme }),
         };
       })();
 
   // The project's own copy of a component stays, unless a node needs the catalog's.
   const catalog = new Set(input.catalogComponents ?? []);
-  const ownCopy = (dir: string) => `${dir}/main.nf` in kept && !catalog.has(dir);
+  const ownCopy = (dir: string) => (`${dir}/main.nf` in kept || `${dir}.nf` in kept) && !catalog.has(dir);
   const writeCatalog = (dir: string, componentFiles: Record<string, string>) => {
     for (const path of Object.keys(files)) if (path.startsWith(`${dir}/`) && path in kept) delete files[path];
     for (const [name, content] of Object.entries(componentFiles)) {

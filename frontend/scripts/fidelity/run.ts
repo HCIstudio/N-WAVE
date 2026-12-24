@@ -30,6 +30,7 @@ import { buildProjectFiles, isExecutable, type ProjectFileContent, resolveNfCore
 import { generateNextflowScript } from "../../src/generators/core/generateNextflowScript";
 import { checkWorkflow } from "../../src/pages/workflow/workflowCheck";
 import { catalogComponentsOf } from "../../src/project/projectComponents";
+import { withRunValues } from "../../src/project/runValues";
 import { laterNextflowVersion, withProjectConfig } from "../../src/project/projectConfig";
 import { registerDynamicNodeDefinitions } from "../../src/registry/nodeDefinitions";
 import catalog from "../../src/registry/nfcore/catalog.json";
@@ -158,7 +159,7 @@ const componentFiles = async (id: string): Promise<Record<string, string>> => {
 /** The nf-core files a script needs from the catalog: those the project has no own copy of. */
 const nfCoreFiles = async (script: string, own: Record<string, ProjectFileContent>) => {
   const subworkflowFiles: Record<string, Record<string, string>> = {};
-  const ownFile = (dir: string, file: string) => own[`${dir}/${file}`];
+  const ownFile = (dir: string, file: string) => own[`${dir}/${file}`] ?? own[`${dir}.nf`];
   for (;;) {
     const { unresolved } = resolveNfCoreComponents(script, (name) => {
       const mine = ownFile(`subworkflows/nf-core/${name}`, "main.nf");
@@ -233,18 +234,21 @@ const exportProject = async (name: string, imported: Imported, support: Record<s
   const settings = imported.settings;
   const generate = (nodes: Node<NodeData>[], edges: Edge[]) => generateNextflowScript(nodes, edges, name, "results", "{workflow_name}");
   const kept = preserve ? preservedExport(imported.source, imported.nodes, imported.edges, generate) : null;
-  const script = kept?.script ?? withProjectConfig(generate(imported.nodes, imported.edges), settings.project?.config);
+  // As "Export project" does (pages/workflow/workflowExport.ts).
+  const ownConfig = preserve && !kept ? imported.source.files["nextflow.config"] : undefined;
+  const script = kept?.script ?? (ownConfig !== undefined ? generate(imported.nodes, imported.edges) : withProjectConfig(generate(imported.nodes, imported.edges), settings.project?.config));
   const { moduleFiles, subworkflowFiles } = await nfCoreFiles([script, ...Object.values(kept?.preserved.files ?? {})].join("\n"), support);
   return buildProjectFiles({
     workflowName: name,
     script,
     ...(kept ? { preserved: kept.preserved } : {}),
+    ...(ownConfig !== undefined ? { ownConfig } : {}),
     inputFiles: getWorkflowInputFiles(imported.nodes),
     moduleFiles,
     subworkflowFiles,
     nextflowVersion: laterNextflowVersion(settings.nextflow.version, settings.project?.nextflowVersion),
     projectFiles: support,
-    catalogComponents: catalogComponentsOf(imported.nodes),
+    catalogComponents: kept ? [] : catalogComponentsOf(imported.nodes),
   });
 };
 
@@ -269,12 +273,14 @@ interface NextflowOutcome {
   tasks?: Record<string, number>;
 }
 
-const errorLine = (output: string): string | undefined => {
+export const errorLine = (output: string): string | undefined => {
   const lines = output
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line && !/^Picked up _JAVA_OPTIONS/.test(line) && !/^-- Check '\.nextflow\.log'/.test(line));
-  const at = lines.findIndex((text) => /^(ERROR|Error|- cause:|Caused by|.*error:)/.test(text) || /Script compilation error/.test(text));
+    .filter((line) => line && !/^Picked up _JAVA_OPTIONS/.test(line) && !/^-- Check '\.nextflow\.log'/.test(line))
+    // A stack trace's frames say nothing without what was thrown above them.
+    .filter((line) => !/^(at [\w.$/<>]+\(|\.\.\. \d+ more)/.test(line));
+  const at = lines.findIndex((text) => /^(ERROR|Error|- cause:|Caused by|.*error:)/.test(text) || /Script compilation error/.test(text) || /^(Exception in thread|[\w.]+\.\w*(Error|Exception)\b)/.test(text));
   // The line and what it goes on to say (a validation error lists the parameters below it).
   const said = at === -1 ? lines.slice(-1) : lines.slice(at, at + 3);
   return said.join(" ").slice(0, 400) || undefined;
@@ -483,7 +489,7 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 interface Edit {
   id: string;
   /** The edited canvas, or null when the pipeline has nothing to edit this way. */
-  apply: (nodes: Node<NodeData>[], edges: Edge[], script: string) => { nodes: Node<NodeData>[]; edges: Edge[] } | null;
+  apply: (nodes: Node<NodeData>[], edges: Edge[], script: string, config: string) => { nodes: Node<NodeData>[]; edges: Edge[] } | null;
 }
 
 const copyOf = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -530,7 +536,8 @@ const EDITS: Edit[] = [
     id: "setting",
     apply: (nodes, edges, script) => {
       // A value the code shows (one N-WAVE leaves out of its code changes nothing to keep).
-      const shown = (value: unknown) => typeof value === "string" && value.trim().length > 2 && script.includes(value.trim());
+      // Not a list or map (`[ [:], fasta ]`): text in its place would give a step what it can't take.
+      const shown = (value: unknown) => typeof value === "string" && value.trim().length > 2 && !/^[[{]/.test(value.trim()) && script.includes(value.trim());
       const step = nodes.find((node) => typeof node.data.group === "string" && Object.values((node.data.customNodeValues as Record<string, unknown> | undefined) ?? {}).some(shown));
       if (!step) return null;
       const values = { ...(step.data.customNodeValues as Record<string, unknown>) };
@@ -540,6 +547,44 @@ const EDITS: Edit[] = [
       const value = String(values[key]).trim();
       values[key] = type === "boolean" ? String(value !== "true") : type === "integer" && /^-?\d+$/.test(value) ? String(Number(value) + 1) : "'fidelity'";
       return { nodes: nodes.map((node) => (node.id === step.id ? { ...node, data: { ...node.data, customNodeValues: values } } : node)), edges };
+    },
+  },
+  // A parameter's default changed: set in a Parameters node, as the project panel's "use in runs" does.
+  {
+    id: "parameter",
+    apply: (nodes, edges, _script, config) => {
+      // One no step computes with: a report's title, else a new one.
+      const name = config.match(/^\s+(\w*title\w*)\s*=/m)?.[1] ?? "fidelity_title";
+      const create = (): Node<NodeData> => ({ id: "fidelity_parameters", type: "parameters", position: { x: 0, y: -300 }, data: { label: "Parameters", icon: "Settings2", parameters: [], outputs: [] } as unknown as NodeData });
+      return { nodes: withRunValues(nodes, [{ name, type: "text", value: "fidelity" }], create).nodes, edges };
+    },
+  },
+  // A step replaced with another tool: a custom node with the same inputs and outputs in its place, connected as it was.
+  {
+    id: "replace",
+    apply: (nodes, edges) => {
+      const source = (node: Node<NodeData>) => (node.data.customNodeDefinition as { source?: string } | undefined)?.source;
+      // One process, not an nf-core subworkflow's node.
+      const single = (node: Node<NodeData>) => node.data.nfcoreSubworkflowTakes === undefined && (source(node)?.match(/^process\s+\w+/gm)?.length ?? 0) === 1;
+      const step = nodes.find((node) => node.type === "process" && typeof node.data.group === "string" && single(node) && edges.some((edge) => edge.source === node.id));
+      const definition = step?.data.customNodeDefinition as { id: string; processName: string; source: string } | undefined;
+      if (!step || !definition) return null;
+      const processName = "FIDELITY_TOOL";
+      const other = {
+        ...definition,
+        id: "fidelity-tool",
+        label: processName,
+        processType: "fidelity_tool",
+        processName,
+        source: definition.source.replace(/^process\s+\w+/m, `process ${processName}`),
+      };
+      const { scriptComments: _comments, scriptAssigned: _assigned, ...data } = step.data as Record<string, unknown>;
+      const id = "fidelity_tool";
+      const replacement = { ...step, id, data: { ...data, label: processName, processType: other.processType, customNodeId: other.id, customNodeDefinition: other } as unknown as NodeData };
+      return {
+        nodes: nodes.map((node) => (node.id === step.id ? replacement : node)),
+        edges: edges.map((edge) => ({ ...edge, source: edge.source === step.id ? id : edge.source, target: edge.target === step.id ? id : edge.target })),
+      };
     },
   },
   // A step removed whose outputs nothing else reads but the versions: its call (and its versions) go.
@@ -712,6 +757,7 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     result.originalLint = lint(source, version);
     // Nextflow's graph of the original, compared with the canvas (#408).
     result.originalPreview = preview(source, version, join(outDir, pipeline.id, "preview-original"), dagFile);
+    if (runStub) result.originalStub = stub(source, version, join(outDir, pipeline.id, "stub-original"));
   }
   // Edits: what the export changes besides them.
   if (preserve) {
@@ -723,7 +769,7 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     const generate = (nodes: Node<NodeData>[], edges: Edge[]) => generateNextflowScript(nodes, edges, pipeline.id, "results", "{workflow_name}");
     for (const edit of EDITS) {
       const script = generate(first.imported.nodes, first.imported.edges);
-      const edited = edit.apply(copyOf(first.imported.nodes), copyOf(first.imported.edges), script);
+      const edited = edit.apply(copyOf(first.imported.nodes), copyOf(first.imported.edges), script, first.imported.source.files["nextflow.config"] ?? "");
       if (!edited) continue;
       const project = preserveSource(first.imported.source, edited.nodes, edited.edges, generate);
       const files = await exportProject(pipeline.id, { ...first.imported, nodes: edited.nodes, edges: edited.edges }, first.support);
@@ -773,8 +819,7 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
     }
     if (runStub) {
       result.stub = stub(exportDir, version, join(outDir, pipeline.id, "stub-export"));
-      result.originalStub = stub(source, version, join(outDir, pipeline.id, "stub-original"));
-      if (result.stub.tasks && result.originalStub.tasks) {
+      if (result.stub.tasks && result.originalStub?.tasks) {
         result.sameTasks = JSON.stringify(Object.entries(result.stub.tasks).sort()) === JSON.stringify(Object.entries(result.originalStub.tasks).sort());
       }
     }
@@ -789,8 +834,9 @@ const checkPipeline = async (pipeline: FidelityPipeline): Promise<PipelineResult
 const nextflowOfEdit = (dir: string, version: string, out: string, original: PipelineResult) => {
   const linted = original.originalLint?.ok ? lint(dir, version) : undefined;
   const previewed = original.originalPreview?.ok ? preview(dir, version, out) : undefined;
-  // With --stub, an export that previews also runs as a stub (#410).
-  const stubbed = runStub && previewed?.ok ? stub(dir, version, `${out}-stub`) : undefined;
+  // With --stub, an export that previews also runs as a stub (#410), where the original's does. One
+  // whose original's preview doesn't end (it waits on what a preview never gives) runs as a stub too.
+  const stubbed = runStub && original.originalStub?.ok && (previewed?.ok ?? true) ? stub(dir, version, `${out}-stub`) : undefined;
   return {
     ...(linted ? { lint: linted.ok } : {}),
     ...(previewed ? { preview: previewed.ok } : {}),
@@ -907,6 +953,29 @@ export const improvements = (id: string, now: BaselineEntry, before: BaselineEnt
   return better;
 };
 
+/** Edits that change no code: moved steps, and steps grouped and ungrouped again. */
+const CHANGES_NOTHING = new Set(["moved", "regroup"]);
+
+/** Edits missing from their export: none of the project's files changed. They fail the check too. */
+export const lostEdits = (result: Pick<PipelineResult, "id" | "edits">): string[] =>
+  Object.entries(result.edits ?? {})
+    .filter(([id, edit]) => !CHANGES_NOTHING.has(id) && edit.changedFiles === 0)
+    .map(([id]) => `${result.id}: the edit "${id}" changes nothing in the export`);
+
+/**
+ * Edits whose export Nextflow refuses where it takes the original's: N-WAVE's to fix, so they fail
+ * the check whatever the baseline says (it only counts them, and would accept one that always failed).
+ */
+export const brokenEdits = (result: Pick<PipelineResult, "id" | "edits" | "originalLint" | "originalPreview" | "originalStub">): string[] =>
+  Object.entries(result.edits ?? {}).flatMap(([id, edit]) => {
+    const broken = [
+      { step: "lint", failed: edit.lint === false && result.originalLint?.ok, error: edit.lintError },
+      { step: "preview", failed: edit.preview === false && result.originalPreview?.ok, error: edit.previewError },
+      { step: "stub run", failed: edit.stub === false && result.originalStub?.ok, error: edit.stubError },
+    ].find((outcome) => outcome.failed);
+    return broken ? [`${result.id}: the ${broken.step} of the edit "${id}" fails, the original's doesn't${broken.error ? ` (${broken.error})` : ""}`] : [];
+  });
+
 /** What got worse than the baseline, in words. */
 export const regressions = (id: string, now: BaselineEntry, before: BaselineEntry | undefined): string[] => {
   if (!before) return [];
@@ -998,7 +1067,7 @@ const main = async () => {
       const outcome = line.endsWith("lint no longer holds") ? result.lint : line.endsWith("preview no longer holds") ? result.preview : line.endsWith("sameTasks no longer holds") ? result.stub : undefined;
       return outcome?.error ? `${line} (${outcome.error})` : line;
     };
-    return { worse: regressions(result.id, now, comparable).map(said), better: improvements(result.id, now, comparable) };
+    return { worse: [...regressions(result.id, now, comparable).map(said), ...brokenEdits(result), ...lostEdits(result)], better: improvements(result.id, now, comparable) };
   });
   const better = compared.flatMap((entry) => entry.better);
   if (better.length > 0) {

@@ -3,7 +3,7 @@
 // recording how it ended.
 
 import { isDeletingRunDir } from "../runs/deleteRun";
-import { copyProjectFilesInto, writeProjectScripts } from "../workflows/projectFiles";
+import { copyProjectFilesInto, ownComponentSource, writeProjectScripts } from "../workflows/projectFiles";
 import fs from "node:fs";
 import path from "node:path";
 import type { Response } from "express";
@@ -45,6 +45,7 @@ import { describeRunExit } from "./runExit";
 import { startRun } from "./runner";
 import { isRunLive, registerRun, unregisterRun } from "./runRegistry";
 import type { ExecutionSettings } from "./types";
+import { acceptedRunParams, readConfigs } from "./runParams";
 import type { RunProfile } from "./runProfile";
 import { removeRunTaskContainers } from "./taskContainers";
 import { isLaunchGateBusy, isLaunchLine, passLaunchGate } from "./launchGate";
@@ -263,6 +264,9 @@ export const runNextflowWorkflow = async (
             resourceConfig,
             profile: request.runProfile,
             otherScripts: Object.values(request.projectScripts ?? {}),
+            ...(request.workflowId
+              ? { ownComponent: ownComponentSource(request.workflowId, request.catalogComponents) }
+              : {}),
           },
           {
             signal: setupAbort.signal,
@@ -318,6 +322,9 @@ export const runNextflowWorkflow = async (
       useProcessDocker: prepared.useProcessDocker,
       maxCpus: limits.cpus,
       maxMemory: limits.memory,
+      runParams: pipeline
+        ? undefined
+        : acceptedRunParams(request.nextflowScript, readConfigs(dirs.workflow)),
       nextflowVersion,
       raisedNextflowVersion,
       resume: Boolean(resumed),

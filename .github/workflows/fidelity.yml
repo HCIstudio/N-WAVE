@@ -83,7 +83,7 @@ jobs:
           pnpm exec vite-node scripts/fidelity/run.ts -- --nextflow "${selection[@]}" --cache "$FIDELITY_CACHE" --out "$FIDELITY_CACHE/out"
 
       # The same pipelines imported in the browser (the demo build): no console errors, no
-      # problems but nf-core components to install, and the views show the same steps.
+      # problems, nothing to install, and the views show the same steps.
       - name: Install Playwright's Chromium
         if: always()
         run: pnpm exec playwright install --with-deps chromium || pnpm exec playwright install chromium

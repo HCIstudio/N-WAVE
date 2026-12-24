@@ -339,6 +339,39 @@ workflow {
     expect(files["README.md"]).toContain("  - `bam_stats_samtools`");
   });
 
+  it("adds what an imported project's own scripts include, but for its own copies", () => {
+    const files = buildProjectFiles({
+      workflowName: "own",
+      script: "include { QC } from './workflows/qc'\nworkflow { QC() }",
+      preserved: {
+        main: "main.nf",
+        files: {
+          "workflows/qc.nf": [
+            "include { FASTQC } from '../modules/nf-core/fastqc/main'",
+            "include { SAMTOOLS_SORT } from '../modules/nf-core/samtools/sort'",
+            "include { BAM_STATS_SAMTOOLS } from '../subworkflows/nf-core/bam_stats_samtools'",
+            "workflow QC { }",
+          ].join("\n"),
+        },
+      },
+      inputFiles: [],
+      moduleFiles: modules,
+      projectFiles: {
+        "modules/nf-core/samtools/sort/main.nf": "process OWN_SORT {}",
+        "modules/nf-core/samtools/stats/main.nf": "process OWN_STATS {}",
+        // One file, as older pipelines have it.
+        "subworkflows/nf-core/bam_stats_samtools.nf": subworkflowFiles.bam_stats_samtools["main.nf"],
+      },
+    });
+    expect(Object.keys(files).filter((name) => /^(modules|subworkflows)\//.test(name)).sort()).toEqual([
+      "modules/nf-core/fastqc/main.nf",
+      "modules/nf-core/samtools/sort/main.nf",
+      "modules/nf-core/samtools/stats/main.nf",
+      "subworkflows/nf-core/bam_stats_samtools.nf",
+    ]);
+    expect(files["modules/nf-core/samtools/sort/main.nf"]).toBe("process OWN_SORT {}");
+  });
+
   it("fails when a subworkflow's or an included module's files are missing", () => {
     expect(() =>
       buildProjectFiles({
@@ -416,5 +449,27 @@ describe("collectInputFiles", () => {
       { name: "s.txt", content: "s" },
       { name: "t.txt", content: "t" },
     ]);
+  });
+});
+
+describe("a project whose scripts can't be written back as written (a DSL1 pipeline)", () => {
+  const own = "params {\n  outdir = './results'\n  preseq_mode = 'c_curve'\n}\nincludeConfig 'conf/base.config'\n";
+
+  it("keeps its nextflow.config as written, with N-WAVE's additions after it, and its README", () => {
+    const files = buildProjectFiles({
+      workflowName: "eager",
+      script: "workflow {\n    channel.fromPath(\"${params.inputdir}/x.txt\").view()\n}\n",
+      inputFiles: [],
+      moduleFiles: {},
+      projectFiles: { "README.md": "# The pipeline's own" },
+      ownConfig: own,
+      errorStrategy: "retry",
+    });
+    const config = String(files["nextflow.config"]);
+    expect(config.startsWith(own.trimEnd())).toBe(true);
+    expect(config).toContain("params.inputdir = \"${projectDir}/inputs\"");
+    expect(config).toContain("process.errorStrategy = 'retry'");
+    expect(config).not.toContain("outdir   = 'results'");
+    expect(files["README.md"]).toBe("# The pipeline's own");
   });
 });

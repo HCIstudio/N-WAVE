@@ -49,6 +49,7 @@ export const exportWorkflowProject = async ({
   projectFiles,
   catalogComponents,
   preserved,
+  ownConfig,
 }: {
   workflowName: string;
   script: string;
@@ -59,13 +60,14 @@ export const exportWorkflowProject = async ({
   projectFiles?: ProjectExportInput["projectFiles"];
   catalogComponents?: string[];
   preserved?: ProjectExportInput["preserved"];
+  ownConfig?: string;
 }): Promise<{ fileName: string; blob: Blob }> => {
   // A preserved project's other scripts include components too.
   const workflowScript = [extractNextflowConfig(script).script, ...Object.values(preserved?.files ?? {})].join("\n");
   const catalog = new Set(catalogComponents ?? []);
   /** The project's own copy of a component, unless a node needs the catalog's. */
   const ownCopy = (dir: string): string | undefined => {
-    const content = projectFiles?.[`${dir}/main.nf`];
+    const content = projectFiles?.[`${dir}/main.nf`] ?? projectFiles?.[`${dir}.nf`];
     if (content === undefined || catalog.has(dir)) return undefined;
     return typeof content === "string" ? content : new TextDecoder().decode(content);
   };
@@ -116,6 +118,7 @@ export const exportWorkflowProject = async ({
     projectFiles,
     catalogComponents,
     preserved,
+    ...(ownConfig !== undefined ? { ownConfig } : {}),
   });
   return {
     fileName: `${toProjectName(workflowName)}.zip`,

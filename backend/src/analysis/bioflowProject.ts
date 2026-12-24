@@ -6,10 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { materializeNfCoreModules } from "../execution/materializeNfCore";
-import {
-  getReferencedNfCoreModules,
-  getReferencedNfCoreSubworkflows,
-} from "../execution/nextflowScript";
+import { neededComponents } from "../execution/neededComponents";
 import { ensureModulesInstalled, ensureSubworkflowsInstalled } from "../nfcore/library";
 
 export interface AnalysisProject {
@@ -56,12 +53,13 @@ export const buildAnalysisProject = async (
   extraFiles: Record<string, string> = {}
 ): Promise<AnalysisProject> => {
   const script = blankNwaveConfig(nextflowScript);
-  await ensureModulesInstalled(getReferencedNfCoreModules(script));
-  await ensureSubworkflowsInstalled(getReferencedNfCoreSubworkflows(script));
+  const components = neededComponents(script, (folder) => extraFiles[`${folder}/main.nf`] ?? extraFiles[`${folder}.nf`]);
+  await ensureModulesInstalled(components.modules);
+  await ensureSubworkflowsInstalled(components.subworkflows);
 
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "nwave-analysis-"));
   try {
-    materializeNfCoreModules(script, [folder]);
+    materializeNfCoreModules(components, [folder]);
     const files: Record<string, string> = {};
     readTree(folder, files);
     for (const [file, content] of Object.entries(extraFiles)) {

@@ -53,28 +53,11 @@ test.describe("imported pipelines", () => {
       await expect(page).toHaveURL(/\/workflow\//, { timeout: 180_000 });
       await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 60_000 });
 
-      // No problems in the workflow check but nf-core components a fresh browser hasn't installed
-      // (warnings are the import notes' business).
+      // No problems in the workflow check, and nothing to install: the nf-core components are the
+      // project's own (warnings are the import notes' business).
       const check = page.getByRole("button", { name: /^Workflow check:/ });
       await expect(check).toBeVisible();
-      if (/\d+ problems?\b/.test((await check.getAttribute("aria-label")) ?? "")) {
-        await check.click();
-        const list = page.getByRole("region", { name: "Workflow check" });
-        const byKind = list.getByText("By kind");
-        if ((await byKind.count()) > 0) {
-          await byKind.click();
-          // The kinds with problems (their summaries count errors).
-          const kinds = await list.locator('details[data-section^="kind:"] > summary').evaluateAll((summaries) =>
-            summaries.filter((summary) => /error/.test(summary.textContent ?? "")).map((summary) => summary.querySelector("span")?.textContent ?? ""),
-          );
-          expect(kinds).toEqual(["nf-core components to install"]);
-        } else {
-          // A few findings, listed as they are.
-          const messages = await list.locator("li").filter({ has: page.getByLabel("Problem") }).allInnerTexts();
-          expect(messages.filter((message) => !message.includes("isn't installed"))).toEqual([]);
-        }
-        await check.click();
-      }
+      await expect(check).not.toHaveAttribute("aria-label", /\d+ problems?\b|to install/);
 
       // Folded groups: their frames don't overlap.
       const fold = page.getByRole("button", { name: "Fold all groups" });
@@ -114,6 +97,8 @@ test.describe("imported pipelines", () => {
         await channelCode.click();
       }
 
+      // Still so once everything has loaded.
+      await expect(check).not.toHaveAttribute("aria-label", /\d+ problems?\b|to install/);
       expect(errors).toEqual([]);
     });
   }

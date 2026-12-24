@@ -155,3 +155,26 @@ ${setGsize}
     expect(warnings.some((warning) => warning.includes("MACS3_CALLPEAK's setting macs3_gsize"))).toBe(true);
   });
 });
+
+describe("an nf-core module whose input is a tuple of values (`tuple val(meta), val(name), val(accession)`)", () => {
+  const text = [
+    "include { PRIDEPY_DOWNLOADFILE } from './modules/nf-core/pridepy/downloadfile/main'",
+    "",
+    "workflow {",
+    "    ch_files = channel.fromPath(params.files).splitCsv().map { row -> [[id: row[0]], row[1], row[0]] }",
+    "    PRIDEPY_DOWNLOADFILE(ch_files)",
+    "    PRIDEPY_DOWNLOADFILE.out.file.view()",
+    "}",
+    "",
+  ].join("\n");
+
+  it("is connected to the channel the call gives it whole, and written back as that channel", () => {
+    const imported = importNextflowScript(text, { catalog: catalog as never });
+    registerDynamicNodeDefinitions(imported.definitions);
+    const step = imported.nodes.find((node) => node.data.label === "PRIDEPY_DOWNLOADFILE");
+    expect(imported.edges.some((edge) => edge.target === step?.id)).toBe(true);
+    const written = generateNextflowScript(imported.nodes, imported.edges, "wf", "results");
+    expect(written).toMatch(/PRIDEPY_DOWNLOADFILE\(\s*ch_files\s*\)/);
+    expect(written).not.toMatch(/\[\s*\[:\],\s*ch_files/);
+  });
+});

@@ -71,19 +71,19 @@ sets. A profile with parameters (`test`, `test_full`) has its own **Use in runs*
 says so. A profile's other settings choose containers or a cluster: that is a run profile in
 the execution settings.
 
-N-WAVE writes its own `nextflow.config` from all of this; the Project panel shows it and the
-project's own files. A run leaves the project's `nextflow.config` out, because Nextflow would
-read it from the script's folder by itself. **Download project** writes N-WAVE's
-`nextflow.config` in its place, and the other config files go along as they are.
+A project whose scripts N-WAVE can write back as they were keeps its own `nextflow.config`,
+in runs and in **Download project**. Only for other projects does N-WAVE write a
+`nextflow.config` from all of this. The Project panel shows the project's files.
 
 ### nf-core modules and subworkflows
 
 A pipeline brings its own copies of the nf-core modules and subworkflows it uses
 (`modules/nf-core/…`): the versions its `modules.json` pins, with its patches in place. Its
 steps become nf-core nodes from N-WAVE's catalog, and they still run the project's copies:
-runs and **Download project** use those files, not the catalog's. A step runs the catalog's
-version instead when the project's copy takes other inputs than the node, or lacks an output
-the workflow reads from it. The import notes name those steps, and the step's panel says which
+runs and **Download project** use those files, not the catalog's, so nothing has to be
+installed. In a project N-WAVE can't write back as it was, a step runs the catalog's version
+instead when the project's copy takes other inputs than the node, or lacks an output the
+workflow reads from it. The import notes name those steps, and the step's panel says which
 version it runs.
 
 ## What becomes what

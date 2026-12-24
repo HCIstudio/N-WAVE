@@ -18,3 +18,14 @@ export const getMissingNfCoreComponents = (nodes: Node<NodeData>[]): string[] =>
       }),
     ),
   ).sort();
+
+/**
+ * Of the missing components, those the imported project has its own copy of: runs and the export
+ * use that copy, so nothing has to be installed.
+ */
+export const projectOwnComponents = (nodes: Node<NodeData>[], missing: string[]): string[] => {
+  const own = new Set(
+    nodes.flatMap((node) => (typeof node.data?.nfcoreCopyDir === "string" && typeof node.data.nwaveNfCoreModuleId === "string" ? [node.data.nwaveNfCoreModuleId] : [])),
+  );
+  return missing.filter((id) => own.has(id));
+};
