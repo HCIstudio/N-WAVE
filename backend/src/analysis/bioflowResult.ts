@@ -72,7 +72,7 @@ export const bioflowResultSchema = z.object({
       edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string() })),
     })
     .nullable(),
-  metrics: z.record(z.number()),
+  metrics: z.record(z.string(), z.number()),
 });
 
 export type BioflowResult = z.infer<typeof bioflowResultSchema>;

@@ -22,7 +22,7 @@ export const activityEventSchema = z
     test: z.string().max(64).optional(),
     workflowId: z.string().max(200).optional(),
     path: z.string().max(500).optional(),
-    data: z.record(z.unknown()).optional(),
+    data: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 
