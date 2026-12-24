@@ -29,6 +29,7 @@ import {
   isNfCoreSubworkflowId,
   type NfCoreSubworkflowCatalogEntry,
 } from "../../src/registry/nfcore/subworkflow";
+import { fileInputData } from "../../src/utils/inputFiles";
 import { DAW_SCHEMA } from "../../src/metamodel/dawModel";
 import { fromDawModel } from "../../src/metamodel/fromDawModel";
 import { migrateLegacyNfCoreNode } from "../../src/registry/nfcore/legacyNodes";
@@ -259,9 +260,7 @@ const customNodes = (): LintFixture => {
  * as they load now: nf-core module nodes with their settings as arguments.
  */
 const migratedNodes = (): LintFixture => {
-  const input = node("fileInput", {
-    files: [{ name: "reads.fastq", size: 4, content: "@r\nA\n+\nI\n" }],
-  });
+  const input = node("fileInput", fileInputData([{ name: "reads.fastq", size: 4, content: "@r\nA\n+\nI\n" }]));
   const legacy = (id: string, data: Partial<NodeData>): Node<NodeData> =>
     migrateLegacyNfCoreNode({
       id,
@@ -320,12 +319,8 @@ const nfcore = (id: string, data: Partial<NodeData> = {}): Node<NodeData> => {
  */
 const nfCoreModuleShapes = (): LintFixture => {
   const sheet = samplesheet();
-  const genome = node("fileInput", {
-    files: [{ name: "genome.fa", size: 12, content: ">chr1\nACGTACGT\n" }],
-  });
-  const archive = node("fileInput", {
-    files: [{ name: "genes.gtf.gz", size: 0, content: "" }],
-  });
+  const genome = node("fileInput", fileInputData([{ name: "genome.fa", size: 12, content: ">chr1\nACGTACGT\n" }]));
+  const archive = node("fileInput", fileInputData([{ name: "genes.gtf.gz", size: 0, content: "" }]));
   // samtools/faidx: tuple with an optional fai, and a value (get_sizes).
   const faidx = nfcore("nf-core/samtools/faidx", { get_sizes: true });
   // bwa/index makes a folder that bwa/mem takes with reads and the genome.
@@ -367,9 +362,7 @@ const nfCoreModuleShapes = (): LintFixture => {
  */
 const nfCoreSubworkflowChain = (): LintFixture => {
   const sheet = samplesheet();
-  const genome = node("fileInput", {
-    files: [{ name: "genome.fa", size: 12, content: ">chr1\nACGTACGT\n" }],
-  });
+  const genome = node("fileInput", fileInputData([{ name: "genome.fa", size: 12, content: ">chr1\nACGTACGT\n" }]));
   const trim = nfcore("nf-core/subworkflows/fastq_trim_fastp_fastqc", {
     val_skip_fastqc: true,
   });

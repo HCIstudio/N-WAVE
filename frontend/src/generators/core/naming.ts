@@ -72,6 +72,19 @@ export const processNamesFor = (nodes: Node[]): Map<string, string> => {
   return names;
 };
 
+/** A File Input's label the app wrote ("2 files selected", "Select File(s)", "File Input"): no name for its files. */
+export const isFileInputStatus = (label: string): boolean =>
+  /^(?:File Input|Select File\(s\)|\d+ files? selected)$/.test(label.trim());
+
+/**
+ * The parameter an input node's channel reads its files from: `ch_reads` reads
+ * `params.reads`. A name that starts with a digit, or that is taken, gets `input_`.
+ */
+export const inputParamName = (channelName: string, taken: Set<string>): string => {
+  const base = channelName.replace(/^ch_/, "");
+  return uniqueName(/^\d/.test(base) || taken.has(base) ? `input_${base}` : base, taken);
+};
+
 /** Unique lower-case channel names (`ch_reads`, `ch_reads_2`), for input nodes and the like. */
 export const uniqueName = (base: string, taken: Set<string>): string => {
   let name = base;
