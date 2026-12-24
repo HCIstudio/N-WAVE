@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commonLength, compareWorkflows, differingFiles, median, normalizeCode, reachedWorkflowNames, similarity, workflowsOf } from "./compare";
+import { commonLength, compareWorkflows, differingFiles, isConfigDownloadFailure, median, normalizeCode, reachedWorkflowNames, similarity, workflowsOf } from "./compare";
 
 const sub = `
 workflow ALIGN {
@@ -83,5 +83,14 @@ describe("fidelity comparison", () => {
     expect(median([3, 1, 2])).toBe(2);
     expect(median([4, 1, 2, 3])).toBe(2.5);
     expect(median([])).toBe(0);
+  });
+});
+
+describe("a config file that couldn't be downloaded", () => {
+  it("is told apart from a config that is wrong", () => {
+    const failed = (what: string) => `ERROR ~ Unable to parse config file: '/out/nextflow.config'\n\n  ${what}\n`;
+    expect(isConfigDownloadFailure(failed("Cannot read config file include: https://example.org/configs/pipeline.config"))).toBe(true);
+    expect(isConfigDownloadFailure(failed("Cannot read config file include: /out/conf/base.config"))).toBe(false);
+    expect(isConfigDownloadFailure(failed("Compile failed for sources FixedSetSources"))).toBe(false);
   });
 });

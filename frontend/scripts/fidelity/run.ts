@@ -41,7 +41,7 @@ import { projectSettings } from "../../src/workflows/importNextflowWorkflow";
 import { groupProblem, renamedGroup, withGroup, withoutGroup } from "../../src/groups/groups";
 import { boxesOf, compareDag, type DagComparison, readCanvas, readDag } from "./dag";
 import { canKeepAsWritten, type ImportedSource, importedSourceFor, preserveSource, preservedExport, withoutNwaveParts } from "../../src/project/preservedSource";
-import { compareWorkflows, differingFiles, median, type ProjectTexts, type WorkflowComparison } from "./compare";
+import { compareWorkflows, differingFiles, isConfigDownloadFailure, median, type ProjectTexts, type WorkflowComparison } from "./compare";
 import { type FidelityPipeline, PIPELINES } from "./pipelines";
 
 const here = dirname(new URL(import.meta.url).pathname);
@@ -296,15 +296,30 @@ const nextflowEnv = (version: string): NodeJS.ProcessEnv => {
   return env;
 };
 
+/** Pauses before another try at a config file that couldn't be downloaded. */
+const DOWNLOAD_PAUSES = [10_000, 30_000];
+
+/** Runs Nextflow, again after a pause when a config file from the web couldn't be read. */
+const launchNextflow = (dir: string, version: string, command: string[], timeout: number) => {
+  for (let attempt = 0; ; attempt++) {
+    const result = spawnSync(launcher(), command, {
+      cwd: dir,
+      env: nextflowEnv(version),
+      encoding: "utf8",
+      timeout,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+    const pause = DOWNLOAD_PAUSES[attempt];
+    if (result.status === 0 || pause === undefined || !isConfigDownloadFailure(output)) return { ok: result.status === 0, stdout: result.stdout ?? "", output };
+    console.warn(`A config file couldn't be downloaded, trying again in ${pause / 1000} s: ${errorLine(output)}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+  }
+};
+
 const nextflow = (dir: string, version: string, command: string[], timeout = 20 * 60_000): { ok: boolean; output: string } => {
-  const result = spawnSync(launcher(), command, {
-    cwd: dir,
-    env: nextflowEnv(version),
-    encoding: "utf8",
-    timeout,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return { ok: result.status === 0, output: `${result.stdout ?? ""}\n${result.stderr ?? ""}` };
+  const { ok, output } = launchNextflow(dir, version, command, timeout);
+  return { ok, output };
 };
 
 const lint = (dir: string, version: string): NextflowOutcome => {
@@ -363,8 +378,8 @@ const preview = (dir: string, version: string, out: string, dag?: string): Nextf
  * and the time of day made alike; null when Nextflow can't read it.
  */
 const resolvedConfig = (dir: string, version: string): string | null => {
-  const result = spawnSync(launcher(), ["config", ...stubProfiles(dir), "."], { cwd: dir, env: nextflowEnv(version), encoding: "utf8", timeout: 5 * 60_000, maxBuffer: 64 * 1024 * 1024 });
-  if (result.status !== 0) return null;
+  const result = launchNextflow(dir, version, ["config", ...stubProfiles(dir), "."], 5 * 60_000);
+  if (!result.ok) return null;
   return result.stdout.split(dir).join("<project>").replace(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}/g, "<time>");
 };
 
