@@ -8,6 +8,7 @@ import { closingBracket, closureParameterNames, maskSource, readIncludeItem, top
 import {
   generateParameterDeclarations,
   getNodeParameters,
+  RESERVED_PARAM_NAMES,
   singleQuoted,
   type WorkflowParameter,
 } from "../../registry/params";
@@ -19,7 +20,7 @@ import {
 import { edgesIntoPort } from "../../registry/portArity";
 import { buildMixedChannelExpression } from "./mixChannels";
 import { describeCycle, findCycle } from "../../registry/workflowCycles";
-import { lowerSnake, processNamesFor, uniqueName } from "./naming";
+import { inputParamName, isFileInputStatus, lowerSnake, processNamesFor, uniqueName } from "./naming";
 import { formatLayoutComment } from "./layoutComment";
 import { groupColorsOf } from "../../groups/groupColors";
 import { type Container, type Nesting, nestingOf } from "../../groups/nesting";
@@ -167,6 +168,11 @@ export const generateNextflowScriptWithNames = (
 
   // Input nodes: params at the top, channels at the start of the workflow.
   let branchCount = 0;
+  // Parameters that are declared already: N-WAVE's own and the Parameters nodes'.
+  const takenParams = new Set([
+    ...RESERVED_PARAM_NAMES,
+    ...order.filter((node) => node.type === "parameters").flatMap((node) => getNodeParameters(node.data).map((parameter) => parameter.name)),
+  ]);
   for (const node of order) {
     if (node.type === "branch") {
       branchCount += 1;
@@ -193,7 +199,7 @@ export const generateNextflowScriptWithNames = (
       declareInputDir();
       const { params, channel } = generateSamplesheetChannel({
         channelName,
-        paramName: channelName.replace(/^ch_/, ""),
+        paramName: inputParamName(channelName, takenParams),
         fileName: getSamplesheetFileName(node.data),
         mapping: getSamplesheetMapping(node.data),
       });
@@ -202,10 +208,10 @@ export const generateNextflowScriptWithNames = (
     } else if (node.type === "fileInput") {
       // "File Input" (the default label) reads `params.files` into `ch_files`.
       const label = String(node.data.label || "");
-      const base = !label || label === "File Input" ? "files" : lowerSnake(label) || "files";
+      const base = isFileInputStatus(label) ? "files" : lowerSnake(label) || "files";
       const channelName = uniqueName(`ch_${base}`, takenChannels);
       layoutNames.set(node.id, channelName);
-      const param = `params.${channelName.replace(/^ch_/, "")}`;
+      const param = `params.${inputParamName(channelName, takenParams)}`;
       channelNameMap.set(`${node.id}.ch_files_out`, channelName);
       channelNameMap.set(`${node.id}.out`, channelName);
 
