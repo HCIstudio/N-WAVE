@@ -89,6 +89,9 @@ A run's model takes what its tasks shared from its limits. Runs made before N-WA
 executor (before 1.6.4) ran as many tasks at once as the computer had CPUs; their trace shows it,
 and their model takes the computer's CPUs.
 
+The change it states is against its own prediction for the run's settings, not against the
+measured time, so the model's error doesn't look like a gain.
+
 The model takes milliseconds, so the prediction follows the sliders. It was fitted to the run
 it came from: settings more than twice or less than half of that run's are marked **Less
 certain**. **Execution Settings → Resources** shows the same prediction for the workflow's
@@ -118,16 +121,24 @@ one run and compared with the mean of the two runs it predicts:
 | 2 CPUs | 4 CPUs | 132.9 s | 188.9 s (30 % less) |
 | 4 CPUs, I/O monitor on | 2 CPUs | 377.7 s | 249.3 s (52 % more) |
 
-The same comparison made earlier on Demo 3's exported workflow, with the executor limited by
-hand, came out the same: 33 % more and 30 % less across the two settings.
+The same comparison on a Linux server with 4 virtual CPUs, twice each, came out differently:
 
-So the model fits the run it came from, and it **overrates what CPUs change**: on Demo 3, half
-the CPUs made the run 32 % slower and twice the CPUs 24 % faster, and the model said 86 % and
-45 %.
-Steps' tasks run faster when fewer share the CPUs, and Nextflow starts tasks in its own order;
-the model keeps each task's time from the run it was fitted to. A run with the I/O monitor on is
-slower (its probes see every file the computer opens): fit the model to a run without it to
-predict runs without it.
+| Workflow | Fitted on the run with | Predicted for | Measured (mean) | Predicted |
+| --- | --- | --- | --- | --- |
+| Demo 3 | 4 CPUs | 4 CPUs (itself) | 71.3 s | 17 to 20 % less |
+| Demo 3 | 4 CPUs | 2 CPUs | 123.2 s | 10 to 15 % less |
+| Demo 3 | 2 CPUs | 4 CPUs | 71.3 s | 4 to 23 % less |
+| Eight tasks that only compute, and one that joins them | 4 CPUs | 2 CPUs | 15.7 s | 2 to 27 % more |
+| The same | 2 CPUs | 4 CPUs | 10.5 s | 18 to 20 % less |
+
+So expect a prediction for half or twice the CPUs to be off by up to a third. How far depends
+mostly on the computer: on some, tasks slow each other down when more of them run, and there the
+model **overrates what CPUs change** (on the first computer, half the CPUs made Demo 3 32 %
+slower, and the model said 86 %). One run doesn't show how much they do, so the model keeps each
+task's time as it was in the run. It also treats a step's tasks as work that can be split evenly;
+a few long tasks can take longer than it says. A run with the I/O monitor on is slower (its
+probes see every file the computer opens): to predict runs without it, fit the model to a run
+without it.
 
 It knows less than Nextflow does: it doesn't model the time Nextflow takes to notice a finished
 task and submit the next one, the order in which Nextflow starts waiting tasks, or files

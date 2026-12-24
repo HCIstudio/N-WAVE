@@ -36,13 +36,13 @@ const label = (nodes: Node<NodeData>[], id: string) => {
   return String(node?.data.label || node?.type || id);
 };
 
-/** A connection made in code, as a warning of the workflow check. */
+/** A connection made in code, as a note in the workflow check: the code is right, the canvas only draws it otherwise. */
 export const codeConnectionProblem = (
   connection: CodeConnection,
   nodes: Node<NodeData>[],
 ): WorkflowProblem => ({
   id: `code:${connection.from}->${connection.to}`,
-  level: "warning",
+  level: "note",
   nodeId: connection.in,
   message:
     connection.kind === "calls"

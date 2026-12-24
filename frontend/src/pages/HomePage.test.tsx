@@ -201,8 +201,8 @@ describe("HomePage", () => {
     // Notes don't count as nodes.
     expect(about("RNA-seq")).toBe("1 nodeChanged 3 days ago");
     expect(about("Scratch")).toBe("0 nodes");
-    // Built-in demos show the build date, and say they're read-only.
-    expect(about("Basic demo")).toMatch(/^0 nodesRead-onlyChanged /);
+    // Built-in demos can't be changed: they say so, and no date.
+    expect(about("Basic demo")).toBe("0 nodesRead-only");
     expect(within(card("Scratch")).getByText("No description")).toBeTruthy();
     expect(screen.getByText("v1.2.3")).toBeTruthy();
   });

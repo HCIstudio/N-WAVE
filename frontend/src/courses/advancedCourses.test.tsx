@@ -64,7 +64,7 @@ describe("the failures course's tasks", () => {
     expect(failed.done?.(context({ run: run({ runId: "r1", steps: { "n-say_hello": "succeeded" } }) }))).toBe(false);
     expect(failed.done?.(context({ run: run({ runId: "r1", steps: { "n-shout": "failed" } }) }))).toBe(true);
     expect(failed.done?.(context({ run: run({ runId: "r1", explained: true }) }))).toBe(true);
-    expect(evidence.done?.(clicks("Show line 12 in the log"))).toBe(true);
+    expect(evidence.done?.(clicks("Show in log: line 12"))).toBe(true);
     expect(fix.target).toBe("[data-edit-custom-node]");
     expect(fix.done?.(context({ nodes: shout("trr a-z A-Z < ${greeting} > shout.txt") }))).toBe(false);
     expect(fix.done?.(context({ nodes: shout("tr a-z A-Z < ${greeting} > shout.txt") }))).toBe(true);

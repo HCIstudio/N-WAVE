@@ -22,9 +22,9 @@ const RESOURCES = { cpus: 4, memory: 4 * 1024 ** 3 };
 describe("a BottleMod model of a run", () => {
   it("has a step per node that ran, connected as on the canvas through nodes without tasks", () => {
     const steps = modelOf(demo1, demoWorkflowSeed.nodes as Node[], demoWorkflowSeed.edges as Edge[]);
-    expect(steps.map((step) => step.label).sort()).toEqual(["Display Output", "Filter", "Filter", "Map", "Merge"].sort());
+    expect(steps.map((step) => step.label).sort()).toEqual(["Display Output", "Filter › FILTER", "Filter › FILTER_2", "Map", "Merge"].sort());
     const merge = steps.find((step) => step.label === "Merge");
-    expect(merge?.inputs.map((input) => steps.find((step) => step.id === input.from)?.label).sort()).toEqual(["Filter", "Map"]);
+    expect(merge?.inputs.map((input) => steps.find((step) => step.id === input.from)?.label).sort()).toEqual([expect.stringMatching(/^Filter › /), "Map"]);
     // One task each: it needs all of its input first.
     expect(merge?.inputs.every((input) => input.kind === "burst")).toBe(true);
     expect(lastOf(orderSteps(steps)).label).toBe("Display Output");

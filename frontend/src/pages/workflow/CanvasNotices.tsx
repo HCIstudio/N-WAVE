@@ -18,7 +18,7 @@ const CanvasNotices: React.FC<CanvasNoticesProps> = ({ isRunning }) =>
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-20 ring-4 ring-inset ring-amber-400/70"
       />
-      <div className="pointer-events-none absolute left-1/2 top-4 z-[9] flex w-[min(42rem,calc(100%-9rem))] -translate-x-1/2 flex-col gap-2">
+      <div className="pointer-events-none absolute left-1/2 top-16 z-[9] flex w-max max-w-[calc(100%-9rem)] -translate-x-1/2 flex-col gap-2">
         <output
           aria-label="Workflow locked"
           className="pointer-events-auto flex items-center gap-2 rounded-lg border border-amber-500/60 bg-amber-100 px-4 py-2 text-sm text-amber-900 shadow-lg"

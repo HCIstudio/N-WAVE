@@ -364,15 +364,20 @@ const ExecutionStatusPanel: React.FC<ExecutionStatusPanelProps> = ({
       <section
         aria-label="Run panel"
         data-canvas-overlay
+        data-run-panel
         // Unfolded above the Runs bar (and the bottom bar's line).
-        className={`fixed right-4 z-50 flex flex-col overflow-hidden rounded-lg border border-gray-600 bg-[#fcfcfc] shadow-lg ${
+        className={`on-light fixed right-4 z-50 flex flex-col overflow-hidden rounded-lg border border-gray-600 bg-[#fcfcfc] shadow-lg ${
           maximized
             ? "top-4 bottom-16 left-4 sm:left-auto sm:w-[min(72rem,calc(100vw-2rem))]"
             : "bottom-16 h-[min(34rem,calc(100vh-5.5rem))] w-[min(44rem,calc(100vw-2rem))]"
         }`}
       >
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between bg-nextflow-green px-4 py-3 text-white">
+        <div
+          className={`flex shrink-0 items-center justify-between px-4 py-3 text-white ${
+            isFailed ? "bg-red-700" : isCancelled ? "bg-gray-600" : "bg-nextflow-green"
+          }`}
+        >
           <div className="flex items-center gap-2">
             {statusIcon}
             <h3 className="font-semibold">{title}</h3>

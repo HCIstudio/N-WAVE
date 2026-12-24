@@ -24,7 +24,7 @@ const nodes = imported.nodes as Node<NodeData>[];
 afterEach(stopRecording);
 
 describe("useCanvasView", () => {
-  it("adds the connections made in code as dashed edges and warnings", () => {
+  it("adds the connections made in code as dashed edges and notes", () => {
     const { result } = renderHook(() =>
       useCanvasView(nodes, imported.edges, "wf"),
     );
@@ -32,7 +32,7 @@ describe("useCanvasView", () => {
       result.current.edges.filter((edge) => edge.type === "derived"),
     ).toHaveLength(1);
     expect(result.current.problems.map((problem) => problem.level)).toEqual([
-      "warning",
+      "note",
     ]);
     expect(result.current.problems[0].message).toMatch(
       /which the canvas doesn't connect to it/,

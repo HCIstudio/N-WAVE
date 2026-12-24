@@ -13,13 +13,18 @@
 @theme {
   --color-background: #1e1e1e;
   --color-text: #f5f5f5;
-  --color-text-light: #a0a0a0;
+  --color-text-light: #b0b0b0;
   --color-accent: #3a3a3a;
   --color-accent-hover: #4a4a4a;
   --color-panel-background: #2d2d2d;
   --color-panel-border: #4a4a4a;
   --color-nextflow-green: #00a878;
   --color-nextflow-green-dark: #007f5c;
+  /* The green where contrast counts (WCAG AA, 4.5:1): darker behind white text,
+     lighter as text on the dark panels. On light surfaces see .on-light. */
+  --background-color-nextflow-green: #008560;
+  --background-color-nextflow-green-dark: #006b4d;
+  --text-color-nextflow-green: #1fc08e;
   /* Semantic status colors, used for toasts, dialogs, and inline feedback.
      Tuned to read on both the dark panels and light surfaces. */
   --color-success: #10b981;
@@ -81,6 +86,12 @@
   select:disabled {
     opacity: 0.7;
   }
+}
+
+/* Light surfaces (the run panel) on the dark page: the green and the quiet text are darker there. */
+.on-light {
+  --color-text-light: #4b5563;
+  --text-color-nextflow-green: #007f5c;
 }
 
 /* Completely hidden scrollbar for file names - maintains scroll functionality */

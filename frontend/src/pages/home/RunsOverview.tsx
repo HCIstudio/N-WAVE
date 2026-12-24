@@ -59,7 +59,7 @@ const RunsOverview: React.FC<{
           Could not stop: {notStopped.join(", ")}.
         </p>
       )}
-      <div className="mt-4 h-[24rem] overflow-hidden rounded-lg border border-gray-600 bg-[#fcfcfc]">
+      <div className="on-light mt-4 h-[24rem] overflow-hidden rounded-lg border border-gray-600 bg-[#fcfcfc]">
         <RunHistory workflowId={null} everyWorkflow refreshKey={runs} />
       </div>
       <ConfirmDialog

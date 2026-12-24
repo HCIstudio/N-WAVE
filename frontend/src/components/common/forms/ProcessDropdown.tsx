@@ -32,7 +32,6 @@ const CATEGORY_TERMS: Record<string, GlossaryId> = {
 
 interface ProcessDropdownProps {
   onSelectProcess: (process: NextflowProcess) => void;
-  onClose: () => void;
   onCustomNodeSaved?: (node: StoredCustomNode) => void;
   onCustomNodeDeleteRequested?: (node: StoredCustomNode) => void;
 }

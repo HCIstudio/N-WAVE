@@ -28,6 +28,8 @@ import {
   serializeNodePack,
 } from "../../../registry/nodePacks";
 import { getErrorMessage } from "../../../utils/errors";
+import { createPortal } from "react-dom";
+import { useModalDialog } from "../../../hooks/ui/useModalDialog";
 import DynamicIcon from "../ui/DynamicIcon";
 
 type Section = "installed" | "import" | "export";
@@ -70,6 +72,9 @@ const NodePacksModal: React.FC<NodePacksModalProps> = ({
     if (isOpen) void reload();
   }, [isOpen, reload]);
 
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useModalDialog(dialogRef, isOpen, onClose);
+
   if (!isOpen) return null;
 
   const changed = async () => {
@@ -77,13 +82,16 @@ const NodePacksModal: React.FC<NodePacksModalProps> = ({
     onChanged();
   };
 
-  return (
+  // In the body, over everything: inside the header it would open under the canvas's bars.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
       <dialog
+        ref={dialogRef}
         open
+        tabIndex={-1}
         aria-modal="true"
         aria-label="Node packs"
-        className="relative m-0 flex p-0 text-text max-h-[82vh] w-[min(860px,calc(100vw-2rem))] flex-col rounded-md border border-accent bg-background shadow-2xl"
+        className="relative m-0 flex p-0 outline-hidden text-text max-h-[82vh] w-[min(860px,calc(100vw-2rem))] flex-col rounded-md border border-accent bg-background shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-accent px-4 py-3">
           <div>
@@ -148,7 +156,8 @@ const NodePacksModal: React.FC<NodePacksModalProps> = ({
           {section === "export" && <ExportPack customNodes={customNodes} />}
         </div>
       </dialog>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

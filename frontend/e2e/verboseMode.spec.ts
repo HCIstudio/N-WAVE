@@ -51,3 +51,17 @@ test("records a marked test and exports it on its own", async ({ page }) => {
   expect(events.every((event) => event.participant === "P07")).toBe(true);
   expect(events[0].data?.label).toBe("Task 1");
 });
+
+test("the recording marker doesn't cover the bar for selected steps", async ({ page }) => {
+  await page.goto("./settings");
+  await page.getByLabel(/Record what happens/).check();
+  await expect(page.getByRole("region", { name: "Verbose mode recording" })).toBeVisible();
+  await page.goto("./");
+  await page.getByRole("button", { name: "New Workflow" }).click();
+  await page.getByRole("button", { name: "Empty workflow" }).click();
+  const node = await addNode(page, "Filter lines");
+  await node.click();
+  // A click checks that nothing lies over the button.
+  await page.getByRole("button", { name: "Group into subworkflow…" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});

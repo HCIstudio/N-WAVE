@@ -15,7 +15,7 @@ On the home page:
   ([Importing workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows)).
 - On a workflow card: **Edit** (name and description), **Duplicate** and **Delete**.
 
-The three **built-in demos** are read-only. The first change you make asks whether to
+The four **built-in demos** are read-only. The first change you make asks whether to
 **Make a copy**: the copy opens with your change, and the demo stays as it is. **Just look**
 keeps it unchanged.
 
@@ -59,87 +59,41 @@ is on the home page and on the Help page, which the canvas's **?** button opens.
   Clear the selection (click the empty canvas) to see everything again. While a run goes,
   nothing is dimmed, so its colors show. It can be switched off for everyone in
   [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features).
-- **Fit view** (the first button at the bottom left) zooms to fit the whole workflow (where that
-  shows the metro map, with room at its sides for the names at its edges, more on the right,
-  where names run); the
-  buttons next to it zoom in and out. A workflow opens fitted. The fit keeps the steps clear of
-  what is drawn over the canvas (the minimap, the zoom buttons, the bars, the course card), as far
-  as the steps stay readable: a large workflow keeps the zoom it fits at. Going to a step or a
-  group does the same. When the run panel opens over steps of a workflow that is in view as a
-  whole, the canvas zooms out to show them above it, and never zooms in.
+- **Fit view** (the first button at the bottom left) zooms to fit the whole workflow, clear of the
+  minimap and the bars; the buttons next to it zoom in and out. A workflow opens fitted. When the
+  run panel opens over a workflow that is in view as a whole, the canvas zooms out to keep it in
+  view.
 - **Steps or map**: the bar at the top left of the canvas chooses how the workflow is drawn.
   **Auto** (the default) draws the steps and switches to the metro map when you zoom far out;
-  **Steps** always draws the steps, however far out; **Map** always draws the metro map, however
-  close in, to follow its lines step by step. The choice is kept in this browser.
-- **Far out**, as when a large workflow is seen whole, the workflow is drawn as a **metro
-  map**: each step is a station, each group a line in its color, and the connections run level,
-  upright or at 45°. Lines into one step run **side by side** into it, ordered by where they come
-  from, so none crosses another there, and the station is as tall as the lines meeting at it;
-  lines out of a step leave it the same way. On their way, two lines never run over each other or
-  through a station they don't stop at: no part of a line, level, upright or slanted, passes a
-  station it isn't connected to, and none runs out past its ends and back (a spike) or around a
-  group to reach a neighbor: where only crossing a station would avoid that, the line crosses it.
-  Lines of one group side by side are drawn in a few shades of its color, so they can be told
-  apart. Where a group's line meets another color, the station is drawn
-  white, as an interchange; connections between groups are thin.
-  - The map is **one view**: it is laid out once, for the zoom the whole workflow fits at, and
-    zooming in or out only makes it larger or smaller (its lines, stations and names grow up to
-    1.6 times their size, then keep it). Nothing moves or is drawn again differently as you zoom,
-    except that stations of steps close together on the canvas are drawn smaller, so they don't
-    cover each other, and grow to their full size as zooming in makes room.
-  - **Every connection is drawn.** Connections between groups, through channel code or between
-    steps far apart are thin. Those out of a step that feeds more than four others, or into one
-    that gathers from more than four (a reference read by many steps, a report collecting from
-    all), are also thin and faint, so the lines data flows along from step to step read first;
-    a group's own lines are never faint. Every line is drawn whole, from the step it leaves to
-    the step it reaches. Hover a station, point at a line, or select a step, and its connections
-    are drawn in full on top.
-  - **What a line carries**: point at a line and it lights up, the others fade, and a note beside
-    the pointer names the two steps, each channel on it (the output it leaves by, the input it
-    goes into, its name in the script where it has one) and the channel code it runs through. Two steps have one line between them,
-    however many channels connect them.
-  - **Junctions.** With channel code hidden, data that goes from several steps through the same
-    channel code to several other steps (a pipeline's prepared references, read by most of its
-    steps) meets at a **junction**: a small dot just right of the steps it comes from (never past
-    the middle of the steps it reaches), one thin line in from each of them and one out to each
-    step it reaches, instead of a line from every step to every other. A junction's lines share
-    a few tracks, as trunks, and branch off near their steps. Hover a junction to see the code's name and light up its lines. Channel code is a small amber station, an
-  [If](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else) a small
-  diamond. Small dashes move along the lines, from each step to the next, as data flows (along
-  the lines only, stopping short of the stations) (in a
-  very large workflow only along a selected or hovered station's lines and into and out of
-  running steps; not with reduced motion).
-  - The names that fit are drawn beside their stations, the most connected first, never over a
-    station and off the lines where there is room; hover a station to see its name. Zoomed in on
-    the map (with **Map** chosen), the names left out come back where they fit.
-  - A small banner at the top says that the view is a simplified overview; its **Legend** explains
-    the stations, lines, shades, faint lines, junctions and run colors. Into and out of the
-    map, the map and the steps fade into each other, so it is clear the view changes.
-  - **Export → Diagram → Metro map** saves the map as a PNG, with the groups' frames and names
+  **Steps** always draws the steps; **Map** always draws the metro map. The choice is kept in this
+  browser.
+- **Metro map**: seen from far out, a workflow is drawn like a metro map. Each step is a station,
+  each group a line in its color. A white station is where lines of several groups meet; a small
+  amber one is channel code, a small diamond a
+  [Branch](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else), and a small
+  dim one an nf-core subworkflow that runs no tasks. The map's **Legend** explains the rest.
+  - **Point at a line** to see which steps it connects and which channels it carries. Two steps
+    share one line, however many channels connect them.
+  - **Hover a station** for its name and its connections. **Click** it to select the step and light
+    up its [path](#finding-your-way-on-a-large-canvas); **double-click** it to zoom to the step.
+    Click a group's name to zoom to the group.
+  - **Thin and faint lines** connect groups, distant steps, and steps that feed or gather from many
+    others (a reference, a report). They are drawn in full when you hover or select one of their
+    steps.
+  - **Junctions**, with channel code hidden: where several steps pass data through the same channel
+    code to several others, the lines meet in a small dot instead of running from every step to
+    every other. Hover it for the code's name.
+  - **During and after a run**, stations are amber while running, green when done and red when
+    failed. A red ring marks an error from the [workflow check](#the-workflow-check).
+  - Names are drawn where they fit; zoom in to see more. The dashes moving along the lines show the
+    direction of the data; they stop with your system's reduced motion setting.
+  - **Export → Diagram → Metro map** saves the map as a PNG
     ([Exporting](https://github.com/HCIstudio/N-WAVE/wiki/Exporting-Projects)).
-  - An nf-core subworkflow that **runs no tasks** (such as the template's `UTILS_NFCORE_PIPELINE`
-    or `UTILS_NFVALIDATION_PLUGIN`, which check the parameters, print the help and a summary and
-    check the Nextflow version) is a small dim station without a name, as channel code is; its
-    step says "runs no tasks", and its panel explains why it has nothing inside.
-  - Click a station to select its step (its [path](#finding-your-way-on-a-large-canvas) lights
-    up); double-click it to zoom to the step (with **Map** chosen, this goes back to **Auto**,
-    so the step is drawn). Drag anywhere else to pan.
-  - During and after a run, each station shows its step's state: amber while running, green
-    when done, red when failed. A step with an error from the
-    [workflow check](#the-workflow-check) has a red ring.
-  - Each group's name is on one line above its frame: click it to zoom to the group. Where it
-    would cover a step, it moves along the frame's top; where it would still cover one, or run
-    over a larger group's name, it is left out until you zoom in closer. On the metro map this is
-    worked out once, as the map is laid out: a name left out stays out until the steps are drawn,
-    so it never comes back over a station's name.
-  - A [folded group](#folding-a-group-and-stepping-in) is a block in its color, its name on it,
-    the lines ending at its sides.
   - Switched off in [Global Settings → Features](https://github.com/HCIstudio/N-WAVE/wiki/Settings#features),
-    steps far out are plain blocks (steps bright, channel code dim) and connections thin lines.
-- **Large workflows** (more than 150 nodes) keep only what is in view in the page, and draw
-  every connection solid, not dashed (lines through hidden channel code are fainter instead):
-  long dashed lines are what makes a browser slow. While the metro map is shown, the
-  connections under it are not laid out at all. Zooming and panning stay smooth.
+    far-out steps are plain blocks and connections thin lines.
+- **Large workflows** (more than 150 nodes) keep only what is in view in the page and draw every
+  connection solid, not dashed, to stay fast. Lines through hidden channel code are fainter
+  instead.
 - **Canvas performance view**: switched on in
   [Global Settings → Verbose mode](https://github.com/HCIstudio/N-WAVE/wiki/Settings#verbose-mode)
   (off by default), a small panel above the minimap shows the frame rate, the slowest frame,
@@ -223,8 +177,8 @@ It has three parts.
 A Parameters node whose parameters are values only (text, numbers, true or false) is held here,
 not on the canvas: values aren't data that flows. One with a reference file stays on the
 canvas, connected to the steps that read it, and so does one a Branch reads, with its line to
-the Branch. A node you have just added stays where you put it. When a node on the canvas moves into the panel, the panel opens and is outlined for a
-moment. **Find a step** and a problem in the workflow check open the panel too, for a node it
+the Branch. A node you have just added stays where you put it. When a node on the canvas moves into
+the panel, the panel opens and is outlined for a moment. **Find a step** and a problem in the workflow check open the panel too, for a node it
 holds.
 
 **Files**
@@ -243,27 +197,26 @@ Config files (`*.config`) are under **Configuration**, not here.
 
 **Configuration**
 
-- **`nextflow.config` written by N-WAVE**: the config every run and **Download project** use.
-  **Open** shows it as it is now: the step settings of the nodes, the run profiles and the
-  reports. It is there for every workflow. For an imported project, the box under it names
-  what N-WAVE carries over from the project's own config: its plugins, its resources by label,
-  its environment and shell, and the least Nextflow version it needs.
-- **As imported**: an imported project's own config files, kept as they are and only shown. The
+- **`nextflow.config`**: the config every run and **Download project** use; **Open** shows it as
+  it is now. N-WAVE writes it: the step settings of the nodes, the run profiles and the reports.
+  An imported project keeps its own, as written, with what you change in N-WAVE after it. (Only a
+  project whose scripts can't run as written gets one from N-WAVE; a box then names what it
+  carries over from the project's config.)
+- **As imported**: an imported project's own config files, as they came, only shown. The
   tree starts at its `nextflow.config` and puts under each file the files it includes
   (`includeConfig`), marked when a profile or a condition chooses them. Below it are its
   profiles, the config files nothing includes, and those for nf-test. Click a file to read it.
-  Runs don't read these files: what N-WAVE could take from them is in the nodes and in its own
-  `nextflow.config` (see
-  [Importing Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows#config-files)).
+  More on them:
+  [Importing Workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows#config-files).
   A profile that sets parameters says how many, and **Use in runs** puts them into a
   Parameters node.
 
 The parameters the imported `nextflow.config` sets show their values on the chips, and
 `nextflow_schema.json` gives their descriptions. Those that no step reads are listed under the
-chips, folded. A value from the imported config is not one runs use until it is in a Parameters
-node: click the chip and **Use in runs**, or **Use the config's values in runs** for all the
-parameters the workflow reads and nothing in it sets. The Parameters node they go to is the one
-that sets the parameter already, the first one, or a new one.
+chips, folded. Runs use these values. To change one, click its chip and **Put in a Parameters node**: the
+one that sets the parameter already, the first one, or a new one. (In a project that can't run as
+written, runs use only the values in a Parameters node: **Use in runs** puts one there, **Use the
+config's values in runs** all of them.)
 
 The course **Beside the flow** (Courses page, Basics) walks through it.
 
@@ -289,8 +242,8 @@ browser demo they are greyed out and say so.
 **Connected in code** (orange dashed lines): code in a node can call a step or read another
 node's output that the canvas doesn't connect to it, for example an imported
 `if (params.trim) { TRIM(ch_reads) }`. N-WAVE finds these in the code it writes for the
-canvas, draws them dashed, and says so in the workflow check (a warning on the node whose code
-makes them). What the canvas already shows another way isn't one: channel code that N-WAVE
+canvas, draws them dashed, and says so in the workflow check (a note, not a problem:
+the code runs as it is). What the canvas already shows another way isn't one: channel code that N-WAVE
 writes into the step it feeds, the line that joins a channel set in an if/else's arms, a named
 argument (`sort: true`), a closure's parameters and a Nextflow function such as `file()`. They work without a server, in the browser demo too, and follow the
 **Connection hints** switch (Global Settings → Features).
@@ -418,11 +371,13 @@ carries a red (problem) or yellow (warning) mark.
   without Docker.
 - **Warnings don't**, for example unconnected nodes or a run that asks for more than the
   server allows.
+- **Notes** say something worth knowing, such as a connection that is only in the code. They
+  don't count as problems and mark no step.
 
 **Check again** asks the server again, for example after starting Docker.
 
 A large workflow can have many findings, often the same kind on different steps. Above five,
-the list comes in sections, each with its number of errors and warnings; click one to see its
+the list comes in sections, each with its number of errors, warnings and notes; click one to see its
 findings:
 
 - **By kind**: "Inputs to connect", "Not connected", "Connections made in code", and so on.

@@ -113,6 +113,8 @@ export const importNextflowProject = async ({
     }
   }
 
+  const main = path ?? "main.nf";
+  const asWritten = canKeepAsWritten(main, files?.[main] ?? normalizedSource);
   const imported = importNextflowScript(normalizedSource, {
     catalog: nfCoreCatalog,
     files,
@@ -120,7 +122,8 @@ export const importNextflowProject = async ({
     config,
     inputs,
     groupSubworkflows,
-    configAsWritten: config !== undefined && canKeepAsWritten(path ?? "main.nf", files?.[path ?? "main.nf"] ?? normalizedSource),
+    asWritten,
+    configAsWritten: config !== undefined && asWritten,
   });
   // The nf-core components the canvas uses aren't registered here: the workflow
   // page registers the installed ones and asks to install the rest, the same

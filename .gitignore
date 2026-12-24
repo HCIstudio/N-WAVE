@@ -24,5 +24,8 @@ frontend/src/**/*.d.ts
 frontend/vite.config.js
 frontend/vite.config.d.ts
 frontend/*.tsbuildinfo
+frontend/.vite/
+frontend/*.local.config.ts
+*.whl
 docs/*
 validation/*

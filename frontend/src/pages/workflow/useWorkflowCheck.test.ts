@@ -166,6 +166,19 @@ describe("useWorkflowCheck in verbose mode", () => {
   });
 });
 
+describe("notes", () => {
+  it("come last and mark no step", async () => {
+    const note: WorkflowProblem = { id: "code:input->output", level: "note", message: "Only in the code.", nodeId: "output" };
+    const { result, unmount } = renderHook(useWorkflowCheck, {
+      initialProps: { nodes: [input, output], edges, settings: DEFAULT_EXECUTION_SETTINGS, missingNfCoreComponents: [], analysisProblems: [note] },
+    });
+    await flush();
+    expect(result.current.problems.at(-1)).toEqual(note);
+    expect(result.current.nodeProblems.output).toBeUndefined();
+    unmount();
+  });
+});
+
 describe("runBlockedReason", () => {
   it("is null without errors", () => {
     expect(runBlockedReason([{ id: "w", level: "warning", message: "Careful." }])).toBeNull();

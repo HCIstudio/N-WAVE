@@ -195,7 +195,7 @@ const ExecutionSettingsComponent: React.FC<ExecutionSettingsProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Container className="h-4 w-4 text-nextflow-green" />
-                <h4 className="text-sm font-medium text-text">Container Execution</h4>
+                <h3 className="text-sm font-medium text-text">Container Execution</h3>
                 <Term id="container" />
                 <Term id="docker" />
               </div>

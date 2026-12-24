@@ -26,54 +26,38 @@ config files are kept too, under **Configuration** in the Project panel; see
 
 ### Config files
 
-N-WAVE reads `nextflow.config` as Nextflow does for a run without a profile. A file it includes
-(`includeConfig 'conf/modules.config'`) is read in its place, and so are the files that file
-includes. Only files of the project count, named by a plain path. A file a profile includes
-(`test { includeConfig 'conf/test.config' }`) isn't read, nor is one a condition chooses
-(`params.x ? 'a.config' : 'b.config'`).
+A project that runs as written (its main script has an entry `workflow { … }`) keeps its own
+`nextflow.config`, with every file it includes: runs and **Download project** use it as it is, and
+what you change in N-WAVE (step settings, parameters, run profiles) comes after it. So a setting
+applies even where the canvas can't show it. The execution settings' limits still hold, and a run
+uses the least Nextflow version `manifest.nextflowVersion` asks for (`'!>=25.04.0'`) when the one
+chosen in the execution settings is older, and says so in its output.
 
-The step settings come from every `withName:` block that picks a step. N-WAVE matches its
-selector as Nextflow does: against the step's name, or the calls that lead to it through the
-project's subworkflows (`.*:ALIGN_STAR:STAR_ALIGN`). Of several blocks, the last one wins. The
-node takes what it can hold and write back as it was:
+**What the nodes show.** N-WAVE reads the config as Nextflow does for a run without a profile: a
+file it includes (`includeConfig 'conf/modules.config'`) is read in its place, but not one a
+profile or a condition chooses. A step's settings come from every `withName:` block that picks it,
+by its name or by the calls that lead to it (`.*:ALIGN_STAR:STAR_ALIGN`); the last one wins. A
+node takes:
 
 - the arguments (`ext.args`) and the prefix (`ext.prefix`), as a string;
 - CPUs, memory and time as a number, a size or a duration;
 - whether the step publishes its outputs: a `publishDir` that isn't `enabled: false`.
 
-An expression (`{ [ '--a', params.b ? '--c' : '' ].join(' ') }`, `{ 6.GB * task.attempt }`)
-or arguments that read a parameter the workflow doesn't set are left out, and the import notes
-count them. When the project's config goes into runs and the export as written, such a setting
-still applies there: the nf-core node's panel shows it, read-only, under **Settings from the
-project's config**.
+An expression (`{ 6.GB * task.attempt }`) can't be edited in the node. Its panel shows it,
+read-only, under **Settings from the project's config**.
 
-These parts of the config go into every run and into the export as they are:
+**Parameters and profiles.** Runs use the config's parameters. To change one, put it into a
+Parameters node from the **Project** panel. Profiles aren't used by themselves: one with
+parameters (`test`, `test_full`) has **Use in runs** under **As imported**, which puts them into a
+Parameters node. A value that is code (`"${projectDir}/assets/x"`) can't be put there. A profile's
+other settings choose containers or a cluster: that is a run profile in the execution settings.
 
-- the `plugins` block, with the versions it pins (`id 'nf-schema@2.7.3'`);
-- the `process` settings for all steps and by label (`withLabel:process_high { … }`): the
-  resources nf-core modules ask for through their labels. A run's own limits come after, so
-  a step never gets more than the execution settings allow;
-- `env`, `process.shell` and the `validation` block;
-- the least Nextflow version `manifest.nextflowVersion` asks for (`'!>=25.04.0'`). A run uses
-  that version when the one chosen in the execution settings is older, and says so in its
-  output. The exported README names it.
-
-Left out are the settings N-WAVE makes itself: the error strategy, the executor, where steps
-publish, and the `withName:` blocks (they are in the nodes). A setting that calls a function the
-config defines (`check_max(…)` in older nf-core pipelines) is left out too, because runs don't
-read the config that defines it. The Project panel names what was left out.
-
-The config's parameters and profiles stay with the project. A run doesn't read them until
-they are in a Parameters node: **Use in runs** puts a parameter's value there, and **Use the
-config's values in runs** does it for every parameter the workflow reads and nothing in it
-sets. A profile with parameters (`test`, `test_full`) has its own **Use in runs** under
-**As imported**. A value that is code (`"${projectDir}/assets/x"`) can't be taken; the panel
-says so. A profile's other settings choose containers or a cluster: that is a run profile in
-the execution settings.
-
-A project whose scripts N-WAVE can write back as they were keeps its own `nextflow.config`,
-in runs and in **Download project**. Only for other projects does N-WAVE write a
-`nextflow.config` from all of this. The Project panel shows the project's files.
+**A project that can't run as written** (a DSL1 pipeline, or a main script in a subfolder) gets a
+`nextflow.config` from N-WAVE. It carries over the `plugins`, `env`, `process.shell` and
+`validation` settings and the `process` settings for all steps and by label. It leaves out what
+N-WAVE sets itself (the error strategy, the executor, where steps publish) and settings that call
+a function the config defines (`check_max(…)`). The Project panel and the import notes name what
+was left out, and runs use only the parameters in a Parameters node.
 
 ### nf-core modules and subworkflows
 
@@ -81,7 +65,7 @@ A pipeline brings its own copies of the nf-core modules and subworkflows it uses
 (`modules/nf-core/…`): the versions its `modules.json` pins, with its patches in place. Its
 steps become nf-core nodes from N-WAVE's catalog, and they still run the project's copies:
 runs and **Download project** use those files, not the catalog's, so nothing has to be
-installed. In a project N-WAVE can't write back as it was, a step runs the catalog's version
+installed. In a project that can't run as written, a step runs the catalog's version
 instead when the project's copy takes other inputs than the node, or lacks an output the
 workflow reads from it. The import notes name those steps, and the step's panel says which
 version it runs.

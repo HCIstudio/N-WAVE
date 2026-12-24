@@ -1,5 +1,6 @@
 import type React from "react";
-import { memo, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useModalDialog } from "../../hooks/ui/useModalDialog";
 import {
   Background,
   type Edge,
@@ -179,13 +180,8 @@ const NestedView: React.FC<NestedViewProps> = ({ title, entry, workflowName, tas
     };
   }, [level, attempt]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLElement>(null);
+  useModalDialog(dialogRef, true, onClose);
 
   const path = useMemo(() => level.path ?? (graph ? [graph.name] : []), [level.path, graph]);
 
@@ -235,10 +231,12 @@ const NestedView: React.FC<NestedViewProps> = ({ title, entry, workflowName, tas
   return (
     <div className="fixed inset-0 z-40 flex bg-black/50 p-4 sm:p-8">
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={headingId}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border bg-panel-background shadow-2xl"
+        className="flex min-h-0 outline-hidden flex-1 flex-col overflow-hidden rounded-lg border border-panel-border bg-panel-background shadow-2xl"
       >
         <header className="flex items-center justify-between gap-3 border-b border-panel-border px-4 py-2">
           <nav aria-label="Breadcrumb" className="min-w-0">

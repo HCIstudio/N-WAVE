@@ -96,7 +96,7 @@ import { useFeature, useFeatures } from "../settings/useFeatures";
 import { autoLayoutBranches } from "../workflows/import/autoLayout";
 import RunCacheSettings from "../components/common/workflow/RunCacheSettings";
 import { publishCourseStage } from "../courses/courseStage";
-import { nextflowConfigFor, type WorkflowSource } from "./workflow/workflowExport";
+import { nextflowConfigFor, usesOwnConfig, type WorkflowSource } from "./workflow/workflowExport";
 import { useWorkflowExports } from "./workflow/useWorkflowExports";
 import { setMetroMode, useMetroMode } from "../canvas/metroView";
 import { useNfCoreInstall } from "./workflow/useNfCoreInstall";
@@ -747,6 +747,7 @@ const WorkflowPageContent: React.FC = () => {
     analysis.structureCurrent && analysis.analysis?.bioflow.status === "done"
       ? analysis.analysis.bioflow.result
       : null;
+  const checkOwnConfig = useCallback(() => usesOwnConfig({ workflowId, sourceFormat: workflow.sourceFormat }), [workflowId, workflow.sourceFormat]);
   const { exports, isExporting } = useWorkflowExports(workflowSource, analysedStructure, showToast);
 
   // Interaction flags on the nodes the canvas shows: the node of the panel
@@ -872,7 +873,8 @@ const WorkflowPageContent: React.FC = () => {
       <ShowChannelCodeContext.Provider value={showNode}>
     <NodeProblemsContext.Provider value={check.nodeProblems}>
       <ConnectionHintsContext.Provider value={edgeHints}>
-      <div className="flex flex-col h-screen w-screen bg-canvas-background text-text">
+      <main className="flex flex-col h-screen w-screen bg-canvas-background text-text">
+        <h1 className="sr-only">{workflowName}</h1>
         {/* Nodes are added in the editor; the graph views are read-only. */}
         {canvasView.view === "editor" && (
           <Header
@@ -929,7 +931,7 @@ const WorkflowPageContent: React.FC = () => {
           </ErrorBoundary>
           {canvasView.view === "editor" && (
             // Top left: the canvas's bar, and under it the Project panel.
-            <div className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
+            <div className="pointer-events-none absolute left-3 top-3 z-[9] flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2">
               <GroupBar
                 find={<FindStep nodes={nodes} groups={groupsOn} open={findOpen} onOpenChange={setFindOpen} onChoose={goToFound} />}
                 workflowName={workflowName}
@@ -987,6 +989,7 @@ const WorkflowPageContent: React.FC = () => {
                 onShowNode={showNode}
                 editable={!readOnly && !isRunning}
                 workflowConfig={() => nextflowConfigFor(workflowSource)}
+                checkOwnConfig={checkOwnConfig}
                 carried={executionSettings.project}
                 onUseInRuns={takeIntoRuns}
               />
@@ -997,7 +1000,8 @@ const WorkflowPageContent: React.FC = () => {
               role="toolbar"
               aria-label="Selected steps"
               data-canvas-overlay
-              className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-md border border-panel-border bg-panel-background px-3 py-1.5 text-sm text-text shadow-sm"
+              // Under verbose mode's marker, which is at the top while it records.
+              className="absolute left-1/2 top-3 z-[9] flex -translate-x-1/2 [body:has([data-recording-marker])_&]:top-12 items-center gap-2 rounded-md border border-panel-border bg-panel-background px-3 py-1.5 text-sm text-text shadow-sm"
             >
               {grouping.selection.length} {grouping.selection.length === 1 ? "step" : "steps"} selected
               <button
@@ -1258,6 +1262,7 @@ const WorkflowPageContent: React.FC = () => {
             stepLabel={failedStepLabel}
             onShowStep={showFailedStep}
             onShowEvidence={run.showLogLine}
+            panelOpen={!run.panelMinimized}
           />
         )}
         <ExecutionStatusPanel
@@ -1315,7 +1320,7 @@ const WorkflowPageContent: React.FC = () => {
             })),
           }))}
         />
-      </div>
+      </main>
       </ConnectionHintsContext.Provider>
       </NodeProblemsContext.Provider>
       </ShowChannelCodeContext.Provider>

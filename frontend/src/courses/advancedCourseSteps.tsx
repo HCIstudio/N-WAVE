@@ -189,7 +189,7 @@ const FAILURES: CourseStep[] = [
       </>
     ),
     target: '[aria-label="Why the run failed"]',
-    done: (context) => clickedStart(context, "Show line"),
+    done: (context) => clickedStart(context, "Show in log"),
   },
   {
     text: (

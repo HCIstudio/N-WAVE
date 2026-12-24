@@ -1,5 +1,8 @@
 import type React from "react";
-import { useEffect, useMemo, useState, useId } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useModalDialog } from "../../../hooks/ui/useModalDialog";
+import ConfirmDialog from "../dialogs/ConfirmDialog";
 import DynamicIcon from "../ui/DynamicIcon";
 import { persistCustomNode } from "../../../api/customNodes";
 import {
@@ -47,6 +50,21 @@ const defaultSource = `process CUSTOM_PROCESS {
     """
 }`;
 
+/** What the form starts with: the node's values, or a new node's. */
+const draftOf = (node: StoredCustomNode | null | undefined) => {
+  const source = node?.source ?? defaultSource;
+  const ports = node ?? parseCustomNodeSource(source);
+  return {
+    label: node?.label ?? "Custom Process",
+    description: node?.description ?? "User-defined Nextflow process.",
+    icon: node?.icon ?? "Code",
+    source,
+    fileInputs: getFileInputs(ports.inputs),
+    settings: getSettings(ports.inputs),
+    outputs: ports.outputs,
+  };
+};
+
 const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
   isOpen,
   onClose,
@@ -76,15 +94,14 @@ const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setLabel(node?.label ?? "Custom Process");
-    setDescription(node?.description ?? "User-defined Nextflow process.");
-    setIcon(node?.icon ?? "Code");
-    const initialSource = node?.source ?? defaultSource;
-    const initialParsed = parseCustomNodeSource(initialSource);
-    setSource(initialSource);
-    setFileInputs(getFileInputs(node?.inputs ?? initialParsed.inputs));
-    setSettings(getSettings(node?.inputs ?? initialParsed.inputs));
-    setOutputs(node?.outputs ?? initialParsed.outputs);
+    const draft = draftOf(node);
+    setLabel(draft.label);
+    setDescription(draft.description);
+    setIcon(draft.icon);
+    setSource(draft.source);
+    setFileInputs(draft.fileInputs);
+    setSettings(draft.settings);
+    setOutputs(draft.outputs);
   }, [isOpen, node]);
 
   // Editing the code reads its ports again; the node's own code has the node's own.
@@ -102,6 +119,15 @@ const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
     setSaveWarning(null);
     setWarningAcknowledged(false);
   }, [source, fileInputs, settings, outputs]);
+
+  // Closing with Escape or the X asks first when something was changed.
+  const [askToDiscard, setAskToDiscard] = useState(false);
+  const close = () => {
+    if (JSON.stringify({ label, description, icon, source, fileInputs, settings, outputs }) === JSON.stringify(draftOf(node))) onClose();
+    else setAskToDiscard(true);
+  };
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalDialog(dialogRef, isOpen, close);
 
   if (!isOpen) return null;
 
@@ -151,21 +177,31 @@ const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
     }
   };
 
-  return (
+  // In the body, over everything: inside the header it would open under the canvas's bars.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div className="flex max-h-[88vh] w-[min(1120px,calc(100vw-2rem))] flex-col rounded-md border border-accent bg-background shadow-2xl">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${fieldId}-title`}
+        tabIndex={-1}
+        className="outline-hidden flex max-h-[88vh] w-[min(1120px,calc(100vw-2rem))] flex-col rounded-md border border-accent bg-background shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-accent px-4 py-3">
           <div>
-            <h2 className="text-base font-semibold text-text">
+            <h2 id={`${fieldId}-title`} className="text-base font-semibold text-text">
               {node ? "Edit Custom Node" : "Add Custom Node"}
             </h2>
             <p className="text-xs text-text-light">
-              Create a reusable visual node from a Nextflow process.
+              {node
+                ? "Change the node's code, name, icon and ports."
+                : "Create a reusable visual node from a Nextflow process."}
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             className="rounded-md p-2 text-text-light hover:bg-accent hover:text-text"
             aria-label="Close custom node dialog"
           >
@@ -301,7 +337,20 @@ const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+      <ConfirmDialog
+        isOpen={askToDiscard}
+        title="Discard your changes?"
+        message="What you changed in this node isn't saved."
+        confirmText="Discard"
+        cancelText="Keep editing"
+        onConfirm={() => {
+          setAskToDiscard(false);
+          onClose();
+        }}
+        onClose={() => setAskToDiscard(false)}
+      />
+    </div>,
+    document.body,
   );
 };
 

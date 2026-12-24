@@ -65,11 +65,11 @@ containers through the computer's Docker, so anyone who can reach it can run cod
 computer. Open it to a network only if you trust everyone on it:
 
 ```bash
-NWAVE_BIND_ADDRESS=0.0.0.0 docker compose -f latest.yml up -d
+NWAVE_BIND_ADDRESS=0.0.0.0 CORS_ORIGIN=http://localhost:5173,http://192.168.1.20:5173 docker compose -f latest.yml up -d
 ```
 
-Then add the address people open (for example `http://192.168.1.20:5173`) to `CORS_ORIGIN`
-in `latest.yml`. See [Security](https://github.com/HCIstudio/N-WAVE#security).
+`CORS_ORIGIN` lists the addresses people open N-WAVE at, separated by commas; replace
+`192.168.1.20` with this computer's address. Both can be in the `.env` file too. See [Security](https://github.com/HCIstudio/N-WAVE#security).
 
 ## From source
 

@@ -2,7 +2,7 @@
 // list of them (each one can show its node). A long list comes in sections,
 // by kind or by group (#321), each opened to see its findings.
 
-import { AlertTriangle, CheckCircle2, ChevronRight, Loader, PackagePlus, RefreshCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Info, Loader, PackagePlus, RefreshCw, XCircle } from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EXPLAINED, howExplainedUrl } from "../../docs/links";
@@ -11,7 +11,8 @@ import { demoUnavailable } from "../common/ui/NeedsInstall";
 
 export interface CheckProblem {
   id: string;
-  level: "error" | "warning";
+  /** A note is something to know, no fault. */
+  level: "error" | "warning" | "note";
   message: string;
   nodeId?: string;
   system?: boolean;
@@ -43,7 +44,7 @@ const FLAT_LIMIT = 5;
 
 type View = "kind" | "group";
 
-const Counts: React.FC<{ errors: number; warnings: number }> = ({ errors, warnings }) => (
+const Counts: React.FC<{ errors: number; warnings: number; notes: number }> = ({ errors, warnings, notes }) => (
   <span className="ml-auto flex shrink-0 items-center gap-2 text-xs font-normal">
     {errors > 0 && (
       <span className="flex items-center gap-0.5 text-red-600">
@@ -57,6 +58,13 @@ const Counts: React.FC<{ errors: number; warnings: number }> = ({ errors, warnin
         <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
         {warnings}
         <span className="sr-only">{warnings === 1 ? " warning" : " warnings"}</span>
+      </span>
+    )}
+    {notes > 0 && (
+      <span className="flex items-center gap-0.5 text-text-light">
+        <Info className="h-3.5 w-3.5" aria-hidden />
+        {notes}
+        <span className="sr-only">{notes === 1 ? " note" : " notes"}</span>
       </span>
     )}
   </span>
@@ -79,7 +87,8 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
   const errors = problems.filter((problem) => problem.level === "error").length;
-  const warnings = problems.length - errors;
+  const warnings = problems.filter((problem) => problem.level === "warning").length;
+  const notes = problems.length - errors - warnings;
   const grouped = problems.some((problem) => problem.nodeId && nodeGroups[problem.nodeId]);
   const sections = useMemo<CheckSection[] | null>(() => {
     if (problems.length <= FLAT_LIMIT) return null;
@@ -112,16 +121,17 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
     };
   }, [open]);
 
+  const noted = notes > 0 ? ` (${notes} note${notes > 1 ? "s" : ""})` : "";
   const summary =
-    problems.length === 0
-      ? "No problems found"
+    errors + warnings === 0
+      ? `No problems found${noted}`
       : [
           errors > 0 &&
             `${errors} problem${errors > 1 ? "s" : ""}${blocking ? " to fix before running" : ""}`,
           warnings > 0 && `${warnings} warning${warnings > 1 ? "s" : ""}`,
         ]
           .filter(Boolean)
-          .join(", ");
+          .join(", ") + noted;
 
   const showNode = (nodeId: string) => {
     onShowNode(nodeId);
@@ -145,7 +155,7 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
         ) : (
           <CheckCircle2 className="h-4 w-4 text-nextflow-green" aria-hidden />
         )}
-        {problems.length > 0 && <span>{problems.length}</span>}
+        {errors + warnings > 0 && <span>{errors + warnings}</span>}
         {notice && (
           <span className="ml-0.5 flex items-center text-amber-600" title={notice.label}>
             <PackagePlus className="h-4 w-4" aria-hidden />
@@ -189,7 +199,9 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
                   ? "Fix the problems marked red to run the workflow; warnings don't stop it."
                   : errors > 0
                     ? "The problems marked red will likely make the run fail, but you can run anyway."
-                    : "The workflow can run; these may not be what you want."}
+                    : warnings > 0
+                      ? "The workflow can run; these may not be what you want."
+                      : "Nothing to fix: the workflow is ready to run. Good to know:"}
               </p>
               {sections && (
                 <fieldset className="mb-2 flex gap-1 border-0 p-0 text-xs">
@@ -234,7 +246,7 @@ const WorkflowCheckButton: React.FC<WorkflowCheckButtonProps> = ({
                           <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1.5 text-sm font-medium hover:bg-accent/50">
                             <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-open/section:rotate-90" aria-hidden />
                             <span className="min-w-0 truncate">{entry.title}</span>
-                            <Counts errors={entry.errors} warnings={entry.warnings} />
+                            <Counts errors={entry.errors} warnings={entry.warnings} notes={entry.notes} />
                           </summary>
                           {opened.has(key) && <ProblemList problems={entry.problems} nodeLabels={nodeLabels} onShow={showNode} />}
                         </details>
@@ -272,8 +284,10 @@ const ProblemList: React.FC<{
       <li key={problem.id} className="flex items-start gap-2 rounded-md bg-accent/50 p-2 text-sm">
         {problem.level === "error" ? (
           <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" aria-label="Problem" />
-        ) : (
+        ) : problem.level === "warning" ? (
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-yellow-500" aria-label="Warning" />
+        ) : (
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-text-light" aria-label="Note" />
         )}
         <div className="min-w-0 flex-1">
           <p>{problem.message}</p>

@@ -46,7 +46,7 @@ const CanvasViewSwitch: React.FC<{
           className={clsx(
             "whitespace-nowrap px-2 py-1",
             view === entry.id ? "bg-accent font-medium text-text" : "text-text-light hover:text-text",
-            greyed && "opacity-40",
+            greyed && "italic",
           )}
         >
           {entry.label}

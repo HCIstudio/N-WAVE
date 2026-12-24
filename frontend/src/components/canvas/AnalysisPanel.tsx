@@ -6,7 +6,8 @@
 import type { Node } from "@xyflow/react";
 import { AlertTriangle, CheckCircle2, Info, Loader, Network, RefreshCw, Share2, X, XCircle } from "lucide-react";
 import type React from "react";
-import { useEffect, useId, useMemo } from "react";
+import { useId, useMemo, useRef } from "react";
+import { useModalDialog } from "../../hooks/ui/useModalDialog";
 import { type AnalysisPart, analysisProblems } from "../../analysis/analysis";
 import { BIOFLOW_PAPER_URL } from "../../analysis/bioflow";
 import { wikiUrl } from "../../docs/links";
@@ -58,13 +59,8 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
   const progress = useAnalysisProgress(state.running);
   const { analysis, current, running, error, analyse } = state;
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLElement>(null);
+  useModalDialog(dialogRef, true, onClose);
 
   const problems = useMemo(
     () => (analysis ? analysisProblems(analysis, nodes) : []),
@@ -86,10 +82,12 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
   return (
     <div className="fixed inset-0 z-40 flex justify-center bg-black/50 p-4 sm:p-8">
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={headingId}
-        className="flex min-h-0 w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-panel-border bg-panel-background shadow-2xl"
+        className="flex min-h-0 outline-hidden w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-panel-border bg-panel-background shadow-2xl"
       >
         <header className="flex items-center gap-3 border-b border-panel-border px-4 py-3">
           <h2 id={headingId} className="text-lg font-semibold text-text">

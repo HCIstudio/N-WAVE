@@ -38,6 +38,16 @@ export const canvasSettled = async (page: Page): Promise<void> => {
 };
 
 /**
+ * Wait for the first fit of a workflow with steps that was just opened. On a
+ * busy machine it comes late, and until then the canvas holds still too, at
+ * its starting position: canvasSettled alone takes that for settled.
+ */
+export const openingFitDone = async (page: Page): Promise<void> => {
+  await expect(page.locator(".react-flow__viewport")).not.toHaveAttribute("style", /translate\(0px, 0px\) scale\(1\)/);
+  await canvasSettled(page);
+};
+
+/**
  * Click "Save Workflow" and wait until the save is done: the button is then
  * disabled and shows no spinner (while saving it is disabled and spins). A
  * reload right after the click can come before the save has been stored.

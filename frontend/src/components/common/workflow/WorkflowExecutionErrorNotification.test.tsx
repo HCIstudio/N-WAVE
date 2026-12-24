@@ -26,6 +26,18 @@ const suggestionsFor = (message: string) => {
   return texts;
 };
 
+const NOT_INSTALLED = {
+  kind: "command-not-found" as const,
+  title: "A program the step needs isn't installed",
+  explanation: "The step runs “fastqc”, which isn't installed where it ran (exit status 127).",
+  fix: "Turn on Docker in the execution settings.",
+  docs: "https://github.com/HCIstudio/N-WAVE/wiki/Troubleshooting#command-not-found",
+  process: "NFCORE_FASTQC_QC",
+  certainty: "certain" as const,
+  alternatives: [],
+  evidence: [{ text: "bash: fastqc: command not found", line: 3 }],
+};
+
 describe("WorkflowExecutionErrorNotification", () => {
   // fireEvent rather than userEvent: user-event waits on timers, which are fake.
   beforeEach(() => {
@@ -38,17 +50,7 @@ describe("WorkflowExecutionErrorNotification", () => {
 
   it("explains a recognised failure instead of guessing fixes", () => {
     const onShowStep = vi.fn();
-    show({ explanation: {
-  kind: "command-not-found" as const,
-  title: "A program the step needs isn't installed",
-  explanation: "The step runs “fastqc”, which isn't installed where it ran (exit status 127).",
-  fix: "Turn on Docker in the execution settings.",
-  docs: "https://github.com/HCIstudio/N-WAVE/wiki/Troubleshooting#command-not-found",
-  process: "NFCORE_FASTQC_QC",
-  certainty: "certain" as const,
-  alternatives: [],
-  evidence: [{ text: "bash: fastqc: command not found", line: 3 }],
-}, stepLabel: "FastQC", onShowStep });
+    show({ explanation: NOT_INSTALLED, stepLabel: "FastQC", onShowStep });
     const card = screen.getByRole("region", { name: "Why the run failed" });
     expect(card.textContent).toContain("In “FastQC”: The step runs “fastqc”");
     expect(card.textContent).toContain("Turn on Docker");
@@ -152,6 +154,17 @@ describe("WorkflowExecutionErrorNotification", () => {
     expect(
       suggestionsFor("file not found in container: syntax error"),
     ).toHaveLength(4);
+  });
+
+  it("starts folded, with the cause in its title, when the open run panel explains the failure", () => {
+    show({ explanation: NOT_INSTALLED, panelOpen: true, error: { message: "Workflow execution failed", output: "line 1" } });
+    expect(screen.getByRole("heading", { name: "Workflow Execution Failed: A program the step needs isn't installed" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Expand details"));
+    expect(screen.getByRole("region", { name: "Why the run failed" })).toBeTruthy();
+    // What the explanation makes redundant.
+    expect(screen.queryByText("Workflow execution failed")).toBeNull();
+    expect(screen.queryByText("Execution Output")).toBeNull();
   });
 
   it("collapses and expands the details", () => {

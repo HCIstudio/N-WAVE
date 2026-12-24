@@ -101,7 +101,7 @@ const DemoBanner = () => {
       rel="noreferrer"
       className="font-medium text-nextflow-green underline"
     >
-      run it with Docker
+      install N-WAVE with Docker
     </a>
   );
   const dismiss = (
@@ -122,7 +122,8 @@ const DemoBanner = () => {
   // Below dialogs (z-40/z-50) so it never covers their buttons.
   if (besideControls !== null) {
     return (
-      <div
+      <aside
+        aria-label="Demo mode"
         className="fixed z-30 flex items-center gap-2 overflow-hidden rounded-lg border border-panel-border border-l-4 border-l-warning bg-panel-background px-3 py-1.5 text-xs text-text shadow-lg"
         style={{
           bottom: bottomOffset,
@@ -139,12 +140,13 @@ const DemoBanner = () => {
           </span>
         )}
         {dismiss}
-      </div>
+      </aside>
     );
   }
 
   return (
-    <div
+    <aside
+      aria-label="Demo mode"
       className="fixed left-4 sm:left-8 z-30 max-w-xs rounded-lg border border-panel-border border-l-4 border-l-warning bg-panel-background px-3 py-2 text-xs text-text shadow-lg"
       style={{ bottom: bottomOffset }}
     >
@@ -152,12 +154,12 @@ const DemoBanner = () => {
         <FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
         <div className="text-text-light">
           <strong className="text-text">Demo mode.</strong> Projects are saved
-          only in this browser and workflows can't be executed here. Build, edit
-          and export freely — then {docsLink} for real.
+          only in this browser. You can build, edit and export workflows; to run
+          them, {docsLink}.
         </div>
         {dismiss}
       </div>
-    </div>
+    </aside>
   );
 };
 

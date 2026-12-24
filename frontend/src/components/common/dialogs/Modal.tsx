@@ -6,8 +6,9 @@ declare global {
 
 // Resource Management Modal
 import type React from "react";
-import { useEffect, useId, useRef, type FC, type PropsWithChildren } from "react";
+import { useId, useRef, type FC, type PropsWithChildren } from "react";
 import { X } from "lucide-react";
+import { useModalDialog } from "../../../hooks/ui/useModalDialog";
 
 interface ModalProps {
   isOpen: boolean;
@@ -29,30 +30,21 @@ const Modal: FC<PropsWithChildren<ModalProps>> = ({
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
-  // Opened from the keyboard (e.g. a shortcut), focus starts in the dialog,
-  // so Escape closes it; a field inside that took focus keeps it.
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (isOpen && dialog && !dialog.contains(document.activeElement)) {
-      dialog.focus();
-    }
-  }, [isOpen]);
+  useModalDialog(dialogRef, isOpen, onClose);
 
   if (!isOpen) {
     return null;
   }
 
   return (
-    // Clicking the backdrop (but not the dialog) or pressing Escape closes.
+    // Clicking the backdrop (but not the dialog) closes, as Escape does.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes it too (useModalDialog).
     // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop click is a pointer shortcut for the dialog's own close button.
     <div
       // Above the settings dialog (z-[60]) and run panel, which may open one.
       className="fixed inset-0 bg-overlay z-[70] flex justify-center items-center"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
       }}
     >
       <dialog
@@ -61,9 +53,9 @@ const Modal: FC<PropsWithChildren<ModalProps>> = ({
         open
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`relative bg-panel-background text-text rounded-lg shadow-xl w-full mx-4 flex flex-col ${wide ? "max-h-[90vh] max-w-4xl" : "max-w-lg"}`}
+        className={`relative bg-panel-background text-text rounded-lg shadow-xl w-full max-h-[calc(100dvh-2rem)] mx-4 flex flex-col ${wide ? "max-w-4xl" : "max-w-lg"}`}
       >
-        <header className="flex items-center justify-between p-4 border-b border-panel-border">
+        <div className="flex items-center justify-between p-4 border-b border-panel-border">
           <h2 id={titleId} className="text-lg font-semibold">
             {title}
           </h2>
@@ -75,12 +67,12 @@ const Modal: FC<PropsWithChildren<ModalProps>> = ({
           >
             <X size={20} aria-hidden />
           </button>
-        </header>
-        <main className="p-4 overflow-auto grow">{children}</main>
+        </div>
+        <div className="p-4 overflow-auto grow">{children}</div>
         {footer && (
-          <footer className="flex justify-end p-4 border-t border-panel-border">
+          <div className="flex justify-end p-4 border-t border-panel-border">
             {footer}
-          </footer>
+          </div>
         )}
       </dialog>
     </div>

@@ -127,7 +127,11 @@ jobs:
           APP_VERSION: ${{ needs.version.outputs.version }}
         run: pnpm run build
       - name: Add SPA fallback
-        run: cp frontend/dist/index.html frontend/dist/404.html
+        # A page's own file is served with 200; every other address (a workflow's) gets 404.html.
+        run: |
+          for page in 404 courses help references roadmap settings; do
+            cp frontend/dist/index.html "frontend/dist/$page.html"
+          done
       # Named per attempt: a re-run of this job finds only its own artifact
       # (deploy-pages refuses when two have the same name).
       - name: Upload Pages artifact

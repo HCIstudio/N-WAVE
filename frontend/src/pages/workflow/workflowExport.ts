@@ -12,7 +12,7 @@ import {
 } from "../../registry/pipelines/launch";
 import type { ExecutionSettings } from "../../types/execution";
 import { usesImportedSource } from "./runRequest";
-import { preservedExport } from "../../project/preservedSource";
+import { canKeepAsWritten, preservedExport } from "../../project/preservedSource";
 import { logActivity } from "../../activity/activityLog";
 import { serializeDawModel, toDawModel } from "../../metamodel/toDawModel";
 import type { BioflowResult } from "../../analysis/bioflow";
@@ -107,7 +107,15 @@ export const downloadDawModel = (source: WorkflowSource, description?: string): 
   return fileName;
 };
 
-/** The nextflow.config N-WAVE writes for the workflow: what its runs and its export use. */
+/** Whether runs and the export use an imported project's own nextflow.config, with N-WAVE's changes after it. */
+export const usesOwnConfig = async (source: Pick<WorkflowSource, "workflowId" | "sourceFormat">): Promise<boolean> => {
+  if (!source.workflowId || source.sourceFormat !== "nextflow") return false;
+  const { readImportedSourceOf } = await import("../../api/projectFiles");
+  const imported = await readImportedSourceOf(source.workflowId);
+  return imported?.files["nextflow.config"] !== undefined && canKeepAsWritten(imported.main, imported.files[imported.main] ?? "");
+};
+
+/** The nextflow.config the workflow's runs and its export use: N-WAVE's, or an imported project's own with N-WAVE's changes. */
 export const nextflowConfigFor = async (source: WorkflowSource): Promise<string> => {
   const name = source.workflowName || "workflow";
   const profiles = source.settings?.runProfiles ?? [];

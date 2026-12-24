@@ -48,6 +48,8 @@ interface ProjectPanelProps {
   onFilesChanged?: () => void;
   /** The nextflow.config N-WAVE writes for the workflow now (what runs and the export use). */
   workflowConfig: () => Promise<string>;
+  /** Whether runs use the imported nextflow.config itself (with N-WAVE's changes after it). */
+  checkOwnConfig?: () => Promise<boolean>;
   /** What runs carry over from the project's config (the workflow's settings). */
   carried?: ExecutionSettings["project"];
   /** Puts values into a Parameters node, for runs; a message on what it did, or null when it can't. */
@@ -139,6 +141,7 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
   editable,
   onFilesChanged,
   workflowConfig,
+  checkOwnConfig,
   carried,
   onUseInRuns,
 }) => {
@@ -202,6 +205,22 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
       cancelled = true;
     };
   }, [hasSchema, readText]);
+  // Whether runs use the imported nextflow.config itself; found out when the panel is opened.
+  const [ownConfig, setOwnConfig] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    if (!hasConfig) setOwnConfig(false);
+    else if (expanded) {
+      void checkOwnConfig?.()
+        .then((own) => {
+          if (!cancelled) setOwnConfig(own);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [hasConfig, expanded, checkOwnConfig]);
   // Config files are under Configuration; the rest under Files.
   const configPaths = useMemo(() => files.filter((file) => file.path.endsWith(".config")).map((file) => file.path), [files]);
   const otherFiles = useMemo(() => files.filter((file) => !file.path.endsWith(".config")), [files]);
@@ -250,7 +269,7 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
   const focusedParameter =
     focus?.kind === "parameter" ? [...parameters, ...configOnly].find((entry) => entry.name === focus.key) : undefined;
   const focusedDefault = focusedParameter ? configParams.get(focusedParameter.name) : undefined;
-  // Runs don't read the project's config: its values go into a Parameters node to be used.
+  // In a Parameters node, the config's values can be changed (and are used, where runs don't read that config).
   const [usedMessage, setUsedMessage] = useState<string | null>(null);
   const configLookup = useCallback((name: string) => configParams.get(name)?.value, [configParams]);
   const focusedRunValue = useMemo(
@@ -385,7 +404,7 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
                   ))}
                 </ul>
               )}
-              {unsetValues.length > 0 && onUseInRuns && editable && (
+              {unsetValues.length > 0 && !ownConfig && onUseInRuns && editable && (
                 <button
                   type="button"
                   className={`${SMALL_BUTTON} mt-1`}
@@ -422,7 +441,9 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
                 <section aria-label={`About the parameter ${focusedParameter.name}`} className="mt-1.5 space-y-1 rounded-sm bg-accent/40 p-1.5">
                   <p className="text-xs">
                     <code>params.{focusedParameter.name}</code>{" "}
-                    {focusedParameter.setIn === undefined
+                    {focusedParameter.setIn === undefined && focusedDefault && ownConfig
+                      ? "is set in the project's nextflow.config."
+                      : focusedParameter.setIn === undefined
                       ? "is read here but not set: it is given when the workflow runs (on the command line, a profile or a config)."
                       : focusedParameter.type === "code"
                         ? `is set in the code of ${labels[focusedParameter.setIn] ?? focusedParameter.setIn}.`
@@ -431,9 +452,11 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
                   {focusedSchema?.description && <p className="text-xs text-text-light">{focusedSchema.description}</p>}
                   {focusedDefault && (
                     <p className="text-xs">
-                      The imported nextflow.config sets it to <code>{focusedDefault.value}</code>. Runs don&apos;t read that
-                      config:{" "}
-                      {focusedParameter.setIn !== undefined
+                      The imported nextflow.config sets it to <code>{focusedDefault.value}</code>
+                      {ownConfig ? ". " : ". Runs don't read that config: "}
+                      {ownConfig && focusedParameter.setIn === undefined
+                        ? `Runs use that value.${focusedRunValue?.values.length ? " To change it, put it in a Parameters node." : ""}`
+                        : focusedParameter.setIn !== undefined
                         ? "the value above is the one they use."
                         : focusedRunValue?.values.length
                           ? "Use in runs puts this value in a Parameters node."
@@ -444,10 +467,10 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
                     <button
                       type="button"
                       className={SMALL_BUTTON}
-                      aria-label={`Use ${focusedParameter.name} in runs`}
+                      aria-label={ownConfig ? `Put ${focusedParameter.name} in a Parameters node` : `Use ${focusedParameter.name} in runs`}
                       onClick={() => takeIntoRuns(focusedRunValue.values, "the imported nextflow.config")}
                     >
-                      Use in runs
+                      {ownConfig ? "Put in a Parameters node" : "Use in runs"}
                     </button>
                   ) : null}
                   <UsedBy
@@ -503,6 +526,7 @@ const ProjectPanel: React.FC<ProjectPanelProps> = ({
             configPaths={configPaths}
             readText={readText}
             workflowConfig={workflowConfig}
+            ownConfig={ownConfig}
             carried={carried}
             onUseInRuns={editable ? onUseInRuns : undefined}
           />

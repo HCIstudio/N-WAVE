@@ -23,7 +23,7 @@ the bottom bar below it. Double-click the name *Untitled Workflow* to rename it.
 
 The node now shows the file's name and size.
 
-![The Add node menu opened with the search "Filter": buttons for the nf-core Library, Custom process and Node packs, and Filter lines under Text files. A File Input node with one file is on the canvas.](https://raw.githubusercontent.com/HCIstudio/N-WAVE/main/.github/assets/wiki/add-node-menu.png)
+![The Add node menu opened with the search "Filter": buttons for the nf-core Library, Custom process and Node packs, Channel Operator and Filter under Operators, and Filter lines under Text files. A File Input node with one file is on the canvas.](https://raw.githubusercontent.com/HCIstudio/N-WAVE/main/.github/assets/wiki/add-node-menu.png)
 
 ## 3. Add a step (2 minutes)
 
@@ -58,8 +58,9 @@ Click **Run Workflow** (the green ▶ in the bottom bar). The run panel opens an
 step; the first run takes longer because N-WAVE downloads Nextflow. When it says
 *Workflow Complete*, double-click **Display Output**: it shows the lines that contain your word.
 
-The browser demo can't run workflows (a run there stops with a notice). Click **Export
-Project** instead to download the workflow as a project you can run anywhere with Nextflow.
+The browser demo can't run workflows (a run there stops with a notice). Use
+**Export** → **Download project** instead: you get the workflow as a project that runs
+anywhere with Nextflow.
 
 ## 7. Look behind the scenes (1 minute)
 

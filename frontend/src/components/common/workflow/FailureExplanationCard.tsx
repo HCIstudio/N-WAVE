@@ -120,7 +120,7 @@ const FailureExplanationCard: React.FC<FailureExplanationCardProps> = ({
                     type="button"
                     onClick={() => onShowEvidence(evidence.line)}
                     className={`shrink-0 ${link}`}
-                    aria-label={`Show line ${evidence.line + 1} in the log`}
+                    aria-label={`Show in log: line ${evidence.line + 1}`}
                   >
                     Show in log
                   </button>

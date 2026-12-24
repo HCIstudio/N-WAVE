@@ -5,7 +5,7 @@ Each explanation in the app links to its section here.
 
 | Explanation | Where it appears | Based on | How sure |
 | --- | --- | --- | --- |
-| [Workflow check problems](#workflow-check-problems) | The check in the canvas's bottom bar, the marked nodes | Fixed rules on the canvas, and what the server reports (Nextflow, Docker, limits) | Errors: the run would fail or do nothing. Warnings: it may not be what you want |
+| [Workflow check problems](#workflow-check-problems) | The check in the canvas's bottom bar, the marked nodes | Fixed rules on the canvas, and what the server reports (Nextflow, Docker, limits) | Errors: the run would fail or do nothing. Warnings: it may not be what you want. Notes: good to know, nothing to fix |
 | [Connection hints](#connection-hints) | Yellow dashed connections, inputs marked while dragging, the workflow check | nf-core modules' metadata (`meta.yml` file patterns) and file names | A hint, never a block: the metadata isn't always complete |
 | [Failure explanations](#failure-explanations) | The run panel (Steps and Log tabs), the failure notice, earlier runs | Fixed rules matched against the run's log | Each says **Cause** (certain) or **Likely cause**, and shows the log lines it went by |
 | [Suggested fixes](#suggested-fixes) | The failure notice, when no failure explanation fits | What Nextflow reported, and words in it | Copied from the log; the fixes are guesses |

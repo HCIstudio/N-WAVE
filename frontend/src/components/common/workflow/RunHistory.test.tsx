@@ -187,7 +187,7 @@ describe("RunHistory", () => {
     expect(card?.querySelector('[aria-label="Evidence from the log"]')?.textContent).toContain(
       ".command.sh: line 2: fastqc: command not found",
     );
-    const show = card?.querySelector('[aria-label="Show line 4 in the log"]') as HTMLButtonElement;
+    const show = card?.querySelector('[aria-label="Show in log: line 4"]') as HTMLButtonElement;
     act(() => show.click());
     const marked = container.querySelector('[aria-label="Log of run bee_2"] [aria-current="true"]');
     expect(marked?.textContent).toContain("fastqc: command not found");

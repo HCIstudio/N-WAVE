@@ -81,14 +81,20 @@ const WhatIf: React.FC<{
     return given ? [{ name: profile.name, ...given }] : [];
   });
   const id = useId();
-  const [settings, setSettings] = useState<WhatIfSettings>({
+  const own: WhatIfSettings = {
     cpus: resources.cpus,
     cpusPerTask: resources.cpusPerTask,
     memoryGb: Math.round(resources.memory / 1024 ** 3),
     priority: null,
-  });
+  };
+  const [settings, setSettings] = useState<WhatIfSettings>(own);
+  const unchanged =
+    settings.cpus === own.cpus && settings.memoryGb === own.memoryGb && settings.priority === null && settings.cpusPerTask === own.cpusPerTask;
   const result = useMemo(() => predictWhatIf(model, resources, settings), [model, resources, settings]);
-  const change = result.predicted === null ? null : result.predicted / measured - 1;
+  // A change is the model against itself: against the measured time, the model's own error would look like one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `own` is what `resources` say.
+  const base = useMemo(() => predictWhatIf(model, resources, own).predicted ?? measured, [model, resources, measured]);
+  const change = result.predicted === null ? 0 : Math.round((result.predicted / base - 1) * 100);
   return (
     <section aria-label="What if" className="space-y-3 border-t border-gray-200 pt-3">
       <h3 className="text-sm font-semibold">What if?</h3>
@@ -164,10 +170,9 @@ const WhatIf: React.FC<{
           <>
             <p>
               Predicted <strong>{formatSeconds(result.predicted)}</strong>
-              {change !== null && Math.abs(change) >= 0.005
-                ? ` (${Math.abs(Math.round(change * 100))} % ${change < 0 ? "faster" : "slower"} than the ${formatSeconds(measured)} measured)`
-                : ` (the ${formatSeconds(measured)} measured)`}
-              .
+              {unchanged
+                ? ` with the run's own settings; it took ${formatSeconds(measured)}.`
+                : `, ${change === 0 ? "the same as" : `${Math.abs(change)} % ${change < 0 ? "faster" : "slower"} than`} the ${formatSeconds(base)} predicted with the run's own settings (it took ${formatSeconds(measured)}).`}
             </p>
             <p className="text-xs text-gray-700">Set by: {result.chain.join(" → ")}.</p>
             <ul className="list-disc pl-5 text-xs text-gray-700">

@@ -21,7 +21,7 @@ interface PanelProps {
   /** Changes when the panel should move back to where it opened. */
   recenterTrigger?: number;
   initialSize?: { width: number; height: number };
-  /** Where it opens: the middle of the window, or its right edge. */
+  /** Where it opens: the middle of the window, or its right edge; beside the run panel where that is open there. */
   placement?: "center" | "right";
   closeOnEscape?: boolean;
   /** Children are the whole body (their own scrolling), not wrapped in a padded, scrolling one. */
@@ -33,6 +33,14 @@ const MIN_PANEL_WIDTH = 300;
 const MIN_PANEL_HEIGHT = 200;
 
 const sizeKey = (panelId: string) => `panel-size-${panelId}`;
+
+/** Moved left of the open run panel, where that would cover it (as far as the window has room). */
+const besideRunPanel = (position: { x: number; y: number }, size: { width: number; height: number }) => {
+  const run = document.querySelector("[data-run-panel]")?.getBoundingClientRect();
+  if (!run || run.width === 0) return position;
+  const covered = position.x + size.width > run.left && position.x < run.right && position.y + size.height > run.top;
+  return covered ? { ...position, x: Math.max(8, run.left - size.width - 12) } : position;
+};
 
 const savedSize = (panelId: string, fallback: { width: number; height: number }) => {
   try {
@@ -70,11 +78,14 @@ const Panel: FC<PropsWithChildren<PanelProps>> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(() => savedSize(panelId, initialSize));
   const openingPosition = useCallback(
-    (width: number) =>
-      placement === "right" ? { x: window.innerWidth - width - 20, y: 20 } : { x: window.innerWidth * 0.5, y: 60 },
+    (opened: { width: number; height: number }) =>
+      besideRunPanel(
+        placement === "right" ? { x: window.innerWidth - opened.width - 20, y: 20 } : { x: window.innerWidth * 0.5, y: 60 },
+        opened,
+      ),
     [placement],
   );
-  const [position, setPosition] = useState(() => openingPosition(size.width));
+  const [position, setPosition] = useState(() => openingPosition(size));
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
@@ -152,7 +163,7 @@ const Panel: FC<PropsWithChildren<PanelProps>> = ({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new trigger moves the panel back, not a resize.
   useEffect(() => {
-    if (recenterTrigger !== undefined) setPosition(openingPosition(size.width));
+    if (recenterTrigger !== undefined) setPosition(openingPosition(size));
   }, [recenterTrigger, openingPosition]);
 
   return (
@@ -160,6 +171,7 @@ const Panel: FC<PropsWithChildren<PanelProps>> = ({
       ref={panelRef}
       // A floating, non-modal window.
       role="dialog"
+      data-floating-panel
       aria-label={title}
       className="fixed bg-panel-background rounded-lg shadow-2xl border border-panel-border z-30 text-text flex flex-col"
       style={{
@@ -201,7 +213,7 @@ const Panel: FC<PropsWithChildren<PanelProps>> = ({
           </button>
         </div>
       </div>
-      {bare ? children : <main className="p-4 overflow-auto grow">{children}</main>}
+      {bare ? children : <div className="p-4 overflow-auto grow">{children}</div>}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: resizing by the corner is a pointer-only extra; the panel content scrolls at any size. */}
       <div
         className="absolute bottom-1 right-1 w-4 h-4 cursor-nwse-resize text-gray-500 hover:text-text"

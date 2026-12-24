@@ -191,7 +191,7 @@ the demo), the steps to reproduce, and any errors from the browser console or th
 logs.
 
 Please report security problems privately to the maintainers instead of opening a public
-issue — see [Security](README.md#security) for the current threat model.
+issue. [Security](README.md#security) says what N-WAVE protects against and what it does not.
 
 ## License
 

@@ -1,5 +1,5 @@
 import { BRANCHES_SCRIPT } from "../src/courses/courseWorkflows";
-import { addNode, canvasSettled, expect, test } from "./fixtures";
+import { addNode, canvasSettled, openingFitDone, expect, test } from "./fixtures";
 
 // A wider window than the other tests use: the new node lands near its right edge.
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -15,7 +15,7 @@ test("a node added from the + menu is in view whole, with its exits", async ({ p
   await page.getByRole("button", { name: "Import", exact: true }).click();
   await expect(page).toHaveURL(/\/workflow\//);
   await expect(page.locator(".react-flow__node").first()).toBeVisible();
-  await canvasSettled(page);
+  await openingFitDone(page);
 
   await addNode(page, "If / else");
   await page.keyboard.press("Escape");

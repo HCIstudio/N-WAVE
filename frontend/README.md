@@ -29,6 +29,11 @@ pnpm nfcore:catalog  # regenerate the nf-core catalog (see ../scripts/README.md)
 | `src/generators/` | Graph → Nextflow script ([generators](src/generators/README.md)) |
 | `src/execution/` | What runs show: task mapping, failure explanations, run profiles |
 | `src/export/` | Download and Export Project |
+| `src/workflows/import/`, `src/project/` | Reading Nextflow projects; keeping an imported project's code, config and files as written, with only the edits changed |
+| `src/groups/`, `src/branches/`, `src/canvas/` | Groups and folding; if / else branches; layout, the metro map and views of the canvas |
+| `src/analysis/`, `src/insight/` | The workflow analysis and its graphs; run insight: bytes, the I/O monitor's records, the BottleMod model |
+| `src/metamodel/` | DAW model export and import |
+| `src/courses/`, `src/references/`, `src/docs/` | The courses, the References page, links to the wiki |
 | `src/roadmap/` | The Roadmap page's releases and features, updated with every minor release |
 | `src/glossary/`, `src/templates/`, `src/workflows/` | Glossary terms, New Workflow templates, workflow helpers (node kinds, import, default settings) |
 | `src/activity/` | Verbose mode: the recorder, the marker on every page, and the export |

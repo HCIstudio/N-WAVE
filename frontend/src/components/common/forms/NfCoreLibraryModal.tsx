@@ -1,5 +1,5 @@
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isDemoMode } from "../../../api";
 import {
   getNfCoreCatalog,
@@ -10,6 +10,8 @@ import {
   type NfCoreCatalogSubworkflow,
 } from "../../../api/nfcore";
 import { getNfCoreInputPorts } from "../../../registry/nfcore/manifest";
+import { createPortal } from "react-dom";
+import { useModalDialog } from "../../../hooks/ui/useModalDialog";
 import DynamicIcon from "../ui/DynamicIcon";
 import SearchInput from "./SearchInput";
 import { getApiErrorMessage } from "../../../utils/errors";
@@ -172,14 +174,26 @@ const NfCoreLibraryModal: React.FC<NfCoreLibraryModalProps> = ({
     }
   };
 
+  const headingId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalDialog(dialogRef, isOpen, onClose);
+
   if (!isOpen) return null;
 
-  return (
+  // In the body, over everything: inside the header it would open under the canvas's bars.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div className="flex max-h-[82vh] w-[min(980px,calc(100vw-2rem))] flex-col rounded-md border border-accent bg-background shadow-2xl">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        tabIndex={-1}
+        className="outline-hidden flex max-h-[82vh] w-[min(980px,calc(100vw-2rem))] flex-col rounded-md border border-accent bg-background shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-accent px-4 py-3">
           <div>
-            <h2 className="flex items-center gap-1 text-base font-semibold text-text">
+            <h2 id={headingId} className="flex items-center gap-1 text-base font-semibold text-text">
               nf-core Library <Term id="nf-core" />
             </h2>
             <p className="text-xs text-text-light">
@@ -493,7 +507,8 @@ const NfCoreLibraryModal: React.FC<NfCoreLibraryModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

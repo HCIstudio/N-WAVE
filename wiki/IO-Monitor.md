@@ -1,4 +1,4 @@
-The I/O monitor records every file a run's steps open, read, write and delete, and when. It is
+The I/O monitor records the files a run's steps open, read and write, and when. It is
 the eBPF monitor of Witzke et al.,
 [Low-level I/O Monitoring for Scientific Workflows](https://arxiv.org/abs/2408.00411)
 ([their code](https://github.com/CRC-FONDA/workflow-monitoring)), run next to a run. It is
@@ -162,7 +162,7 @@ you control, and not on installations shared by several people.
 
 ## Where it works
 
-What is known so far, from the tests and from reports. The monitor needs a Linux kernel with kprobes and eBPF, privileged containers, and the kernel's
+The monitor needs a Linux kernel with kprobes and eBPF, privileged containers, and the kernel's
 headers. N-WAVE looks for the headers on the host (`/lib/modules`), then in the kernel itself
 (`kheaders`), then installs the distribution's package.
 

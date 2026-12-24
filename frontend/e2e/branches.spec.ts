@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { BRANCHES_SCRIPT, STRUCTURE_SCRIPT } from "../src/courses/courseWorkflows";
-import { addNode, canvasSettled, connectHandles, exportAs, expect, test, expectImportNote } from "./fixtures";
+import { addNode, canvasSettled, openingFitDone, connectHandles, exportAs, expect, test, expectImportNote } from "./fixtures";
 
 // An imported if/else: a Branch node, its arms' steps in lanes, the dashed
 // lines from its parameter and to its steps, and the preview of which arm runs.
@@ -62,7 +62,7 @@ const importScript = async (page: import("@playwright/test").Page, name: string,
   await page.getByRole("button", { name: "Import", exact: true }).click();
   await expect(page).toHaveURL(/\/workflow\//);
   await expect(page.locator(".react-flow__node").first()).toBeVisible();
-  await canvasSettled(page);
+  await openingFitDone(page);
 };
 const fixture = (name: string) => readFile(new URL(`../src/workflows/import/fixtures/branches/${name}`, import.meta.url), "utf8");
 

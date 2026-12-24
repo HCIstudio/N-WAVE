@@ -852,11 +852,10 @@ const PROJECT: CourseStep[] = [
   {
     text: (
       <>
-        <strong>Configuration</strong> has two. The <code>nextflow.config</code> <strong>written by N-WAVE</strong> is
-        the one runs and the export use: <strong>Open</strong> shows it. <strong>As imported</strong> is the
-        project&apos;s own, kept as it is, with the files it includes and its profiles. Click{" "}
-        <strong>As imported</strong>. The step settings N-WAVE could read from it went into the nodes; the import
-        notes name the rest.
+        <strong>Configuration</strong> shows the <code>nextflow.config</code> runs and the export use:{" "}
+        <strong>Open</strong> shows it. For an imported project it is the project&apos;s own, with what you change in
+        N-WAVE after it. <strong>As imported</strong> lists the project&apos;s config files, with the files they include
+        and their profiles. Click <strong>As imported</strong>.
       </>
     ),
     target: PROJECT_PANEL,
