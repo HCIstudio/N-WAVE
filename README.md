@@ -46,6 +46,10 @@ each step produced.
 - **Run studies**: switch N-WAVE's aids on and off, and record what happens in verbose mode
   for usability tests (and bug reports)
   ([Global Settings](https://github.com/HCIstudio/N-WAVE/wiki/Settings)).
+- **See where the time goes**: each step's time, memory and bytes read and written, what limited
+  a run, and what other resources would change
+  ([Bottleneck analysis](https://github.com/HCIstudio/N-WAVE/wiki/Bottleneck-Analysis),
+  [I/O monitor](https://github.com/HCIstudio/N-WAVE/wiki/IO-Monitor), beta).
 - **Analyse** a workflow: its code checked with nextflow lint and
   [BioFlow-Insight](https://doi.org/10.1093/nargab/lqae092), problems shown on their nodes,
   and its structure as a graph, on your own machine and without network
@@ -72,7 +76,8 @@ Only this computer: the ports are bound to `127.0.0.1`, and the backend listens 
 `127.0.0.1` when run from source. N-WAVE has no login, and it starts containers through the
 host's Docker, so anyone who can reach it can run code on this computer. To open it to a
 trusted network anyway, set `NWAVE_BIND_ADDRESS=0.0.0.0` and add the address people open to
-`CORS_ORIGIN` (see [Security](#security)).
+`CORS_ORIGIN` ([how](https://github.com/HCIstudio/N-WAVE/wiki/Installation#who-can-reach-n-wave)),
+and read [Security](#security) first.
 
 ### From source
 
@@ -146,6 +151,9 @@ CLI is told the engine's minimum API version, since Docker Engine 29 refuses it 
 | `NWAVE_LINT` | `on` | `off` switches the analysis's nextflow lint off. |
 | `NWAVE_LINT_IMAGE` | `nextflow/nextflow:25.10.4` | The image nextflow lint runs in. |
 | `NWAVE_LINT_TIMEOUT` | `300` | Time limit of one lint, in seconds. |
+| `NWAVE_IO_MONITOR` | `on` | `off`: this installation never runs the [I/O monitor](https://github.com/HCIstudio/N-WAVE/wiki/IO-Monitor), even when it is switched on in Global Settings. |
+| `NWAVE_IO_MONITOR_IMAGE` | `hcistudio/nwave-iomonitor:<version>` | The monitor's image (`backend/monitor`). |
+| `NWAVE_IO_MONITOR_START_TIMEOUT` | `180` | How long a run waits for the monitor to start, in seconds. |
 
 The Docker setups also read `NWAVE_BIND_ADDRESS` (default `127.0.0.1`), the address their
 ports are published on.

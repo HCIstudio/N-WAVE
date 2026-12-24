@@ -152,12 +152,14 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `session.started` | Recording begins in a browser tab | `features`: the switches in effect; `recordsValues` |
 | `features.changed` | A feature switch changed | `features` |
 | `ui.click` | A button, link, tab or menu entry was clicked | `element`, `name` (its label) |
+| `workflow.copiedSubworkflow` | An nf-core subworkflow was copied into a new workflow | `subworkflow`, `workflowId`, `nodes` (how many) |
 | `workflow.opened` | A workflow was opened | `nodes`, `edges` (counts) |
 | `node.added`, `node.removed` | A node was added or removed (also by paste, undo or a template) | `nodeId`, `nodeType`, `label` |
 | `node.moved` | Nodes were moved (once the drag ends) | `nodeIds` |
 | `node.configured` | A node's settings changed (once typing pauses) | `nodeId`, `nodeType`, `label`, `keys`: the settings changed |
 | `connection.made`, `connection.removed` | A connection was made or removed | `edgeId`, `source`, `sourceHandle`, `target`, `targetHandle`; `hint` when the ports don't fit |
 | `connection.rejected` | A connection was dropped on an input that refused it | the same, and the `reason` shown |
+| `branch.armChanged` | A step was put in a [Branch](https://github.com/HCIstudio/N-WAVE/wiki/Nodes#branches-if--else-if--else)'s arm, or taken out of it | `branch`, `node` (node IDs), `arm` |
 | `check.result` | The workflow check's result changed | `mode`, `problems` (`id`, `level`) |
 | `run.started` | A run started | `resume`, and the workflow's nodes and connections (a snapshot) |
 | `run.ended` | A run finished, failed or was stopped | `runId`, `outcome`, `durationMs`, `reason` |
@@ -167,6 +169,10 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `analysis.run` | The workflow was analysed (**Analyse**) | `lint`, `bioflow` (each `done`, `unavailable` or `failed`), `errors`, `warnings`; or `failed` |
 | `conditions.preview` | The steps that won't run with the parameter values changed (after an analysis, or a value's change) | `notRunning` (node IDs), `conditional` (steps with a condition) |
 | `canvas.viewChanged` | The canvas view was switched (**Editor**, **Specification graph**, **Process dependency graph**) | `view` (`editor`, `specification` or `dependencies`) |
+| `canvas.viewChosen` | **Auto**, **Steps** or **Map** was chosen at the top left of the canvas | `mode` |
+| `canvas.projectOpened`, `canvas.projectFolded` | The [Project panel](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#the-project-panel-what-the-workflow-needs-beside-its-flow) was opened, or folded | — |
+| `canvas.projectLookedAt` | Something in the Project panel was clicked, to see where it is used | `kind` (such as `parameter`, `code` or `file`) |
+| `canvas.projectUsedInRuns` | Values of an imported config were put into a Parameters node | `added`, `changed` (counts) |
 | `graph.inspected` | A process, operation or subworkflow was selected in a graph view | `view`, `kind` (`step`, `operation` or `cluster`) |
 | `graph.clusterToggled` | A subworkflow was collapsed or expanded in a graph view | `view`, `collapsed` |
 | `group.created` | Steps were grouped into a subworkflow | `steps` (how many), `from` (`selection` or `suggestion`) |
@@ -185,7 +191,8 @@ tab's `session`, the `participant` ID and marked `test` if set, the open `workfl
 | `workflow.imported`, `workflow.exported` | A workflow was imported (`format`: nextflow or daw-model; `groupSubworkflows`: whether its subworkflows became groups) or exported (`kind`: script, script-copy, project, daw-model or diagram, with its `source` and `format`) | |
 | `test.started`, `test.ended` | A marked test began or ended | `label` |
 
-**Not recorded:** names, what is typed into fields, file contents and parameter values. An
+**Not recorded:** what is typed into fields, file contents and parameter values. The labels of
+nodes and buttons are recorded, so don't put personal data in a node's label. An
 installation can record parameter values and file contents too with
 `NWAVE_VERBOSE_VALUES=on` (for debugging; the Settings page says when it does); then
 `node.configured` has the new `values` and the run snapshots have each node's settings.

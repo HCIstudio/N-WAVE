@@ -17,7 +17,7 @@ An imported pipeline that has its own copies of nf-core components needs none of
 runs and the export use the pipeline's copies.
 
 When a workflow uses components that aren't installed (a template, an example, a workflow from
-another installation), the [workflow check](https://github.com/HCIstudio/N-WAVE/wiki/Running-Workflows)
+another installation), the [workflow check](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#the-workflow-check)
 next to **Run** shows a package icon and lists them at its top, with **Install them**; their
 steps are marked until they are installed. Pressing **Run**, or opening the first of those steps, asks
 whether to install them now. **Not now** closes the question, and an install goes on when it is
@@ -89,7 +89,8 @@ and, for the same analysis rebuilt from modules,
 
 ## What has been tried
 
-How far each part of nf-core has been tested with N-WAVE (as of 1.4).
+How far each part of nf-core has been tested with N-WAVE. Imported pipelines are tested on their
+own ([Importing workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows#pipelines-made-of-subworkflows)).
 
 **Pipelines (Pipeline node, `test` profile):**
 
@@ -109,7 +110,7 @@ How far each part of nf-core has been tested with N-WAVE (as of 1.4).
   fastq_trim_fastp_fastqc into fastq_align_bwa.
 
 Known limits: a subworkflow's later inputs named like a reference (index, fasta, gtf, …) take
-one item for all samples; a module whose inputs N-WAVE can't map is marked *Not supported*
+one item for all samples; a module whose inputs N-WAVE can't map is marked **Needs review** or **Can't be built**
 (see [What the labels mean](https://github.com/HCIstudio/N-WAVE/wiki/nf-core-Library#what-the-labels-mean)).
 
 ## How it works

@@ -1,5 +1,5 @@
-// The Project panel's Configuration: the nextflow.config N-WAVE writes, which
-// runs and the export use, what of the project's own config it carries over,
+// The Project panel's Configuration: the nextflow.config runs and the export
+// use (N-WAVE's, or an imported project's own with N-WAVE's changes), what of the project's own config it carries over,
 // and the project's config files as imported (nextflow.config and what it
 // includes, its profiles), shown as they are.
 
@@ -25,7 +25,9 @@ interface ProjectConfigurationProps {
   configPaths: string[];
   /** A project file's text. */
   readText: (path: string) => Promise<string | null>;
-  /** The nextflow.config N-WAVE writes for the workflow now. */
+  /** Runs and the export use the project's own nextflow.config, with N-WAVE's changes after it. */
+  ownConfig?: boolean;
+  /** The nextflow.config runs and the export use now. */
   workflowConfig: () => Promise<string>;
   /** What runs carry over from the project's config (the workflow's settings). */
   carried?: ExecutionSettings["project"];
@@ -82,6 +84,7 @@ const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({
   configPaths,
   readText,
   workflowConfig,
+  ownConfig = false,
   carried,
   onUseInRuns,
 }) => {
@@ -239,13 +242,15 @@ const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({
         <div className="flex items-center gap-1">
           <FileText className="h-3 w-3 shrink-0" aria-hidden />
           <span className="font-mono text-xs">nextflow.config</span>
-          <span className="min-w-0 truncate text-xs text-text-light">written by N-WAVE: what runs and the export use</span>
+          <span className="min-w-0 truncate text-xs text-text-light">
+            {ownConfig ? "the project's own, with N-WAVE's changes: what runs and the export use" : "written by N-WAVE: what runs and the export use"}
+          </span>
           <button type="button" className={`${SMALL_BUTTON} ml-auto shrink-0`} onClick={() => void toggleWritten()}>
             {written === null ? "Open" : "Close"}
           </button>
         </div>
         {written !== null && <Preview label="written nextflow.config" text={written} />}
-        {carried && <Carried carried={carried} />}
+        {carried && !ownConfig && <Carried carried={carried} />}
         {failed && (
           <p role="alert" className="text-xs text-danger">
             {failed}
@@ -270,9 +275,9 @@ const ProjectConfiguration: React.FC<ProjectConfigurationProps> = ({
           {importedOpen && (
             <div className="mt-1 space-y-1.5">
               <p className="text-xs text-text-light">
-                The project&apos;s own config, kept as it is. Runs don&apos;t read it: the step settings N-WAVE could
-                take from it are in the nodes, and what else it could carry is named above. All of it is in the
-                config N-WAVE writes.
+                {ownConfig
+                  ? "The project's own config, as imported. Runs and the export use it; what you change in N-WAVE (step settings, parameters, run profiles) comes after it."
+                  : "The project's own config, kept as it is. Runs don't read it: the step settings N-WAVE could take from it are in the nodes, and what else it could carry is named above. All of it is in the config N-WAVE writes."}
               </p>
               {tree ? (
                 <ul aria-label="Config files as included" className="space-y-0.5">

@@ -100,15 +100,14 @@ test("an imported project's config goes into its runs and export, and its values
 
   const project = page.getByRole("region", { name: "Project" });
   await project.getByRole("button", { name: /^Project/ }).click();
-  const carried = project.getByRole("region", { name: "Carried into runs" });
-  await expect(carried).toContainText("plugins nf-schema@2.5.1");
-  await expect(carried).toContainText("resources for 1 label (process_low)");
-  await expect(carried).toContainText("environment GREETER_MODE");
-  await expect(carried).toContainText("Nextflow 25.10.0 or newer");
+  // Runs use the project's own config, so nothing has to be carried over, and its parameters count already.
+  await expect(project.getByRole("region", { name: "Configuration" })).toContainText("the project's own, with N-WAVE's changes");
+  await expect(project.getByRole("region", { name: "Carried into runs" })).toHaveCount(0);
+  await expect(project.getByRole("button", { name: "Use the config's values in runs" })).toHaveCount(0);
 
   // The config's value of a parameter the workflow reads, into a Parameters node.
   await project.getByRole("button", { name: "Parameter greeting" }).click();
-  await project.getByRole("button", { name: "Use greeting in runs" }).click();
+  await project.getByRole("button", { name: "Put greeting in a Parameters node" }).click();
   await expect(project.getByRole("status")).toContainText("1 added");
   await expect(project.getByRole("button", { name: "Parameter greeting" })).toContainText("hello");
   await expect(project.getByRole("region", { name: "About the parameter greeting" })).toContainText("is set in the Parameters node");

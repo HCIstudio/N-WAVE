@@ -16,12 +16,11 @@ test("the home page separates the built-in demos from your workflows", async ({
   await expect(demos.getByRole("link").nth(1)).toContainText("Use a pipeline as it is");
   await expect(demos.getByRole("link").nth(2)).toContainText("Build your own");
   await expect(demos.getByRole("link").nth(3)).toContainText("Understand existing code");
-  // Every card says how big it is, whether it's read-only and when it changed.
+  // Every card says how big it is; a demo is read-only, and your own workflows say when they changed.
   const first = demos.getByRole("list", { name: "About this workflow" }).first();
   await expect(first.getByRole("listitem")).toHaveText([
     "6 nodes",
     "Read-only",
-    /^Changed /,
   ]);
 
   const own = page.getByRole("region", { name: "Your workflows" });

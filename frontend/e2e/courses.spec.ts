@@ -320,7 +320,7 @@ test.describe("courses", () => {
     await expect(card).toContainText("lib/Banner.groovy is the class print calls");
     await card.getByRole("button", { name: "Next" }).click();
 
-    await expect(card).toContainText("Configuration has two");
+    await expect(card).toContainText("Configuration shows the nextflow.config");
     const configuration = project.getByRole("region", { name: "Configuration" });
     await configuration.getByRole("button", { name: "As imported" }).click();
     const included = configuration.getByRole("list", { name: "Config files as included" });

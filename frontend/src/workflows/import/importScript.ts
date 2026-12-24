@@ -798,6 +798,8 @@ export interface ImportOptions {
   groupSubworkflows?: boolean;
   /** Runs and the export use the project's config as written (project/preservedSource.ts): nothing of it is left out. */
   configAsWritten?: boolean;
+  /** Runs and the export use the project's own code as written, so its own copies of nf-core components too. */
+  asWritten?: boolean;
 }
 
 /** The mark expandWorkflows puts above a subworkflow's own if blocks. */
@@ -2532,10 +2534,12 @@ export const importNextflowScript = (original: string, options: ImportOptions = 
       ...(fits && copy.includePath ? { nfcoreIncludePath: copy.includePath } : {}),
       ...(fits && copy.takeCount !== undefined ? { nfcoreTakeCount: copy.takeCount } : {}),
       ...(fitting.get(node.id) ? {} : { nfcoreCatalogDirs: copy.catalogDirs }),
+      // The step's settings are the catalog version's; what runs is the project's copy.
+      ...(!fits && readable && options.asWritten ? { nfcoreAsWritten: true } : {}),
     };
     if (!fits && readable) catalogInstead.push(copy.name);
   }
-  if (catalogInstead.length > 0) {
+  if (catalogInstead.length > 0 && !options.asWritten) {
     const names = catalogInstead;
     warnings.push(
       `${names.length === 1 ? "The nf-core step" : `${names.length} nf-core steps`} ${names.slice(0, 8).join(", ")}${names.length > 8 ? ", …" : ""} ${names.length === 1 ? "runs" : "run"} N-WAVE's catalog version, not the project's own: the project's copy takes other inputs or lacks an output the workflow reads. The others run the project's own copies, the versions it pins.`,

@@ -37,13 +37,14 @@ workflow {
     "p/nextflow.config": "manifest { nextflowVersion = '!>=25.10.0' }\n",
   });
 
-const fastqcNode = (fastqc: string) => {
+const fastqcNode = (fastqc: string, asWritten = false) => {
   const read = projectWith(fastqc);
   const imported = importNextflowScript(read.source, {
     catalog: catalog as unknown as NfCoreCatalogForImport,
     files: read.files,
     path: read.path,
     config: read.config,
+    asWritten,
   });
   const node = imported.nodes.find((candidate) => candidate.data.label === "FASTQC");
   return { read, imported, data: node?.data as Record<string, unknown> };
@@ -66,6 +67,17 @@ describe("a project's own copies of nf-core components", () => {
     expect(data.nfcoreCopy).toBe("project");
     expect(data.nfcoreCatalogDirs).toBeUndefined();
     expect(imported.warnings.join("\n")).not.toContain("catalog version");
+  });
+
+  it("says that a copy the catalog's node doesn't fit still runs where the project runs as written", () => {
+    const other = FASTQC("tuple val(meta), path(reads), path(adapters)\n    val mode");
+    const catalogVersion = fastqcNode(other);
+    expect(catalogVersion.data.nfcoreCopy).toBe("catalog");
+    expect(catalogVersion.data.nfcoreAsWritten).toBeUndefined();
+    expect(catalogVersion.imported.warnings.join("\n")).toContain("runs N-WAVE's catalog version");
+    const asWritten = fastqcNode(other, true);
+    expect(asWritten.data.nfcoreAsWritten).toBe(true);
+    expect(asWritten.imported.warnings.join("\n")).not.toContain("catalog version");
   });
 
   it("runs the project's copy kept as a file of its own, and the export includes that file", () => {

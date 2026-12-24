@@ -96,7 +96,7 @@ import { useFeature, useFeatures } from "../settings/useFeatures";
 import { autoLayoutBranches } from "../workflows/import/autoLayout";
 import RunCacheSettings from "../components/common/workflow/RunCacheSettings";
 import { publishCourseStage } from "../courses/courseStage";
-import { nextflowConfigFor, type WorkflowSource } from "./workflow/workflowExport";
+import { nextflowConfigFor, usesOwnConfig, type WorkflowSource } from "./workflow/workflowExport";
 import { useWorkflowExports } from "./workflow/useWorkflowExports";
 import { setMetroMode, useMetroMode } from "../canvas/metroView";
 import { useNfCoreInstall } from "./workflow/useNfCoreInstall";
@@ -747,6 +747,7 @@ const WorkflowPageContent: React.FC = () => {
     analysis.structureCurrent && analysis.analysis?.bioflow.status === "done"
       ? analysis.analysis.bioflow.result
       : null;
+  const checkOwnConfig = useCallback(() => usesOwnConfig({ workflowId, sourceFormat: workflow.sourceFormat }), [workflowId, workflow.sourceFormat]);
   const { exports, isExporting } = useWorkflowExports(workflowSource, analysedStructure, showToast);
 
   // Interaction flags on the nodes the canvas shows: the node of the panel
@@ -988,6 +989,7 @@ const WorkflowPageContent: React.FC = () => {
                 onShowNode={showNode}
                 editable={!readOnly && !isRunning}
                 workflowConfig={() => nextflowConfigFor(workflowSource)}
+                checkOwnConfig={checkOwnConfig}
                 carried={executionSettings.project}
                 onUseInRuns={takeIntoRuns}
               />

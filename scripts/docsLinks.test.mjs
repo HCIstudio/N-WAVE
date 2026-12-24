@@ -119,3 +119,11 @@ test("anchors follow GitHub's rules", () => {
   assert.equal(anchorOf('"client version 1.32 is too old"'), "client-version-132-is-too-old");
   assert.equal(anchorOf("Running on SLURM from N-WAVE"), "running-on-slurm-from-n-wave");
 });
+
+test("the wiki lists every event verbose mode records", () => {
+  const types = readFileSync(join(ROOT, "frontend/src/activity/activityEvents.ts"), "utf8").matchAll(/^ {2}"([a-z]+\.[A-Za-z]+)": "/gm);
+  const settings = readFileSync(join(ROOT, "wiki/Settings.md"), "utf8");
+  const events = [...types].map((match) => match[1]);
+  assert.ok(events.length > 40);
+  assert.deepEqual(events.filter((event) => !settings.includes(`\`${event}\``)), []);
+});

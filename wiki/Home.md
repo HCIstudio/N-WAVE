@@ -11,7 +11,7 @@ runs it and shows the results.
    needed (building and exporting only), or [install it](https://github.com/HCIstudio/N-WAVE/wiki/Installation)
    with Docker to run workflows.
 2. **Build your first workflow** in 10 minutes:
-   [First workflow](https://github.com/HCIstudio/N-WAVE/wiki/First-Workflow). Or open
+   [First workflow](https://github.com/HCIstudio/N-WAVE/wiki/First-Workflow). Or
    take the [courses](#courses), starting with the basics.
 
 ## Courses
@@ -89,6 +89,10 @@ and taken again from **Courses**.
 | [Custom nodes](https://github.com/HCIstudio/N-WAVE/wiki/Custom-Nodes) and [Node packs](https://github.com/HCIstudio/N-WAVE/wiki/Node-Packs) | Steps of your own, and sharing them |
 | [Running workflows](https://github.com/HCIstudio/N-WAVE/wiki/Running-Workflows) | The run panel, settings, resources, resuming, where results are |
 | [Run profiles](https://github.com/HCIstudio/N-WAVE/wiki/Run-Profiles) | Running on a SLURM cluster or AWS Batch |
+| [Bottleneck analysis](https://github.com/HCIstudio/N-WAVE/wiki/Bottleneck-Analysis) | What limited a run, and how long it would take with other resources |
+| [I/O monitor](https://github.com/HCIstudio/N-WAVE/wiki/IO-Monitor) | Which files each step reads and writes, and when (beta) |
+| [Workflow analysis](https://github.com/HCIstudio/N-WAVE/wiki/Workflow-Analysis) | Checking the code, the specification graph and the process dependency graph |
+| [Global Settings](https://github.com/HCIstudio/N-WAVE/wiki/Settings) | Run limits, notifications, feature switches, verbose mode |
 | [Exporting projects](https://github.com/HCIstudio/N-WAVE/wiki/Exporting-Projects) | Running a workflow without N-WAVE |
 | [Importing workflows](https://github.com/HCIstudio/N-WAVE/wiki/Importing-Workflows) | Opening Nextflow scripts and projects on the canvas |
 | [DAW model](https://github.com/HCIstudio/N-WAVE/wiki/DAW-Model) | Exporting and importing a workflow in a language-neutral form |

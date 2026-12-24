@@ -1,8 +1,9 @@
 Runs need an [installation](https://github.com/HCIstudio/N-WAVE/wiki/Installation); the
 browser demo can't run workflows. It has one recorded run of Demo 1 and of Demo 3, made on an
 installation: open the example, then **History** in the run panel. The demo keeps their numbers
-and log, not their files. Click **Run Workflow** (the green ▶ in the bottom bar) or
-press Ctrl+Enter. If the [workflow check](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#the-workflow-check)
+and log, not their files.
+
+To run a workflow, click **Run Workflow** (the green ▶ in the bottom bar) or press Ctrl+Enter. If the [workflow check](https://github.com/HCIstudio/N-WAVE/wiki/Building-Workflows#the-workflow-check)
 finds a problem, Run is disabled and its tooltip says why.
 
 ## The run panel
@@ -135,7 +136,7 @@ Each run has a folder in the output directory, named by the naming pattern, for 
 | `nwave_reports/<run>/` | Nextflow's execution report, timeline and trace (`execution_trace.txt`, tab separated) of each run, also of resumed ones. |
 | `nwave-run.log` | The output the run panel showed. |
 
-The run panel's **Results** and each node's **Results** tab open these files in the browser.
+The **Results** list on the run panel's **Steps** tab and each node's **Results** tab open these files in the browser.
 A resumed run continues in the folder of the run it resumes.
 
 ## Deleting a run

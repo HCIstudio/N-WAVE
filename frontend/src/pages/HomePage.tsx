@@ -583,7 +583,7 @@ const HomePage: React.FC = () => {
                 {countNodes(wf.nodes ?? []) === 1 ? "node" : "nodes"}
               </li>
               {isReadOnly && <li className={PILL_CLASS}>Read-only</li>}
-              {changedAt && (
+              {changedAt && !isReadOnly && (
                 <li
                   className={PILL_CLASS}
                   title={new Date(changedAt).toLocaleString()}

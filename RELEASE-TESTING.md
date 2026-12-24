@@ -222,7 +222,7 @@ or has an issue that is explicitly moved to a later release.
       run's say **Less certain**. **Execution Settings → Resources** shows the prediction for the
       workflow's limits after **Show on canvas**. Compare it with a real run with those limits:
       with Maximum CPU Cores at 2, the run's tasks share 2 CPUs, and its own model (What limited
-      this run) predicts it within about 10 %.
+      this run) predicts it within about 20 %.
 - [ ] **Show on canvas** (History): an earlier run's nodes show **Results ready**, their
       **Results** tab its line, and the **Performance** tab opens for it. Not offered while a run
       goes.
@@ -249,6 +249,14 @@ or has an issue that is explicitly moved to a later release.
 - [ ] Import of hand-written pipelines (a training example, an nf-core style pipeline with
       `if` blocks and subworkflows): a sensible canvas, kept code where N-WAVE has no node, and
       an export that passes `nextflow lint` and runs.
+- [ ] An imported project runs **as written**: the run publishes the same files as
+      `nextflow run` of the original, also with files in `inputs/`, `bin/`, `lib/` and plain
+      relative paths in the code. The Project panel's **Configuration** says that runs use the
+      project's own `nextflow.config`; a parameter put into a Parameters node and changed there
+      reaches the run and the export.
+- [ ] An edit to an imported project (a setting, a removed step, a reconnected input) changes
+      only the code it touches; the other files in **Download project** are as they were.
+- [ ] A file that isn't a Nextflow workflow, and an empty zip, are refused with a reason.
 - [ ] Import notes (what was kept as code or left out) are in the workflow check, as advisory
       warnings that don't block Run, and make sense.
 
@@ -354,8 +362,8 @@ or has an issue that is explicitly moved to a later release.
       drag anywhere: the map pans smoothly.
       During a run the stations show running, done and failed. Lines into one station run side
       by side (the station as tall as they are), none through a station it doesn't stop at;
-      station names never cover a station, no station covers another (sarek's
-      Cram Qc No Md row and reference indexes: small, apart, full size zoomed in), group names move along their frame or wait,
+      station names never cover a station, no station covers another (sarek's Cram Qc No Md row and reference indexes: small, apart, full size zoomed in), group
+      names move along their frame or wait,
       and never cover a station's name (rnaseq: CUSTOM_GETCHROMSIZES not under Prepare Genome's);
       Fit view shows every name at the map's edges (sarek BWAMEM2_INDEX, FILTERVARIANTTRANCHES_2;
       rnaseq CUSTOM_DUMPSOFTWAREVERSIONS).
@@ -416,7 +424,8 @@ or has an issue that is explicitly moved to a later release.
 ## Accessibility and browsers
 
 - [ ] The canvas, panels and dialogs work with the keyboard alone (Tab, Enter, Escape), and focus
-      is visible.
+      is visible. Focus stays in an open dialog and returns to where it was. (Contrast, names and
+      landmarks are checked by `frontend/e2e/accessibility.spec.ts`.)
 - [ ] A screen reader (VoiceOver or NVDA) reads the bottom bar, the panels, the workflow check
       and the run panel sensibly.
 - [ ] The second browser: a pass over building, running, import and Analyse.
