@@ -249,7 +249,7 @@ const WorkflowPageContent: React.FC = () => {
   // Steps or metro map, chosen in the canvas's bar (metroView.ts).
   const metroOn = useFeature("metroMap");
   const metroMode = useMetroMode();
-  const analysis = useWorkflowAnalysis(nodes, edges, workflowName);
+  const analysis = useWorkflowAnalysis(nodes, edges, workflowName, workflowId);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   // When steps run: the analysis's conditions with the Parameters node's values.
   const stepConditions = useStepConditions(analysis, nodes, useFeature("conditions") && analysisOn, useFeature("conditions"));

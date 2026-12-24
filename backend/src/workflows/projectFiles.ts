@@ -147,6 +147,19 @@ export const ownComponentSource =
     return file ? fs.readFileSync(file, "utf8") : undefined;
   };
 
+/** The scripts and configs of the project's own components in `folders`, by path (their tests aside). */
+export const ownComponentFiles = (workflowId: string, folders: string[]): Record<string, string> => {
+  const files: Record<string, string> = {};
+  if (folders.length === 0 || !isValidWorkflowId(workflowId)) return files;
+  for (const { path: file } of listProjectFiles(workflowId)) {
+    if (!/\.(nf|config)$/.test(file)) continue;
+    const used = folders.some((folder) => file === `${folder}.nf` || (file.startsWith(`${folder}/`) && !file.startsWith(`${folder}/tests/`)));
+    const full = used ? projectFilePath(workflowId, file) : null;
+    if (full) files[file] = fs.readFileSync(full, "utf8");
+  }
+  return files;
+};
+
 /**
  * Copy a workflow's project files next to a run's script. A file the run
  * has already (N-WAVE's own) stays, except with `ownComponents`: then the

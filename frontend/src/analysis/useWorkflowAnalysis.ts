@@ -21,6 +21,7 @@ export const useWorkflowAnalysis = (
   nodes: Node<NodeData>[],
   edges: Edge[],
   workflowName: string,
+  workflowId?: string,
 ) => {
   const [analysis, setAnalysis] = useState<WorkflowAnalysis | null>(null);
   const [analysedSignature, setAnalysedSignature] = useState<string | null>(
@@ -46,7 +47,7 @@ export const useWorkflowAnalysis = (
     const started = codeSignature(nodes, edges);
     const startedStructure = structureSignature(nodes, edges);
     try {
-      const result = await analyseWorkflow(nodes, edges, workflowName);
+      const result = await analyseWorkflow(nodes, edges, workflowName, workflowId);
       if (latest.current !== attempt) return;
       setAnalysis(result);
       setAnalysedSignature(started);
@@ -69,7 +70,7 @@ export const useWorkflowAnalysis = (
     } finally {
       if (latest.current === attempt) setRunning(false);
     }
-  }, [nodes, edges, workflowName]);
+  }, [nodes, edges, workflowName, workflowId]);
 
   const problems = useMemo(
     () => (analysis && current ? analysisProblems(analysis, nodes) : NONE),

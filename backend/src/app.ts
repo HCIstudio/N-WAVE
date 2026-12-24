@@ -35,8 +35,11 @@ export const createApp = (): Express => {
       if (!origin) return callback(null, true);
       if (!allowedOrigins.includes(origin)) {
         return callback(
-          new Error(
-            "The CORS policy for this site does not allow access from the specified Origin."
+          Object.assign(
+            new Error(
+              `N-WAVE doesn't accept requests from ${origin}. Add it to CORS_ORIGIN to open N-WAVE at that address.`
+            ),
+            { status: 403 }
           ),
           false
         );
@@ -70,7 +73,11 @@ export const createApp = (): Express => {
     res.json({ ok: true });
   });
 
-  // Turn body-parser failures (malformed JSON, oversized bodies) into JSON
+  app.use("/api", (_req: Request, res: Response) => {
+    res.status(404).json({ message: "No such API route" });
+  });
+
+  // Turn refused origins and body-parser failures (malformed JSON, oversized bodies) into JSON
   // errors instead of Express's default HTML page.
   app.use(
     (

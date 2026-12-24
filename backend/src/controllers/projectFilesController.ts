@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import WorkflowModel from "../models/WorkflowModel";
 import { getErrorMessage } from "../utils/errors";
+import { isBuiltinWorkflowId } from "../workflows";
 import {
   listProjectFiles,
   projectFilePath,
@@ -31,6 +32,11 @@ const filePath = (req: Request): string | null => {
 const exists = async (id: string): Promise<boolean> => Boolean(await WorkflowModel.exists({ _id: id }));
 
 export const listWorkflowProjectFiles = (req: Request, res: Response): void => {
+  // A built-in demo has none; asking is no mistake.
+  if (typeof req.params.id === "string" && isBuiltinWorkflowId(req.params.id)) {
+    res.json({ files: [], bytes: 0 });
+    return;
+  }
   const id = workflowId(req, res);
   if (!id) return;
   const files = listProjectFiles(id);

@@ -13,7 +13,7 @@ describe("neededComponents", () => {
   ].join("\n");
 
   it("is everything the scripts include without a project", () => {
-    expect(neededComponents(scripts)).toEqual({ modules: ["fastqc", "multiqc", "samtools/sort"], subworkflows: ["bam_sort", "utils"] });
+    expect(neededComponents(scripts)).toEqual({ modules: ["fastqc", "multiqc", "samtools/sort"], subworkflows: ["bam_sort", "utils"], own: [] });
   });
 
   it("leaves out what the project has, and follows what that includes", () => {
@@ -26,6 +26,7 @@ describe("neededComponents", () => {
     expect(neededComponents(scripts, (folder) => project[folder])).toEqual({
       modules: ["fastqc", "samtools/sort", "samtools/index"],
       subworkflows: ["bam_stats"],
+      own: ["modules/nf-core/multiqc", "subworkflows/nf-core/bam_sort", "subworkflows/nf-core/utils"],
     });
   });
 });

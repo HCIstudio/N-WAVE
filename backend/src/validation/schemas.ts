@@ -146,6 +146,11 @@ const projectFilePath = z
     { message: "must be a path inside the project" }
   );
 
+/** nf-core component folders, e.g. "modules/nf-core/fastqc". */
+const catalogComponentsSchema = z
+  .array(z.string().max(512).regex(/^(modules|subworkflows)\/nf-core\/[A-Za-z0-9_/-]+$/))
+  .max(2_000);
+
 export const executeRequestSchema = z
   .object({
     nextflowScript: z.string().max(MAX_SCRIPT_LENGTH).optional(),
@@ -162,10 +167,7 @@ export const executeRequestSchema = z
      * nf-core component folders ("modules/nf-core/fastqc") whose catalog version
      * the nodes need: the project's own copy of these isn't used.
      */
-    catalogComponents: z
-      .array(z.string().max(512).regex(/^(modules|subworkflows)\/nf-core\/[A-Za-z0-9_/-]+$/))
-      .max(2_000)
-      .optional(),
+    catalogComponents: catalogComponentsSchema.optional(),
     /** Run the steps through this run profile (SLURM, or this computer). */
     runProfile: runProfileSchema.optional(),
     fileContent: z
@@ -206,6 +208,10 @@ export const bioflowAnalysisSchema = z.object({
       message: `at most ${MAX_INPUT_FILES} files are allowed`,
     })
     .optional(),
+  /** The saved workflow's id: its project's own nf-core components are analysed, not the library's. */
+  workflowId: z.string().max(255).optional(),
+  /** Component folders the nodes take from the library all the same, as in a run. */
+  catalogComponents: catalogComponentsSchema.optional(),
 });
 
 export const workflowCacheQuerySchema = z.object({

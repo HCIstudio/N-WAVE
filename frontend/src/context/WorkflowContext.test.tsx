@@ -73,6 +73,20 @@ describe("WorkflowContext", () => {
     expect(result.current.toast).toBeNull();
   });
 
+  it("isn't changed by selecting a node or measuring it, but by resizing one", () => {
+    const { result } = setup();
+    act(() => result.current.setNodes([{ id: "a", type: "note", position: { x: 0, y: 0 }, data: {} }]));
+    act(() =>
+      result.current.onNodesChange([
+        { type: "select", id: "a", selected: true },
+        { type: "dimensions", id: "a", dimensions: { width: 120, height: 80 } },
+      ]),
+    );
+    expect(result.current.isDirty).toBe(false);
+    act(() => result.current.onNodesChange([{ type: "dimensions", id: "a", dimensions: { width: 200, height: 80 }, resizing: true }]));
+    expect(result.current.isDirty).toBe(true);
+  });
+
   it("applies node changes and marks the workflow dirty", () => {
     const { result } = setup([node("a", "map")]);
     act(() =>

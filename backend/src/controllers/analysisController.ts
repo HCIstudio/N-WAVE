@@ -36,6 +36,10 @@ const settle = async <T>(
   }
 };
 
+/** The saved workflow whose project files the analysis may read, if the request names one. */
+const analysedWorkflow = ({ workflowId, catalogComponents }: { workflowId?: string; catalogComponents?: string[] }) =>
+  workflowId ? { workflowId, catalogComponents } : undefined;
+
 /** GET /api/analysis: which of the analysis's tools run here. */
 export const getAnalysisStatus = async (_req: Request, res: Response): Promise<void> => {
   const [lint, bioflow] = await Promise.all([getLintStatus(), getBioflowStatus()]);
@@ -52,7 +56,7 @@ export const analyseWorkflow = async (req: Request, res: Response): Promise<void
   if (!body) return;
   let project: Awaited<ReturnType<typeof buildAnalysisProject>>;
   try {
-    project = await buildAnalysisProject(body.nextflowScript, body.files);
+    project = await buildAnalysisProject(body.nextflowScript, body.files, analysedWorkflow(body));
   } catch (error: unknown) {
     const status = error instanceof NfCoreLibraryError ? error.status : 500;
     res.status(status).json({ message: getErrorMessage(error) });
@@ -78,7 +82,7 @@ export const analyseWithBioflow = async (req: Request, res: Response): Promise<v
   const body = parseBody(bioflowAnalysisSchema, req, res);
   if (!body) return;
   try {
-    const project = await buildAnalysisProject(body.nextflowScript, body.files);
+    const project = await buildAnalysisProject(body.nextflowScript, body.files, analysedWorkflow(body));
     res.json({ result: await runBioflowAnalysis(project) });
   } catch (error: unknown) {
     if (error instanceof BioflowUnavailableError) {

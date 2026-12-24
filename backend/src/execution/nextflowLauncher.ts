@@ -1,10 +1,12 @@
 // How Nextflow is started for a run: a host binary or the nextflow/nextflow
 // container, and the command line for it.
 
+import fs from "node:fs";
 import path from "node:path";
 import {
   buildContainerNextflowCommand,
   buildLocalNextflowCommand,
+  DEFAULT_NEXTFLOW_VERSION,
   localeForNextflow,
   resolveNextflowPlatform,
   resolveRunnerDockerApiVersion,
@@ -93,9 +95,11 @@ const usedLocally = async (options: LaunchOptions): Promise<NextflowLaunch> => {
     command: buildLocalNextflowCommand({
       locale: localeForNextflow(process.env),
       // The Nextflow launcher switches versions through NXF_VER.
-      nextflowVersion: options.raisedNextflowVersion
-        ? options.nextflowVersion
-        : undefined,
+      // The default means the installed one.
+      nextflowVersion:
+        options.raisedNextflowVersion || options.nextflowVersion !== DEFAULT_NEXTFLOW_VERSION
+          ? options.nextflowVersion
+          : undefined,
       scriptPath: path.relative(options.runDir, options.scriptPath),
       pipeline: options.pipeline,
       withModuleConfig: true,
@@ -116,9 +120,17 @@ export const CONTAINER_RESULTS = "/app/results";
  * run's folder has to be inside it; elsewhere it would run in a folder that
  * doesn't exist for it.
  */
-export const assertRunDirInContainerResults = (runDir: string): void => {
+export const assertRunDirInContainerResults = (
+  runDir: string,
+  inContainer: boolean = fs.existsSync("/.dockerenv")
+): void => {
   const relative = path.posix.relative(CONTAINER_RESULTS, runDir.replace(/\\/g, "/"));
   if (relative.startsWith("..") || path.posix.isAbsolute(relative)) {
+    if (!inContainer) {
+      throw new Error(
+        "Cannot execute workflow: no Nextflow is installed on this computer (nextflow isn't on the PATH). Install it (https://www.nextflow.io/docs/latest/install.html) and start the backend again, or run N-WAVE with Docker Compose, which brings its own."
+      );
+    }
     throw new Error(
       `In the Docker setup, runs are written inside ${CONTAINER_RESULTS}, but this run's folder is ${runDir}. Set Output Directory in the execution settings to "results" or a folder inside it.`
     );

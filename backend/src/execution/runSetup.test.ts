@@ -208,9 +208,13 @@ describe("run folders in the Docker setup", () => {
   it("must be inside the results volume", () => {
     expect(() => assertRunDirInContainerResults("/app/results/demo_2")).not.toThrow();
     expect(() => assertRunDirInContainerResults("/app/results/project/demo")).not.toThrow();
-    expect(() => assertRunDirInContainerResults("/data/out/demo")).toThrow(
+    expect(() => assertRunDirInContainerResults("/data/out/demo", true)).toThrow(
       'In the Docker setup, runs are written inside /app/results, but this run\'s folder is /data/out/demo. Set Output Directory in the execution settings to "results" or a folder inside it.',
     );
-    expect(() => assertRunDirInContainerResults("/app/results-old/demo")).toThrow();
+    expect(() => assertRunDirInContainerResults("/app/results-old/demo", true)).toThrow();
+  });
+
+  it("asks for Nextflow when the backend runs outside a container without it", () => {
+    expect(() => assertRunDirInContainerResults("/home/me/N-WAVE/backend/results/demo", false)).toThrow("no Nextflow is installed");
   });
 });

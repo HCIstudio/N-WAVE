@@ -87,13 +87,14 @@ const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
     setOutputs(node?.outputs ?? initialParsed.outputs);
   }, [isOpen, node]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    if (node && source === node.source) return;
-    setFileInputs(getFileInputs(parsed.inputs));
-    setSettings(getSettings(parsed.inputs));
-    setOutputs(parsed.outputs);
-  }, [isOpen, node, parsed, source]);
+  // Editing the code reads its ports again; the node's own code has the node's own.
+  const changeSource = (next: string) => {
+    setSource(next);
+    const ports = node && next === node.source ? node : parseCustomNodeSource(next);
+    setFileInputs(getFileInputs(ports.inputs));
+    setSettings(getSettings(ports.inputs));
+    setOutputs(ports.outputs);
+  };
 
   // Any edit to the draft invalidates a previously shown save warning.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the draft fields are change triggers.
@@ -110,14 +111,6 @@ const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
       setError(
         "The Nextflow code must contain a process or named workflow declaration."
       );
-      return;
-    }
-    if (fileInputs.length === 0) {
-      setError("Add at least one file input.");
-      return;
-    }
-    if (outputs.length === 0) {
-      setError("Add at least one output handle.");
       return;
     }
 
@@ -239,7 +232,7 @@ const CustomNodeModal: React.FC<CustomNodeModalProps> = ({
               <textarea
                 id={`${fieldId}-nextflow-process-code`}
                 value={source}
-                onChange={(event) => setSource(event.target.value)}
+                onChange={(event) => changeSource(event.target.value)}
                 rows={18}
                 spellCheck={false}
                 className="w-full rounded-md border border-accent bg-background p-3 font-mono text-xs text-text"
@@ -339,14 +332,13 @@ const TextField: React.FC<{
 
 /**
  * An editable list of definitions: a card per entry with a remove button,
- * and a button that adds one. `keepOne`: the last entry can't be removed.
+ * and a button that adds one.
  */
 const DefinitionList = <T,>({
   title,
   noun,
   entries,
   onChange,
-  keepOne,
   empty,
   added,
   children,
@@ -355,7 +347,6 @@ const DefinitionList = <T,>({
   noun: string;
   entries: T[];
   onChange: (entries: T[]) => void;
-  keepOne: boolean;
   empty?: string;
   added: T;
   children: (entry: T, update: (change: (entry: T) => T) => void) => React.ReactNode;
@@ -366,7 +357,6 @@ const DefinitionList = <T,>({
       <h3 className="mb-2 text-sm font-semibold text-text">{title}</h3>
       <div className="space-y-2">
         {entries.map((entry, index) => {
-          const lastOne = keepOne && entries.length <= 1;
           return (
             <div
               // biome-ignore lint/suspicious/noArrayIndexKey: Parsed, editable definitions have no immutable draft ID; index keys preserve the existing editing behavior.
@@ -380,9 +370,8 @@ const DefinitionList = <T,>({
                 <button
                   type="button"
                   onClick={() => onChange(entries.filter((_, entryIndex) => entryIndex !== index))}
-                  disabled={lastOne}
-                  className="rounded-md p-1 text-text-light hover:bg-red-500/10 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-light"
-                  title={lastOne ? `At least one ${noun} is required` : `Remove ${noun}`}
+                  className="rounded-md p-1 text-text-light hover:bg-red-500/10 hover:text-red-400"
+                  title={`Remove ${noun}`}
                   aria-label={`Remove ${noun} ${index + 1}`}
                 >
                   <DynamicIcon name="Trash2" className="h-4 w-4" />
@@ -414,7 +403,6 @@ const EditableFileInputs: React.FC<{
     noun="file input"
     entries={inputs}
     onChange={onChange}
-    keepOne
     empty="No file inputs inferred."
     added={{ name: "input", label: "Input", kind: "path", fileType: "", filePattern: "" }}
   >
@@ -452,7 +440,6 @@ const EditableSettings: React.FC<{
     noun="setting"
     entries={settings}
     onChange={onChange}
-    keepOne={false}
     empty="No settings inferred."
     added={{ name: "setting", label: "Setting", kind: "val", defaultValue: "", settingType: "text" }}
   >
@@ -526,7 +513,7 @@ const EditableOutputs: React.FC<{
     noun="output"
     entries={outputs}
     onChange={onChange}
-    keepOne
+    empty="No outputs inferred."
     added={{ name: "out", emit: "out", label: "Output", fileType: "", filePattern: "" }}
   >
     {(output, update) => (

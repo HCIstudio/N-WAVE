@@ -8,6 +8,7 @@ import api, { isDemoMode } from "../api";
 import type { NodeData } from "../components/nodes/BaseNode";
 import { generateNextflowScriptWithNames } from "../generators/core/generateNextflowScript";
 import type { WorkflowProblem } from "../pages/workflow/workflowCheck";
+import { catalogComponentsOf } from "../project/projectComponents";
 import { getApiErrorMessage } from "../utils/errors";
 import { VIEW_ONLY_KEYS } from "../groups/folding";
 import type { BioflowResult } from "./bioflow";
@@ -52,6 +53,7 @@ export const analyseWorkflow = async (
   nodes: Node<NodeData>[],
   edges: Edge[],
   workflowName: string,
+  workflowId?: string,
 ): Promise<WorkflowAnalysis> => {
   const { script, names } = generateNextflowScriptWithNames(
     nodes,
@@ -76,7 +78,8 @@ export const analyseWorkflow = async (
   try {
     const { data } = await api.post<AnalysisResponse>(
       "/analysis",
-      { nextflowScript: script },
+      // The backend reads an imported project's own nf-core components from the saved workflow.
+      { nextflowScript: script, workflowId, catalogComponents: catalogComponentsOf(nodes) },
       { timeout: 10 * 60_000 },
     );
     return { ...data, script, owners, names };
