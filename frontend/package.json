@@ -28,13 +28,13 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-dropzone": "^20.2.3",
-    "react-router": "^7.18.7",
+    "react-router": "^7.18.8",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "^2.6.11",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
@@ -48,8 +48,8 @@
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.4",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5",
     "vite-node": "^6.0.0",
     "vitest": "^5.1.2"
   },
