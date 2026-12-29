@@ -10,7 +10,7 @@
 # are all in the image. Updates: see UPDATING.md.
 
 # Python 3.12: the newest Python bioflow-insight's numpy~=1.26 installs on.
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 
 # Java runs the language server BioFlow-Insight bundles (built for Java 17);
 # Graphviz is a dependency of the package.
